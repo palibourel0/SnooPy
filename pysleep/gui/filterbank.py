@@ -1,0 +1,315 @@
+"""Banque de filtres (comme dans SlipAnalysis).
+
+* La banque est une bibliothèque de filtres nommés et personnalisables
+  (passe-haut, passe-bas, passe-bande, coupe-bande, notch, DC remove,
+  moyenne glissante, RMS glissante, redressement, amplitude de Hilbert).
+  Elle est mémorisée dans les réglages de l'application.
+* Chaque voie a sa chaîne de filtres : on y ajoute des filtres de la banque,
+  on règle leur ordre d'application (↑ ↓) et on les retire au besoin.
+"""
+from __future__ import annotations
+
+import json
+
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                               QFormLayout, QGridLayout, QGroupBox, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QPushButton, QSpinBox, QVBoxLayout)
+
+from ..core.derived import apply_chain, base_spec, process_chain, process_label
+from .i18n import tr
+
+KINDS = [  # (clé, libellé, op, type de filtre)
+    ("hp", "Passe-haut", "filter", "hp"),
+    ("lp", "Passe-bas", "filter", "lp"),
+    ("bp", "Passe-bande", "filter", "bp"),
+    ("bs", "Coupe-bande", "filter", "bs"),
+    ("notch", "Notch", "filter", "notch"),
+    ("dcremove", "DC remove", "dcremove", None),
+    ("movavg", "Moyenne glissante", "movavg", None),
+    ("rms", "RMS glissante", "rms", None),
+    ("abs", "Redresser |x|", "abs", None),
+    ("hilbert", "Amplitude de Hilbert", "hilbert", None),
+]
+
+DEFAULT_BANK = [
+    {"name": "HP 0.3 Hz", "op": "filter", "p": {"type": "hp", "f1": 0.3, "order": 4}},
+    {"name": "HP 1 Hz", "op": "filter", "p": {"type": "hp", "f1": 1.0, "order": 4}},
+    {"name": "HP 10 Hz (EMG)", "op": "filter", "p": {"type": "hp", "f1": 10.0, "order": 4}},
+    {"name": "LP 35 Hz", "op": "filter", "p": {"type": "lp", "f1": 35.0, "order": 4}},
+    {"name": "LP 100 Hz", "op": "filter", "p": {"type": "lp", "f1": 100.0, "order": 4}},
+    {"name": "BP 0.5–35 Hz (EEG)", "op": "filter", "p": {"type": "bp", "f1": 0.5, "f2": 35.0, "order": 4}},
+    {"name": "Notch 50 Hz", "op": "filter", "p": {"type": "notch", "f1": 50.0, "q": 30.0}},
+    {"name": "DC remove 10 s", "op": "dcremove", "p": {"win": 10.0}},
+    {"name": "Moving average 0.5 s", "op": "movavg", "p": {"win": 0.5}},
+    {"name": "Moving RMS 1 s", "op": "rms", "p": {"win": 1.0}},
+]
+
+
+def get_bank() -> list[dict]:
+    raw = QSettings("PySleep", "PySleep").value("filter_bank", "")
+    try:
+        b = json.loads(raw) if raw else None
+        if isinstance(b, list) and b:
+            return b
+    except (ValueError, TypeError):
+        pass
+    return [dict(x) for x in DEFAULT_BANK]
+
+
+def set_bank(bank):
+    QSettings("PySleep", "PySleep").setValue("filter_bank", json.dumps(bank))
+
+
+def kind_of(item) -> str:
+    if item["op"] == "filter":
+        return item.get("p", {}).get("type", "hp")
+    return item["op"]
+
+
+def item_label(item) -> str:
+    return item.get("name") or process_label(item["op"], item.get("p", {}))
+
+
+# ---------------------------------------------------------------------------
+class PresetDialog(QDialog):
+    """Création / modification d'un filtre de la banque."""
+
+    def __init__(self, item=None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Filtre"))
+        item = item or {"name": "", "op": "filter", "p": {"type": "hp", "f1": 0.3, "order": 4}}
+        p = item.get("p", {})
+        self.kind = QComboBox()
+        for k, label, _op, _t in KINDS:
+            self.kind.addItem(tr(label), k)
+        self.kind.setCurrentIndex([k[0] for k in KINDS].index(kind_of(item)))
+        self.name = QLineEdit(item.get("name", ""))
+        self.name.setPlaceholderText(tr("automatique"))
+
+        def dsp(v, lo, hi, dec, suffix):
+            s = QDoubleSpinBox(decimals=dec, minimum=lo, maximum=hi, value=v)
+            s.setSuffix(suffix)
+            return s
+        self.f1 = dsp(p.get("f1", 1.0), 0.001, 10000, 3, " Hz")
+        self.f2 = dsp(p.get("f2", 35.0), 0.001, 10000, 3, " Hz")
+        self.order = QSpinBox(minimum=1, maximum=10, value=int(p.get("order", 4)))
+        self.q = dsp(p.get("q", 30.0), 1, 200, 1, "")
+        self.win = dsp(p.get("win", 1.0), 0.001, 3600, 3, " s")
+        self.form = QFormLayout()
+        self.form.addRow(tr("Type"), self.kind)
+        self.form.addRow(tr("Nom"), self.name)
+        self.rows = {"f1": (tr("Fréquence 1"), self.f1), "f2": (tr("Fréquence 2"), self.f2),
+                     "order": (tr("Ordre"), self.order), "q": ("Q", self.q), "win": (tr("Fenêtre (s)"), self.win)}
+        for key, (lbl, w) in self.rows.items():
+            self.form.addRow(lbl, w)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(self.form)
+        lay.addWidget(bb)
+        self.kind.currentIndexChanged.connect(self._update)
+        self._update()
+
+    def _win_for_hilbert(self):
+        hil = self.kind.currentData() == "hilbert"
+        self.win.setMinimum(0.0 if hil else 0.001)
+        self.win.setSpecialValueText(tr("aucune") if hil else "")
+        self.win.setToolTip(tr("Hilbert : moyenne glissante de l'enveloppe (0 = enveloppe brute)") if hil else "")
+
+    def _needed(self):
+        k = self.kind.currentData()
+        return {"hp": ["f1", "order"], "lp": ["f1", "order"], "bp": ["f1", "f2", "order"],
+                "bs": ["f1", "f2", "order"], "notch": ["f1", "q"], "dcremove": ["win"],
+                "movavg": ["win"], "rms": ["win"], "hilbert": ["win"]}.get(k, [])
+
+    def _update(self):
+        self._win_for_hilbert()
+        need = self._needed()
+        for key, (_lbl, w) in self.rows.items():
+            self.form.setRowVisible(w, key in need)
+        self.adjustSize()
+
+    def item(self) -> dict:
+        k = self.kind.currentData()
+        _k, _label, op, ftype = next(x for x in KINDS if x[0] == k)
+        vals = {"f1": self.f1.value(), "f2": self.f2.value(), "order": self.order.value(),
+                "q": self.q.value(), "win": self.win.value()}
+        p = {key: vals[key] for key in self._needed()}
+        if op == "hilbert" and not p.get("win"):
+            p = {}
+        if ftype:
+            p["type"] = ftype
+        it = {"op": op, "p": p} if p else {"op": op}
+        it["name"] = self.name.text().strip() or process_label(op, p)
+        return it
+
+
+# ---------------------------------------------------------------------------
+class FilterChainDialog(QDialog):
+    """Banque de filtres (gauche) et chaîne appliquée aux voies sélectionnées (droite)."""
+
+    def __init__(self, ctx, lanes, parent=None):
+        super().__init__(parent)
+        self.ctx, self.lanes = ctx, lanes
+        names = ", ".join(l.name for l in lanes[:4]) + ("…" if len(lanes) > 4 else "")
+        self.setWindowTitle(f"{tr('Filtres')} — {names}")
+        self.bank = get_bank()
+
+        self.bank_list = QListWidget()
+        self.bank_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.bank_list.itemDoubleClicked.connect(lambda _i: self._add())
+        self.chain_list = QListWidget()
+        self.chain_list.setDragDropMode(QAbstractItemView.InternalMove)
+        self.chain = [{"op": c["op"], **({"p": c["p"]} if "p" in c else {}),
+                      "name": process_label(c["op"], c.get("p", {}))}
+                      for c in process_chain(lanes[0].traces[0].spec)] if lanes else []
+
+        b_new, b_edit, b_del = QPushButton(tr("Nouveau…")), QPushButton(tr("Modifier…")), QPushButton(tr("Supprimer"))
+        b_exp, b_imp = QPushButton(tr("Exporter…")), QPushButton(tr("Importer…"))
+        b_exp.clicked.connect(self._export)
+        b_imp.clicked.connect(self._import)
+        b_new.clicked.connect(self._new)
+        b_edit.clicked.connect(self._edit)
+        b_del.clicked.connect(self._delete)
+        b_add = QPushButton(tr("Ajouter →"))
+        b_add.clicked.connect(self._add)
+        b_up, b_down, b_rem = QPushButton("↑"), QPushButton("↓"), QPushButton(tr("Retirer"))
+        b_up.clicked.connect(lambda: self._move(-1))
+        b_down.clicked.connect(lambda: self._move(1))
+        b_rem.clicked.connect(self._remove)
+
+        g1 = QGroupBox(tr("Banque de filtres"))
+        l1 = QGridLayout(g1)
+        l1.addWidget(self.bank_list, 0, 0, 1, 3)
+        l1.addWidget(b_new, 1, 0)
+        l1.addWidget(b_edit, 1, 1)
+        l1.addWidget(b_del, 1, 2)
+        l1.addWidget(b_exp, 2, 0)
+        l1.addWidget(b_imp, 2, 1)
+        g2 = QGroupBox(tr("Chaîne appliquée (dans l'ordre, de haut en bas)"))
+        l2 = QGridLayout(g2)
+        l2.addWidget(self.chain_list, 0, 0, 1, 3)
+        l2.addWidget(b_up, 1, 0)
+        l2.addWidget(b_down, 1, 1)
+        l2.addWidget(b_rem, 1, 2)
+        mid = QVBoxLayout()
+        mid.addStretch()
+        mid.addWidget(b_add)
+        mid.addStretch()
+        grid = QGridLayout()
+        grid.addWidget(g1, 0, 0)
+        grid.addLayout(mid, 0, 1)
+        grid.addWidget(g2, 0, 2)
+        hint = QLabel(tr("Double-clic dans la banque = ajouter · glisser dans la chaîne = réordonner"))
+        hint.setStyleSheet("color:#565f89;")
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Apply | QDialogButtonBox.Cancel)
+        bb.accepted.connect(lambda: (self.apply(), self.accept()))
+        bb.button(QDialogButtonBox.Apply).clicked.connect(self.apply)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(grid)
+        lay.addWidget(hint)
+        lay.addWidget(bb)
+        self.resize(720, 400)
+        self._fill_bank()
+        self._fill_chain()
+        if not lanes:                      # édition de la banque seule
+            for w in (g2, b_add):
+                w.setEnabled(False)
+            self.setWindowTitle(tr("Banque de filtres"))
+
+    # --- banque
+    def _fill_bank(self):
+        self.bank_list.clear()
+        for it in self.bank:
+            self.bank_list.addItem(item_label(it))
+
+    def _new(self):
+        d = PresetDialog(None, self)
+        if d.exec():
+            self.bank.append(d.item())
+            set_bank(self.bank)
+            self._fill_bank()
+
+    def _edit(self):
+        r = self.bank_list.currentRow()
+        if r < 0:
+            return
+        d = PresetDialog(self.bank[r], self)
+        if d.exec():
+            self.bank[r] = d.item()
+            set_bank(self.bank)
+            self._fill_bank()
+            self.bank_list.setCurrentRow(r)
+
+    def _delete(self):
+        rows = sorted({i.row() for i in self.bank_list.selectedIndexes()}, reverse=True)
+        for r in rows:
+            self.bank.pop(r)
+        set_bank(self.bank)
+        self._fill_bank()
+
+    def _export(self):
+        from .presets import export_file
+        export_file(self, "filters", self.bank, "filter_bank")
+
+    def _import(self):
+        from PySide6.QtWidgets import QMessageBox
+        from .presets import import_file
+        r = import_file(self, "filters")
+        if r is None:
+            return
+        _name, data = r
+        ans = QMessageBox.question(self, tr("Importer"), tr("Fusionner avec la banque actuelle ? (Non = remplacer)"),
+                                   QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
+        if ans == QMessageBox.Cancel:
+            return
+        if ans == QMessageBox.Yes:
+            names = {item_label(x) for x in self.bank}
+            self.bank += [x for x in data if item_label(x) not in names]
+        else:
+            self.bank = list(data)
+        set_bank(self.bank)
+        self._fill_bank()
+
+    # --- chaîne
+    def _fill_chain(self):
+        self.chain_list.clear()
+        for it in self.chain:
+            li = QListWidgetItem(item_label(it))
+            li.setData(Qt.UserRole, it)
+            self.chain_list.addItem(li)
+
+    def _sync_from_widget(self):
+        self.chain = [self.chain_list.item(i).data(Qt.UserRole) for i in range(self.chain_list.count())]
+
+    def _add(self):
+        self._sync_from_widget()
+        for i in sorted({x.row() for x in self.bank_list.selectedIndexes()}):
+            self.chain.append(dict(self.bank[i]))
+        self._fill_chain()
+
+    def _move(self, d):
+        self._sync_from_widget()
+        r = self.chain_list.currentRow()
+        if 0 <= r < len(self.chain) and 0 <= r + d < len(self.chain):
+            self.chain[r], self.chain[r + d] = self.chain[r + d], self.chain[r]
+            self._fill_chain()
+            self.chain_list.setCurrentRow(r + d)
+
+    def _remove(self):
+        self._sync_from_widget()
+        r = self.chain_list.currentRow()
+        if 0 <= r < len(self.chain):
+            self.chain.pop(r)
+            self._fill_chain()
+
+    def apply(self):
+        from .process import _retarget
+        self._sync_from_widget()
+        chain = [{"op": c["op"], **({"p": c["p"]} if c.get("p") else {})} for c in self.chain]
+        for l in self.lanes:
+            _retarget(self.ctx, l, lambda s: apply_chain(base_spec(s), chain))
+        self.ctx.channelsChanged.emit()

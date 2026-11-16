@@ -1,0 +1,185 @@
+"""Brique « Voies » : liste des bandes.
+
+Case à cocher = visibilité · glisser-déposer = ordre · sélection partagée avec
+la vue des signaux · clic droit (ou Ctrl+clic puis relâcher Ctrl) = menu de
+combinaison · double-clic = régler l'échelle · champ de filtre par nom.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QCursor, QIcon, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLineEdit,
+                               QListWidget, QListWidgetItem, QToolButton, QVBoxLayout)
+
+from .. import lanes as lane_actions
+from ..dialogs import settings
+from ..display import fmt_amp
+from ..i18n import tr
+from . import Panel, register
+
+
+def _icon(lane, group_color=None):
+    """[couleur du groupe d'affichage] [couleur(s) de la source : groupe de .bin / traitement]."""
+    from PySide6.QtGui import QPainter, QPen
+    pm = QPixmap(28, 12)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    if group_color:                                   # case du groupe d'affichage
+        p.fillRect(0, 1, 10, 10, QColor(group_color))
+    else:                                             # pas de groupe : case vide
+        p.setPen(QPen(QColor(90, 96, 130), 1))
+        p.drawRect(1, 2, 8, 8)
+    cols = [t.color for t in lane.traces][:3]
+    w = 12 // len(cols)
+    for i, c in enumerate(cols):
+        p.fillRect(14 + i * w, 2, w if i < len(cols) - 1 else 12 - i * w, 8, QColor(c))
+    p.end()
+    return QIcon(pm)
+
+
+class _List(QListWidget):
+    def __init__(self, panel):
+        super().__init__()
+        self.panel = panel
+        self._ctrl = False
+
+    def mousePressEvent(self, ev):
+        if ev.modifiers() & Qt.ControlModifier:
+            self._ctrl = True
+        super().mousePressEvent(ev)
+
+    def keyReleaseEvent(self, ev):
+        if ev.key() == Qt.Key_Control and self._ctrl:
+            self._ctrl = False
+            if len(self.panel.ctx.selected) >= 2:
+                self.panel.show_menu()
+        super().keyReleaseEvent(ev)
+
+
+@register
+class ChannelsPanel(Panel):
+    title = "Voies"            # traduit par la fenêtre principale
+    area = "left"
+
+    def __init__(self, ctx, parent=None):
+        super().__init__(ctx, parent)
+        self.filter = QLineEdit(placeholderText=tr("Filtrer… (ex. M, Acc)"))
+        self.filter.setClearButtonEnabled(True)
+        self.list = _List(self)
+        self.list.setIconSize(QSize(28, 12))
+        self.list.setDragDropMode(QAbstractItemView.InternalMove)
+        self.list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.list.setContextMenuPolicy(Qt.CustomContextMenu)
+        b_all, b_none = QToolButton(text=tr("Tout")), QToolButton(text=tr("Aucune"))
+        b_all.clicked.connect(lambda: self._check_all(True))
+        b_none.clicked.connect(lambda: self._check_all(False))
+        top = QHBoxLayout()
+        top.addWidget(self.filter, 1)
+        top.addWidget(b_all)
+        top.addWidget(b_none)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.addLayout(top)
+        lay.addWidget(self.list)
+
+        self._busy = False
+        self.filter.textChanged.connect(self._apply_filter)
+        self.list.itemChanged.connect(self._item_changed)
+        self.list.model().rowsMoved.connect(self._reordered)
+        self.list.itemDoubleClicked.connect(lambda it: self.ctx.rangeDialogRequested.emit([self._lane(it)]))
+        self.list.itemSelectionChanged.connect(self._sel_from_list)
+        self.list.customContextMenuRequested.connect(lambda _p: self.show_menu())
+        ctx.recordingOpened.connect(lambda _r: self._build())
+        ctx.channelsChanged.connect(self._build)
+        ctx.selectionChanged.connect(self._sel_from_ctx)
+        ctx.settingsChanged.connect(self._build)
+
+    # ------------------------------------------------------------------
+    def _text(self, l):
+        pre = {"derived": "ƒ ", "overlay": "≡ "}.get(l.kind, "")
+        if not self._details:
+            return f"{pre}{l.name}"
+        lo, hi = l.range
+        ref = max(abs(lo), abs(hi))
+        return f"{pre}{l.name}   ·{l.fs:g} Hz  [{fmt_amp(lo, l.unit, ref, l.amp_unit)} … {fmt_amp(hi, l.unit, ref, l.amp_unit)}]"
+
+    def _build(self):
+        self._details = settings().value("show_details", False, type=bool)
+        self._busy = True
+        self.list.clear()
+        sel = set(map(id, self.ctx.selected))
+        for l in self.ctx.lanes:
+            g = next((g for g in self.ctx.groups if g.name == l.group), None) if l.group else None
+            it = QListWidgetItem(_icon(l, g.color if g else None), self._text(l))
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
+            it.setCheckState(Qt.Checked if l.visible else Qt.Unchecked)
+            it.setData(Qt.UserRole, l)
+            from ..display import acq_color
+            rec = self.ctx.rec
+            tr_ = "<br>".join(f"&nbsp;&nbsp;<span style='color:{acq_color(t.channel.group, rec)}'>■</span> "
+                              f"{t.channel.name} — "
+                              f"{(tr('acquisition') + ' ' + t.channel.group.name) if t.spec['op'] == 'ch' else tr('voie calculée')}, "
+                              f"{t.channel.fs:g} Hz" for t in l.traces)
+            grp = (f"<span style='color:{g.color}'>■</span> {tr('Groupe d affichage')} : {g.name}<br>") if g else ""
+            it.setToolTip(f"<b>{l.name}</b><br>{grp}{tr_}<br><span style='color:#7f88b5'>"
+                          f"{tr('Double-clic : plage · clic droit : menu')}</span>")
+            self.list.addItem(it)
+            it.setSelected(id(l) in sel)
+        self._apply_filter(self.filter.text())
+        self._busy = False
+
+    def _lane(self, it):
+        return it.data(Qt.UserRole)
+
+    def _apply_filter(self, txt):
+        txt = txt.lower().strip()
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            it.setHidden(bool(txt) and txt not in self._lane(it).name.lower())
+
+    def _check_all(self, on):
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            if not it.isHidden():
+                self._lane(it).visible = on
+        self.ctx.channelsChanged.emit()
+
+    def _item_changed(self, it):
+        if self._busy:
+            return
+        l = self._lane(it)
+        on = it.checkState() == Qt.Checked
+        if l.visible != on:
+            targets = self.list.selectedItems() if it.isSelected() else [it]
+            for t in targets:
+                self._lane(t).visible = on
+            self.ctx.channelsChanged.emit()
+
+    def _reordered(self, *_):
+        self.ctx.lanes[:] = [self._lane(self.list.item(i)) for i in range(self.list.count())]
+        self.ctx.channelsChanged.emit()
+
+    def _sel_from_list(self):
+        if self._busy:
+            return
+        cur = [self._lane(it) for it in self.list.selectedItems()]
+        # garder l'ordre de clic (A puis B) pour les différences
+        order = [l for l in self.ctx.selected if l in cur] + [l for l in cur if l not in self.ctx.selected]
+        self._busy = True
+        self.ctx.set_selected(order)
+        self._busy = False
+
+    def _sel_from_ctx(self):
+        if self._busy:
+            return
+        self._busy = True
+        sel = set(map(id, self.ctx.selected))
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            it.setSelected(id(self._lane(it)) in sel)
+        self._busy = False
+
+    def show_menu(self):
+        if not self.ctx.selected:
+            return
+        lane_actions.build_menu(self.ctx, list(self.ctx.selected), self).exec(QCursor.pos())

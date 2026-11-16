@@ -1,0 +1,998 @@
+"""Vue multi-bandes, conçue pour un défilement fluide.
+
+* Une seule ViewBox ; les bandes sont empilées (hauteur réglable, 1 par
+  défaut). Translater la vue = changer une transformation : aucune donnée
+  n'est recalculée ni renvoyée à Qt tant qu'on reste dans le tampon.
+* Tampon par trace : vue ± 0,5 fenêtre via la pyramide, 1 min/max par pixel,
+  préchargé en tâche de fond à l'approche du bord.
+* Modes d'affichage par bande : ligne, carte d'intensité (couleur = valeur),
+  temps-fréquence (multitaper / ondelettes, calculé en tâche de fond).
+
+Interactions :
+  molette = défilement · Ctrl+molette = zoom temps · Maj+molette = amplitude
+  glisser dans les tracés = se déplacer · clic = curseur
+  noms à gauche : glisser-déposer = réordonner · clic = sélectionner ·
+  double-clic = renommer · Ctrl+clic = sélection multiple (menu au relâchement
+  de Ctrl) · clic droit = menu · double-clic sur l'échelle de droite = plage
+"""
+from __future__ import annotations
+
+import time
+
+import numpy as np
+import pyqtgraph as pg
+from PySide6.QtCore import QObject, QRectF, QRunnable, QThreadPool, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics
+
+from ..core.derived import PROCESS
+from ..core.pyramid import query
+from . import lanes as lane_actions
+from .display import fmt_amp, robust_scale, scale_from_pyramid
+from .i18n import tr
+from .timeaxis import TimeAxis
+
+BUFFER_FACTOR = 0.5       # marge de chaque côté, en fenêtres
+REZOOM = 1.4              # relecture si le zoom change de plus de ce facteur
+PREFETCH_EDGE = 0.3       # préchargement en tâche de fond quand il reste < 30 % de fenêtre
+TF_BUFFER = 1.5           # temps-fréquence : marge de chaque côté (en fenêtres), préchargé lui aussi
+SEL_BRUSH = (122, 162, 247, 38)
+_CMAPS: dict[str, object] = {}
+
+
+def lut(name):
+    if name not in _CMAPS:
+        try:
+            cm = pg.colormap.get(name)
+        except Exception:       # noqa: BLE001
+            cm = pg.colormap.get("viridis")
+        _CMAPS[name] = cm.getLookupTable(nPts=256)
+    return _CMAPS[name]
+
+
+class _Buf:
+    __slots__ = ("lo", "hi", "w", "x", "y", "has_nan", "ver", "env")
+
+
+def fetch_buffer(trace, t0, t1, npx, pyramid):
+    """Lit le tampon d'une trace (appelable depuis un thread)."""
+    w = t1 - t0
+    lo, hi = t0 - BUFFER_FACTOR * w, t1 + BUFFER_FACTOR * w
+    r = query(trace.channel, lo, hi, int(npx * (1 + 2 * BUFFER_FACTOR)), pyramid, per_px=1)
+    b = _Buf()
+    b.lo, b.hi, b.w = lo, hi, w
+    b.env = r["mode"] == "env"
+    if b.env:
+        n = len(r["x"])
+        b.x = np.repeat(r["x"], 2)
+        b.y = np.empty(2 * n, np.float32)
+        b.y[0::2], b.y[1::2] = r["ymin"], r["ymax"]
+    else:
+        b.x, b.y = r["x"], np.asarray(r["y"], np.float32)
+    b.has_nan = bool(np.isnan(b.y).any())
+    b.ver = 0
+    return b
+
+
+def compute_tf(channel, t0, t1, p, npx):
+    """Temps-fréquence de [t0, t1] (appelable depuis un thread) : moteur spectral
+    commun (mêmes méthodes et réglages que le navigateur et le power spectrum).
+    Pas = p["step"] s, ou automatique (0) d'après la largeur en pixels."""
+    from ..core.spectral import FULL_TF_DEFAULT, WINDOW_METHODS, tf_channel
+    fs = channel.fs
+    s0 = max(0, int(np.floor(t0 * fs)))
+    s1 = min(channel.n_samples, int(np.ceil(t1 * fs)))
+    span = (s1 - s0) / fs
+    pp = dict(FULL_TF_DEFAULT, **{k: v for k, v in (p or {}).items() if k in FULL_TF_DEFAULT})
+    pp["fmax"] = min(float(pp["fmax"]), fs / 2 * 0.95)
+    if s1 - s0 < 32 or pp["fmax"] <= float(pp["fmin"]):
+        return None
+    finest = span / max(100, min(int(npx), 2000))          # jamais plus de colonnes que de pixels
+    step = float((p or {}).get("step") or 0)
+    if step <= 0:
+        step = max(float(pp["win"]) / 4, finest) if pp["method"] in WINDOW_METHODS else finest
+    step = max(step, finest)
+    st = max(1, int(round(step * fs)))
+    centers = np.arange(s0 + st // 2, s1, st)
+    if len(centers) < 2:
+        return None
+    r = tf_channel(channel, centers, pp, avg=st)
+    if r is None:
+        return None
+    f, P = r
+    t = centers / fs
+    if P.size == 0 or len(t) < 2:
+        return None
+    if (p or {}).get("db", True):
+        P = 10 * np.log10(np.maximum(P, 1e-30))
+    fin = P[np.isfinite(P)]
+    lv = (float(np.percentile(fin, 3)), float(np.percentile(fin, 99.5))) if fin.size else (0, 1)
+    return {"t": t, "f": f, "P": np.nan_to_num(P, nan=lv[0]).astype(np.float32), "levels": lv,
+            "lo": t0, "hi": t1}
+
+
+class FastCurve(pg.PlotCurveItem):
+    """Courbe dont les bornes sont calculées une seule fois (à setData) au lieu
+    d'être recalculées à chaque image par pyqtgraph : gros gain au défilement."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._br = QRectF()
+
+    def set_fast(self, x, y, connect):
+        self.setData(x, y, connect=connect)
+        self.prepareGeometryChange()
+        if len(x) and np.isfinite(y).any():
+            y0, y1 = float(np.nanmin(y)), float(np.nanmax(y))
+            self._br = QRectF(float(x[0]), y0 - 0.01, max(float(x[-1] - x[0]), 1e-9), (y1 - y0) + 0.02)
+        else:
+            self._br = QRectF()
+
+    def boundingRect(self):
+        return self._br
+
+    def dataBounds(self, ax, frac=1.0, orthoRange=None):
+        r = self._br
+        return (r.left(), r.right()) if ax == 0 else (r.top(), r.bottom())
+
+
+class _Signals(QObject):
+    done = Signal(object, int)
+
+
+class _Job(QRunnable):
+    def __init__(self, fn, token):
+        super().__init__()
+        self.fn, self.token = fn, token
+        self.signals = _Signals()
+
+    def run(self):
+        try:
+            out = self.fn()
+        except Exception as e:      # noqa: BLE001
+            print(f"[tâche de fond] {e}")
+            out = None
+        self.signals.done.emit(out, self.token)
+
+
+class SignalViewBox(pg.ViewBox):
+    wheelScroll = Signal(float)
+    wheelZoom = Signal(float, float)
+    wheelGain = Signal(float, float)
+    clicked = Signal(float, float, object, object)      # x, y, modifiers, bouton
+    shiftDrag = Signal(float, float, bool)              # x départ, x courant, fini
+
+    def __init__(self):
+        super().__init__(enableMenu=False)
+        self.setMouseEnabled(x=True, y=False)
+
+    def wheelEvent(self, ev, axis=None):
+        d = ev.delta() / 120.0
+        mods = ev.modifiers()
+        pos = self.mapSceneToView(ev.scenePos())
+        if mods & Qt.ControlModifier:
+            self.wheelZoom.emit(0.8 ** d, pos.x())
+        elif mods & Qt.ShiftModifier:
+            self.wheelGain.emit(1.25 ** d, pos.y())
+        else:
+            self.wheelScroll.emit(-0.1 * d)
+        ev.accept()
+
+    def mouseDragEvent(self, ev, axis=None):
+        if ev.button() == Qt.LeftButton and ev.modifiers() & Qt.ShiftModifier:
+            ev.accept()                       # Maj+glisser : création d'événement
+            x0 = self.mapSceneToView(ev.buttonDownScenePos()).x()
+            self.shiftDrag.emit(x0, self.mapSceneToView(ev.scenePos()).x(), ev.isFinish())
+        elif ev.button() == Qt.LeftButton:
+            super().mouseDragEvent(ev, axis=0)
+        else:
+            ev.ignore()
+
+    def mouseClickEvent(self, ev):
+        p = self.mapSceneToView(ev.scenePos())
+        self.clicked.emit(p.x(), p.y(), ev.modifiers(), ev.button())
+        ev.accept()
+
+
+class LaneAxis(pg.AxisItem):
+    """Axe gauche : noms des bandes, cliquables et déplaçables."""
+    laneClicked = Signal(float, object, object, bool)   # y, modifiers, bouton, double
+    laneDrag = Signal(float, float, bool)                # y départ, y courant, fini
+
+    def __init__(self):
+        super().__init__("left")
+        self.setCursor(Qt.OpenHandCursor)
+        self._y0 = None
+
+    def _y(self, ev):
+        return self.linkedView().mapSceneToView(ev.scenePos()).y()
+
+    def mouseClickEvent(self, ev):
+        self.laneClicked.emit(self._y(ev), ev.modifiers(), ev.button(), ev.double())
+        ev.accept()
+
+    def mouseDragEvent(self, ev):
+        if ev.button() != Qt.LeftButton:
+            ev.ignore()
+            return
+        ev.accept()
+        if ev.isStart():
+            self._y0 = self.linkedView().mapSceneToView(ev.buttonDownScenePos()).y()
+            self.setCursor(Qt.ClosedHandCursor)
+        if self._y0 is None:
+            return
+        self.laneDrag.emit(self._y0, self._y(ev), ev.isFinish())
+        if ev.isFinish():
+            self._y0 = None
+            self.setCursor(Qt.OpenHandCursor)
+
+    def wheelEvent(self, ev):
+        ev.ignore()
+
+
+class ScaleAxis(pg.AxisItem):
+    """Axe droit : plage de chaque bande. Double-clic = dialogue de plage."""
+    laneDoubleClicked = Signal(float)
+
+    def __init__(self):
+        super().__init__("right")
+
+    def mouseClickEvent(self, ev):
+        if ev.double():
+            self.laneDoubleClicked.emit(self.linkedView().mapSceneToView(ev.scenePos()).y())
+        ev.accept()
+
+    def mouseDragEvent(self, ev):
+        ev.ignore()
+
+    def wheelEvent(self, ev):
+        ev.ignore()
+
+
+class TraceView(pg.PlotWidget):
+    renderTime = Signal(float)
+
+    def __init__(self, ctx, parent=None):
+        self.ctx = ctx
+        self.vb = SignalViewBox()
+        self.taxis = TimeAxis(orientation="bottom")
+        self.laxis = LaneAxis()
+        self.raxis = ScaleAxis()
+        super().__init__(parent, viewBox=self.vb,
+                         axisItems={"bottom": self.taxis, "left": self.laxis, "right": self.raxis})
+        self.setFocusPolicy(Qt.StrongFocus)
+        pi = self.getPlotItem()
+        pi.hideButtons()
+        pi.showGrid(x=True, y=False, alpha=0.12)
+        self.laxis.setWidth(100)
+        self.laxis.setStyle(tickLength=0)
+        pi.showAxis("right")
+        f = QFont(self.font())
+        f.setPointSizeF(max(6.5, f.pointSizeF() - 1.5))
+        self.raxis.setStyle(tickLength=4, tickFont=f)
+        self.raxis.setWidth(64)
+        self.raxis.setTextPen(pg.mkPen("#7f88b5"))
+        self.sep_curve = FastCurve(pen=pg.mkPen((86, 95, 137, 70), width=1))
+        self.sep_curve.setZValue(-20)
+        self.addItem(self.sep_curve, ignoreBounds=True)
+        self.setAntialiasing(False)
+
+        self.curves: dict[int, FastCurve] = {}            # trace.uid -> courbe
+        self.images: dict[int, pg.ImageItem] = {}          # lane.uid -> image (carte / TF)
+        self.bufs: dict[int, _Buf] = {}                    # trace.uid -> tampon
+        self.drawn: dict[int, tuple] = {}                  # uid -> état déjà envoyé à Qt
+        self.tf: dict[int, dict] = {}                      # lane.uid -> résultat TF
+        self.tf_pending: dict[int, int] = {}               # lane.uid -> jeton
+        self.geo = []                                      # [(lane, haut, bas, centre, hauteur)]
+        self.sel_items = []
+        self.clip = True
+        self._syncing = False
+        self._prefetching = False
+        self._token = 0
+        self._jobs = set()
+        self._ver = 0                       # change quand échelles / positions changent
+        self._bufver = 0
+        self._ctrl_selecting = False
+
+        self.cursor_line = pg.InfiniteLine(angle=90, movable=True, pen=pg.mkPen("#2ac3de", width=1, style=Qt.DashLine),
+                                           hoverPen=pg.mkPen("#7dcfff", width=2))
+        self.cursor_line.setToolTip(tr("Curseur : instant courant (clic pour le placer, glisser pour le déplacer) ; "
+                                       "l'époque qui le contient est celle qui sera scorée"))
+        self.cursor_line.setZValue(100)
+        self.addItem(self.cursor_line, ignoreBounds=True)
+        self.cursor_line.sigPositionChanged.connect(lambda l: self._cursor_dragged(l.value()))
+        self.drop_line = pg.InfiniteLine(angle=0, pen=pg.mkPen("#ff9e64", width=2))
+        self.drop_line.setZValue(200)
+        self.drop_line.hide()
+        self.addItem(self.drop_line, ignoreBounds=True)
+
+        self._timer = QTimer(self, singleShot=True, interval=0)
+        self._timer.timeout.connect(self._refresh)
+        self.vb.sigXRangeChanged.connect(self._on_xrange)
+        self.vb.sigResized.connect(self.schedule)
+        self.vb.sigResized.connect(self._ticks)
+        self.vb.wheelScroll.connect(self.scroll)
+        self.vb.wheelZoom.connect(self.zoom)
+        self.vb.wheelGain.connect(lambda f, y: self.zoom_amp(f))
+        self.vb.clicked.connect(self._plot_clicked)
+        self.laxis.laneClicked.connect(self._label_clicked)
+        self.laxis.laneDrag.connect(self._label_drag)
+        self.raxis.laneDoubleClicked.connect(self._scale_double_clicked)
+
+        ctx.settingsChanged.connect(self._apply_settings)
+        ctx.recordingOpened.connect(self._on_open)
+        ctx.viewChanged.connect(self._on_ctx_view)
+        ctx.cursorMoved.connect(self._on_cursor)
+        ctx.channelsChanged.connect(self._layout)
+        ctx.selectionChanged.connect(self._draw_selection)
+        ctx.pyramidReady.connect(self._on_pyramid)
+        self._apply_settings()
+
+        # scorage : surcouche + gestes
+        from .scoring import ScoringOverlay
+        self.sc = ctx.scoring
+        self.overlay = ScoringOverlay(self, self.sc)
+        self.addItem(self.overlay, ignoreBounds=True)
+        self.addItem(self.overlay.frame, ignoreBounds=True)          # cadre de l'époque : devant les images TF
+        # barres de couleur à deux limites des voies TF (colonne à droite des échelles)
+        from .navigator import ScaleBox
+        self.cbox = ScaleBox()
+        self.getPlotItem().layout.addItem(self.cbox, 2, 3)
+        self.cbox.setYLink(self.vb)
+        self.cbox.setToolTip(tr("Limites de couleur : glisser les poignées ; double-clic = auto ; "
+                                "clic droit = réglages du temps-fréquence"))
+        self.cbox.doubleClicked.connect(self._cbar_auto)
+        self.cbox.rightClicked.connect(self._cbar_menu)
+        self.cbars = {}
+        self._cbox_width(False)
+        self.vb.sigResized.connect(self._on_resized)
+        ctx.tracksChanged.connect(self._set_yrange)
+        self.ev_region = pg.LinearRegionItem(movable=False, brush=pg.mkBrush(255, 158, 100, 60),
+                                             pen=pg.mkPen("#ff9e64"))
+        self.ev_region.setZValue(150)
+        self.ev_region.hide()
+        self.addItem(self.ev_region, ignoreBounds=True)
+        self.vb.shiftDrag.connect(self._shift_drag)
+        ctx.viewChanged.connect(lambda *_: self.overlay.refresh())
+        ctx.cursorMoved.connect(lambda *_: (self.overlay.update(), self.overlay.frame.update()))
+        ctx.tracksChanged.connect(self.overlay.invalidate)
+        self.sc.changed.connect(self.overlay.invalidate)
+        self.sc.activeChanged.connect(self.overlay.invalidate)
+
+    # ------------------------------------------------------------------ ouverture
+    def _on_open(self, rec):
+        self.taxis.set_start(rec.start)
+        for c in self.curves.values():
+            self.removeItem(c)
+        for im in self.images.values():
+            self.removeItem(im)
+        self.curves.clear()
+        self.images.clear()
+        self.bufs.clear()
+        self.drawn.clear()
+        self.tf.clear()
+        t0, t1 = self.ctx.t0, self.ctx.t1          # vue voulue (éventuellement restaurée)
+        self._syncing = True                        # ne pas renvoyer la plage par défaut au contexte
+        self.vb.setLimits(xMin=-0.05 * rec.duration, xMax=rec.duration * 1.05,
+                          minXRange=0.05, maxXRange=rec.duration * 1.1)
+        self._layout()
+        self._syncing = False
+        self._set_xrange(t0, t1)
+        self.ctx.set_view(t0, t1)
+        QTimer.singleShot(0, self._initial_scale)
+
+    def visible(self):
+        return self.ctx.visible_lanes()
+
+    def _geometry(self):
+        geo, top = [], 0.5
+        for l in self.visible():
+            h = max(0.25, float(getattr(l, "height", 1.0) or 1.0))
+            geo.append((l, top, top - h, top - h / 2, h))
+            top -= h
+        self.geo = geo
+        return geo
+
+    def _layout(self):
+        """(Re)crée courbes / images selon bandes visibles, ordre, mode, hauteur."""
+        if self.ctx.rec is None:
+            return
+        geo = self._geometry()
+        vis = [g[0] for g in geo]
+        keep = {t.uid for l in vis if l.mode == "line" for t in l.traces}
+        for k in list(self.curves):
+            if k not in keep:
+                self.removeItem(self.curves.pop(k))
+                self.drawn.pop(k, None)
+        keep_im = {l.uid for l in vis if l.mode in ("map", "tf")}
+        for k in list(self.images):
+            if k not in keep_im:
+                self.removeItem(self.images.pop(k))
+                self.drawn.pop(-k - 1, None)
+        for l in vis:
+            if l.mode == "line":
+                for t in l.traces:
+                    c = self.curves.get(t.uid)
+                    if c is None:
+                        c = FastCurve(connect="finite", skipFiniteCheck=True)
+                        self.addItem(c)
+                        self.curves[t.uid] = c
+                    c.setPen(pg.mkPen(QColor(t.color), width=1))
+            elif l.uid not in self.images:
+                im = pg.ImageItem(axisOrder="col-major")
+                im.setZValue(-5)
+                self.addItem(im, ignoreBounds=True)
+                self.images[l.uid] = im
+        self._set_yrange()
+        self._ver += 1
+        self._draw_selection()
+        if hasattr(self, "overlay"):
+            self.overlay.invalidate()
+        if any(l.amp <= 0 and l.mode != "tf" for l in vis):
+            QTimer.singleShot(0, self._initial_scale)
+        self.schedule()
+
+    def band_units(self):
+        """Hauteur (unités Y) du bandeau de scorage au-dessus des voies (0 si absent)."""
+        from .dialogs import score_style
+        style, px, _a = score_style()
+        if style == "shade" or not self.geo or self.ctx.rec is None or not self.ctx.rec.tracks:
+            return 0.0
+        total = 0.5 - self.geo[-1][2]
+        hpx = max(50.0, float(self.vb.height() or 400))
+        return total * px / max(10.0, hpx - px)
+
+    def _set_yrange(self):
+        bottom = self.geo[-1][2] if self.geo else -0.5
+        self._band_u = self.band_units()
+        self.vb.setYRange(bottom, 0.5 + self._band_u, padding=0.005)
+
+    def _on_resized(self, *_):
+        bu = self.band_units()
+        if abs(bu - getattr(self, "_band_u", 0.0)) > 1e-6:
+            self._set_yrange()
+            if hasattr(self, "overlay"):
+                self.overlay.invalidate()
+
+    def _apply_settings(self):
+        from .dialogs import settings
+        self.getPlotItem().showAxis("right", settings().value("right_scale", True, type=bool))
+        self._set_yrange()
+        if hasattr(self, "overlay"):
+            self.overlay.invalidate()
+        self._ticks()
+
+    def _ticks(self, *_):
+        geo = self.geo
+        sel = set(map(id, self.ctx.selected))
+        fm = QFontMetrics(self.laxis.style.get("tickFont") or self.font())
+        labels = []
+        for l, *_r in geo:
+            mark = "▸ " if id(l) in sel else ""
+            pre = {"tf": "≋ ", "map": "▦ "}.get(l.mode) or ("≡ " if l.kind == "overlay" else "")
+            filt = " ƒ" if any(t.spec["op"] in PROCESS for t in l.traces) else ""
+            labels.append(f"{mark}{pre}{l.name}{filt}")
+        width = min(130, max(50, max((fm.horizontalAdvance(t) for t in labels), default=50) + 10))
+        self.laxis.setWidth(width)
+        self.laxis.setTicks([[(g[3], fm.elidedText(t, Qt.ElideMiddle, width - 12))
+                              for g, t in zip(geo, labels)], []])
+
+        # échelle Y à droite : max en haut / min en bas (ou ±x si bande basse) ; Hz pour le TF
+        total_h = (0.5 - geo[-1][2]) if geo else 1
+        unit_px = self.vb.height() / max(total_h, 1e-9)
+        rt = []
+        for l, top, bot, c, h in geo:
+            big = unit_px * h >= 34                     # assez haut pour deux étiquettes (max / min)
+            if l.mode == "tf":
+                p = l.tf or {}
+                a, b = p.get("fmin", 0), p.get("fmax", 0)
+                rt += [(top - 0.12 * h, f"{b:g} Hz"), (bot + 0.12 * h, f"{a:g} Hz")] if big else [(c, f"{a:g}–{b:g} Hz")]
+                continue
+            from .display import fmt_num, unit_prefix
+            lo, hi = l.range
+            u, ref, pf = l.unit, max(abs(lo), abs(hi)), l.amp_unit
+            fct, uu = unit_prefix(ref, u, pf)
+            if big:                                     # unité seulement sur l'étiquette du haut
+                rt += [(c + 0.36 * h, fmt_amp(hi, u, ref, pf)), (c - 0.36 * h, fmt_num(lo / fct))]
+            elif abs(lo + hi) <= 1e-9 * max(ref, 1e-30):
+                rt.append((c, "±" + fmt_amp(hi, u, ref, pf)))
+            else:                                       # compact : unité écrite une seule fois
+                rt.append((c, f"{fmt_num(lo / fct)}…{fmt_num(hi / fct)} {uu}".strip()))
+        fmr = QFontMetrics(self.raxis.style.get("tickFont") or self.font())
+        need = max((fmr.horizontalAdvance(t) for _y, t in rt), default=40) + 12
+        self.raxis.setWidth(int(min(96, max(44, need))))   # sinon pyqtgraph masque les étiquettes trop larges
+        self.raxis.setTicks([rt, []])
+        if hasattr(self, "cbox"):
+            self._update_cbars()
+
+        # séparateurs entre bandes : UNE seule courbe statique (segments)
+        if self.ctx.rec is not None and len(geo) > 1:
+            d = self.ctx.rec.duration
+            ys = np.repeat([g[2] for g in geo[:-1]], 2)
+            xs = np.tile([-d, 2 * d], len(geo) - 1)
+            self.sep_curve.set_fast(xs, ys, "pairs")
+        else:
+            self.sep_curve.set_fast(np.empty(0), np.empty(0), "pairs")
+
+    # ------------------------------------------------------------------ barres de couleur TF
+    def _cbox_width(self, on):
+        w = 46 if on else 0
+        self.cbox.setMinimumWidth(w)
+        self.cbox.setMaximumWidth(w)
+        self.cbox.setVisible(on)
+
+    def _update_cbars(self):
+        from functools import partial
+
+        from .levelbar import LevelBar, data_range
+        tfl = [g for g in self.geo if g[0].mode == "tf"]
+        self._cbox_width(bool(tfl))
+        total_h = (0.5 - self.geo[-1][2]) if self.geo else 1
+        ppu = self.vb.height() / max(total_h, 1e-9)
+        seen = set()
+        for l, top, bot, c, h in tfl:
+            r = self.tf.get(l.uid)
+            if r is None:
+                continue
+            seen.add(l.uid)
+            if "drange" not in r:
+                r["drange"] = data_range(r["P"], r["levels"])
+            clim = (l.tf or {}).get("clim") or r["levels"]
+            dr = (min(r["drange"][0], clim[0]), max(r["drange"][1], clim[1]))
+            bar = self.cbars.get(l.uid)
+            if bar is None:
+                bar = self.cbars[l.uid] = LevelBar(self.cbox, partial(self._cbar_change, l))
+            pad = 0.05 * h
+            bar.set(bot + pad, top - pad, dr, clim, (l.tf or {}).get("cmap", "inferno"), labels=h * ppu >= 45)
+        for uid in list(self.cbars):
+            if uid not in seen:
+                self.cbars.pop(uid).clear()
+
+    def _cbar_change(self, l, lo, hi):
+        l.tf = dict(l.tf or {}, clim=[lo, hi])
+        im = self.images.get(l.uid)
+        if im is not None:
+            im.setLevels((lo, hi))
+
+    def _cbar_auto(self, y):
+        l = self.lane_at(y)
+        if l is None or l.mode != "tf":
+            return
+        l.tf = dict(l.tf or {}, clim=None)
+        r, im = self.tf.get(l.uid), self.images.get(l.uid)
+        if r is not None and im is not None:
+            im.setLevels(r["levels"])
+        self._update_cbars()
+
+    def _cbar_menu(self, y):
+        l = self.lane_at(y)
+        if l is not None and l.mode == "tf":
+            from .process import edit_tf
+            edit_tf(self.ctx, [l], self, self)
+
+    def _scale_double_clicked(self, y):
+        lane = self.lane_at(y)
+        if lane is not None:
+            if lane.mode == "tf":
+                from .process import tf_colors
+                tf_colors(self.ctx, [lane], self, self)
+            else:
+                self.ctx.rangeDialogRequested.emit([lane])
+
+    def _draw_selection(self):
+        for it in self.sel_items:
+            self.removeItem(it)
+        self.sel_items = []
+        sel = set(map(id, self.ctx.selected))
+        for l, top, bot, c, h in self.geo:
+            if id(l) in sel:
+                r = pg.LinearRegionItem(values=(bot, top), orientation="horizontal",
+                                        movable=False, brush=pg.mkBrush(*SEL_BRUSH), pen=pg.mkPen(None))
+                r.setZValue(-10)
+                self.addItem(r, ignoreBounds=True)
+                self.sel_items.append(r)
+        self._ticks()
+
+    # ------------------------------------------------------------------ sélection / menus
+    def lane_at(self, y):
+        for l, top, bot, c, h in self.geo:
+            if bot <= y < top:
+                return l
+        return None
+
+    def _label_clicked(self, y, mods, button, double):
+        lane = self.lane_at(y)
+        if lane is None:
+            return
+        if button == Qt.RightButton:
+            if lane not in self.ctx.selected:
+                self.ctx.set_selected([lane])
+            self.show_menu()
+        elif double:
+            lane_actions.rename(self.ctx, lane, self)
+        elif mods & Qt.ControlModifier:
+            self._ctrl_selecting = True
+            self.ctx.toggle_selected(lane)
+        else:
+            self.ctx.set_selected([] if self.ctx.selected == [lane] else [lane])
+
+    def _tol(self):
+        return 6 * (self.ctx.t1 - self.ctx.t0) / max(1, self.vb.width())   # ~6 pixels
+
+    def _plot_clicked(self, x, y, mods, button):
+        lane = self.lane_at(y)
+        if button == Qt.LeftButton and mods & Qt.ShiftModifier:
+            self.sc.add_marker(x)
+            return
+        if button == Qt.RightButton and mods & Qt.ShiftModifier:
+            for track, it in self.sc.items_at(x, self._tol()):
+                self.sc.remove_item(track, it)
+                break
+            return
+        if button == Qt.RightButton:
+            if lane is not None and lane not in self.ctx.selected:
+                self.ctx.set_selected([lane])
+            self.show_menu(t=x)
+        elif button == Qt.LeftButton and mods & Qt.ControlModifier and lane is not None:
+            self._ctrl_selecting = True
+            self.ctx.toggle_selected(lane)
+        elif button == Qt.LeftButton:
+            self.ctx.set_cursor(x)
+
+    def keyReleaseEvent(self, ev):
+        if ev.key() == Qt.Key_Control and self._ctrl_selecting:
+            self._ctrl_selecting = False
+            if len(self.ctx.selected) >= 2:
+                self.show_menu()
+        super().keyReleaseEvent(ev)
+
+    def show_menu(self, pos=None, t=None):
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        if t is not None:
+            self.sc.item_menu(m, t, self._tol(), self)
+        sub = lane_actions.build_menu(self.ctx, list(self.ctx.selected), self, view=self)
+        for a in sub.actions():
+            m.addAction(a)
+        if not m.actions():
+            return
+        m.exec(pos or QCursor.pos())
+
+    def _shift_drag(self, x0, x, finished):
+        from ..scoring.tracks import EventTrack
+        if not isinstance(self.sc.active, EventTrack):
+            if finished:
+                self.ctx.status.emit(tr("Maj+glisser : choisir d'abord une piste d'événements (panneau Scoring)"))
+            return
+        if not finished:
+            self.ev_region.setRegion((min(x0, x), max(x0, x)))
+            self.ev_region.show()
+            return
+        self.ev_region.hide()
+        self.sc.add_event(x0, x)
+
+    def _label_drag(self, y0, y, finished):
+        geo = self.geo
+        n = len(geo)
+        src = self.lane_at(y0)
+        k = sum(1 for g in geo if g[3] > y)                 # insertion avant la bande k
+        if not finished:
+            self.drop_line.setValue(geo[k][1] if k < n else (geo[-1][2] if geo else 0))
+            self.drop_line.show()
+            return
+        self.drop_line.hide()
+        if src is None:
+            return
+        vis = [g[0] for g in geo]
+        before = vis[k] if k < n else None
+        if before is src or (k > 0 and vis[k - 1] is src):
+            return
+        self.ctx.move_lane(src, before)
+
+    # ------------------------------------------------------------------ navigation
+    def _set_xrange(self, t0, t1):
+        self._syncing = True
+        self.vb.setXRange(t0, t1, padding=0)
+        self._syncing = False
+
+    def _on_xrange(self, *_):
+        if not self._syncing:
+            t0, t1 = self.vb.viewRange()[0]
+            self.ctx.set_view(t0, t1)
+        if self.ctx.rec is not None and self.geo:
+            self._refresh()                 # immédiat : évite une image où la zone nouvelle est vide
+        else:
+            self.schedule()
+
+    def _on_ctx_view(self, t0, t1):
+        a, b = self.vb.viewRange()[0]
+        if abs(a - t0) > 1e-9 or abs(b - t1) > 1e-9:
+            self._set_xrange(t0, t1)
+            self.schedule()
+
+    def scroll(self, frac):
+        w = self.ctx.t1 - self.ctx.t0
+        self.ctx.set_view(self.ctx.t0 + frac * w, self.ctx.t1 + frac * w)
+
+    def zoom(self, factor, pivot=None):
+        t0, t1 = self.ctx.t0, self.ctx.t1
+        if pivot is None:
+            pivot = (t0 + t1) / 2
+        w = min(max((t1 - t0) * factor, 0.05), self.ctx.rec.duration)
+        a = pivot - (pivot - t0) * w / (t1 - t0)
+        self.ctx.set_view(a, a + w)
+
+    def set_window(self, w):
+        c = (self.ctx.t0 + self.ctx.t1) / 2
+        if self.ctx.t1 - self.ctx.t0 >= self.ctx.rec.duration - 1e-6:
+            c = self.ctx.cursor if self.ctx.cursor > 0 else w / 2
+        self.ctx.set_view(c - w / 2, c + w / 2)
+
+    # ------------------------------------------------------------------ curseur
+    def _on_cursor(self, t):
+        if abs(self.cursor_line.value() - t) > 1e-9:
+            self.cursor_line.blockSignals(True)
+            self.cursor_line.setValue(t)
+            self.cursor_line.blockSignals(False)
+
+    def _cursor_dragged(self, t):
+        self.ctx.cursor = t
+        self.ctx.cursorMoved.emit(t)
+
+    # ------------------------------------------------------------------ amplitude
+    def zoom_amp(self, f, lanes=None):
+        """Multiplie l'amplitude affichée (gain) des bandes sélectionnées, ou de
+        toutes les bandes visibles s'il n'y a pas de sélection. ×2 = plage ÷2."""
+        targets = lanes if lanes is not None else (self.ctx.selected or self.visible())
+        for l in targets:
+            l.gain = float(np.clip(l.gain * f, 1e-4, 1e4))
+        self._ver += 1
+        self.ctx.channelsChanged.emit()
+
+    def reset_amp(self, lanes=None):
+        for l in (lanes if lanes is not None else (self.ctx.selected or self.visible())):
+            l.gain = 1.0
+        self._ver += 1
+        self.ctx.channelsChanged.emit()
+
+    def fit_range(self, lane):
+        """(min, max) robustes de la bande sur la fenêtre affichée."""
+        self._refresh(force_fetch=True, draw=False)
+        base, amp = robust_scale(self._lane_values(lane))
+        return base - amp, base + amp
+
+    def set_clip(self, on: bool):
+        self.clip = on
+        self._ver += 1
+        self.schedule()
+
+    def _lane_values(self, lane):
+        ys = [self.bufs[t.uid].y for t in lane.traces if t.uid in self.bufs]
+        return np.concatenate(ys) if ys else np.empty(0, np.float32)
+
+    def autoscale(self, lanes=None):
+        """Échelle robuste sur la fenêtre affichée (touche A : toutes les bandes)."""
+        self._refresh(force_fetch=True, draw=False)
+        for l in (lanes if lanes is not None else self.visible()):
+            if l.mode == "tf":
+                if l.tf is not None:
+                    l.tf["clim"] = None
+                    self.tf.pop(l.uid, None)
+                continue
+            l.base, l.amp = robust_scale(self._lane_values(l))
+            l.auto = False
+            l.gain = 1.0
+        self._ver += 1
+        self.schedule()
+        self.ctx.channelsChanged.emit()
+
+    def autoscale_all(self):
+        self.autoscale(None)
+
+    def _initial_scale(self):
+        """Bandes sans échelle : sur toute la nuit via la pyramide si prête,
+        sinon sur la fenêtre (et recalcul quand la pyramide sera prête)."""
+        todo = [l for l in self.visible() if l.amp <= 0 and l.mode != "tf"]
+        if not todo:
+            return
+        self._refresh(force_fetch=False, draw=False)
+        for l in todo:
+            self._scale_lane(l)
+        self._ver += 1
+        self.schedule()
+        self.ctx.channelsChanged.emit()
+
+    def _scale_lane(self, l):
+        res = [scale_from_pyramid(t.channel, self.ctx.pyramids.get(id(t.channel.group))) for t in l.traces]
+        if all(r is not None for r in res):
+            l.base = float(np.median([r[0] for r in res]))
+            l.amp = float(max(abs(r[0] - l.base) + r[1] for r in res))
+            l.auto = False
+        else:
+            if not any(t.uid in self.bufs for t in l.traces):
+                self._refresh(force_fetch=True, draw=False)
+            l.base, l.amp = robust_scale(self._lane_values(l))
+            l.auto = True                   # provisoire : à refaire quand la pyramide sera prête
+        if l.mode == "map" and l.base - l.amp < 0 <= l.base:
+            pass
+
+    def _on_pyramid(self, _name):
+        self._token += 1                    # invalide un éventuel préchargement en cours
+        self.bufs.clear()                   # meilleure résolution disponible
+        redo = [l for l in self.visible() if getattr(l, "auto", False)]
+        for l in redo:
+            self._scale_lane(l)
+        if redo:
+            self._ver += 1
+            self.ctx.channelsChanged.emit()
+        self.schedule()
+
+    def invalidate(self):
+        self._token += 1
+        self.bufs.clear()
+        self.tf.clear()
+        self.schedule()
+
+    # ------------------------------------------------------------------ rendu
+    def schedule(self, *_):
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def _fetch(self, t, t0, t1, npx):
+        b = fetch_buffer(t, t0, t1, npx, self.ctx.pyramid_for(t.channel))
+        self._bufver += 1
+        b.ver = self._bufver
+        return b
+
+    def _start(self, fn, token, slot):
+        job = _Job(fn, token)
+        job.signals.done.connect(slot)
+        self._jobs.add(job)
+        QThreadPool.globalInstance().start(job)
+
+    def _maybe_prefetch(self, t0, t1, npx):
+        if self._prefetching:
+            return
+        w = t1 - t0
+        traces = [t for l in self.visible() if l.mode != "tf" for t in l.traces]
+        need = any(t.uid in self.bufs and (t0 - self.bufs[t.uid].lo < PREFETCH_EDGE * w
+                                           or self.bufs[t.uid].hi - t1 < PREFETCH_EDGE * w) for t in traces)
+        if not need:
+            return
+        self._prefetching = True
+        self._token += 1
+        jobs = [(t, self.ctx.pyramid_for(t.channel)) for t in traces]
+        self._start(lambda: {t.uid: fetch_buffer(t, t0, t1, npx, p) for t, p in jobs}, self._token, self._prefetched)
+
+    def _prefetched(self, bufs, token):
+        self._prefetching = False
+        self._jobs = {j for j in self._jobs if j.token != token}
+        if not bufs or token != self._token or self.ctx.rec is None:
+            return
+        t0, t1 = self.vb.viewRange()[0]
+        w = max(t1 - t0, 1e-6)
+        for uid, b in bufs.items():
+            if b.lo <= t0 and b.hi >= t1 and 1 / REZOOM < b.w / w < REZOOM:
+                self._bufver += 1
+                b.ver = self._bufver
+                self.bufs[uid] = b
+        self.schedule()
+
+    # --- temps-fréquence (asynchrone)
+    def _tf_key(self, l):
+        p = l.tf or {}
+        return tuple(sorted((k, str(v)) for k, v in p.items() if k not in ("clim", "cmap"))) + (l.traces[0].spec.__repr__(),)
+
+    def _request_tf(self, l, t0, t1, npx):
+        w = t1 - t0
+        lo, hi = max(0.0, t0 - TF_BUFFER * w), min(self.ctx.rec.duration, t1 + TF_BUFFER * w)
+        self._tf_token = getattr(self, "_tf_token", 0) + 1
+        tok = self._tf_token
+        self.tf_pending[l.uid] = tok
+        ch, p, key, uid = l.traces[0].channel, dict(l.tf or {}), self._tf_key(l), l.uid
+        n = int(npx * (hi - lo) / max(w, 1e-9))
+
+        def job():
+            r = compute_tf(ch, lo, hi, p, n)
+            if r is not None:
+                r["key"], r["w"], r["uid"] = key, w, uid
+            return r
+        self._start(job, tok, self._tf_done)
+
+    def _tf_done(self, r, token):
+        self._jobs = {j for j in self._jobs if j.token != token}
+        if r is None:
+            for k, v in list(self.tf_pending.items()):
+                if v == token:
+                    self.tf_pending.pop(k)
+            return
+        if self.tf_pending.get(r["uid"]) != token:
+            return
+        self.tf_pending.pop(r["uid"], None)
+        self.tf[r["uid"]] = r
+        self.schedule()
+        self._update_cbars()
+
+    def _draw_image(self, l, top, bot, h, t0, t1, w, npx):
+        im = self.images.get(l.uid)
+        if im is None:
+            return
+        if l.mode == "tf":
+            r = self.tf.get(l.uid)
+            ok = (r is not None and r["key"] == self._tf_key(l) and r["lo"] <= max(t0, 0) + 1e-6
+                  and r["hi"] >= min(t1, self.ctx.rec.duration) - 1e-6 and 1 / REZOOM < r["w"] / w < REZOOM)
+            near_edge = ok and (t0 - r["lo"] < PREFETCH_EDGE * w and r["lo"] > 0
+                                or r["hi"] - t1 < PREFETCH_EDGE * w and r["hi"] < self.ctx.rec.duration - 1e-6)
+            if (not ok or near_edge) and l.uid not in self.tf_pending:
+                self._request_tf(l, t0, t1, npx)        # l'image actuelle reste affichée pendant le calcul
+            if r is None:
+                return
+            clim = (l.tf or {}).get("clim") or r["levels"]
+            state = (id(r), top, bot, tuple(clim), (l.tf or {}).get("cmap"))
+            if self.drawn.get(-l.uid - 1) == state:
+                return
+            t = r["t"]
+            dt = (t[-1] - t[0]) / max(1, len(t) - 1)
+            im.setImage(r["P"].T, levels=clim, lut=lut((l.tf or {}).get("cmap", "inferno")), autoLevels=False)
+            im.setRect(QRectF(t[0] - dt / 2, bot, dt * len(t), h))
+            self.drawn[-l.uid - 1] = state
+            return
+        # carte d'intensité : couleur = valeur de la 1re trace, plage = plage de la bande
+        tr0 = l.traces[0]
+        b = self.bufs.get(tr0.uid)
+        if b is None or len(b.x) < 2:
+            return
+        lo, hi = l.range
+        state = (b.ver, top, bot, lo, hi, l.cmap)
+        if self.drawn.get(-l.uid - 1) == state:
+            return
+        if b.env:
+            x = b.x[0::2]
+            v = b.y[1::2] if lo >= 0 else (b.y[0::2] + b.y[1::2]) / 2
+        else:
+            x, v = b.x, b.y
+        dx = (x[-1] - x[0]) / max(1, len(x) - 1)
+        v = np.nan_to_num(v, nan=lo).astype(np.float32)
+        im.setImage(v[:, None], levels=(lo, hi), lut=lut(l.cmap or "inferno"), autoLevels=False)
+        im.setRect(QRectF(x[0] - dx / 2, bot, dx * len(x), h))
+        self.drawn[-l.uid - 1] = state
+
+    def _refresh(self, force_fetch=False, draw=True):
+        rec = self.ctx.rec
+        if rec is None:
+            return
+        tic = time.perf_counter()
+        t0, t1 = self.vb.viewRange()[0]
+        w = max(t1 - t0, 1e-6)
+        npx = max(200, int(self.vb.width()))
+        for l, top, bot, c, h in self.geo:
+            if l.mode != "tf":
+                for t in (l.traces if l.mode == "line" else l.traces[:1]):
+                    b = self.bufs.get(t.uid)
+                    if (force_fetch or b is None or t0 < b.lo - 1e-9 or t1 > b.hi + 1e-9
+                            or not (1 / REZOOM < b.w / w < REZOOM)):
+                        self.bufs[t.uid] = self._fetch(t, t0, t1, npx)
+            if not draw:
+                continue
+            if l.mode != "line":
+                self._draw_image(l, top, bot, h, t0, t1, w, npx)
+                continue
+            amp = l.amp if l.amp > 0 else 1.0
+            k = 0.5 / amp * l.gain * h
+            clip = self.clip if l.clip is None else l.clip
+            for t in l.traces:
+                b = self.bufs[t.uid]
+                state = (b.ver, c, k, l.base, clip, self._ver)
+                if self.drawn.get(t.uid) == state:
+                    continue                # rien n'a changé : simple translation de la vue
+                y = (b.y - l.base) * k
+                if clip:
+                    np.clip(y, -0.5 * h, 0.5 * h, out=y)
+                y += c
+                cur = self.curves.get(t.uid)
+                if cur is None:             # voie pas encore construite (reconstruction en attente)
+                    continue
+                cur.set_fast(b.x, y, "finite" if b.has_nan else "all")
+                self.drawn[t.uid] = state
+        if draw:
+            self.renderTime.emit((time.perf_counter() - tic) * 1000)
+            self._maybe_prefetch(t0, t1, npx)

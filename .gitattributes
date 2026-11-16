@@ -1,0 +1,4 @@
+# fins de ligne normalisées (LF dans le dépôt), CRLF pour les scripts Windows
+* text=auto
+*.bat text eol=crlf
+*.png binary

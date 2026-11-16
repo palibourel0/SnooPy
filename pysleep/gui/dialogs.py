@@ -1,0 +1,244 @@
+"""Dialogues : réglages de l'application, plage d'affichage des voies."""
+from __future__ import annotations
+
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                               QFormLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton,
+                               QVBoxLayout, QWidget)
+
+from .display import unit_prefix
+from .i18n import tr
+
+
+def settings() -> QSettings:
+    return QSettings("PySleep", "PySleep")
+
+
+# ---------------------------------------------------------------------------
+SCORE_STYLES = [("band", "Bandeau coloré au-dessus des voies"), ("shade", "Ombrage coloré sur toutes les voies"),
+                ("both", "Bandeau + ombrage")]
+
+
+def score_style():
+    """Affichage du scorage : (style, hauteur du bandeau en px, opacité de l'ombrage 0-255)."""
+    s = settings()
+    st = s.value("score/style", "band")
+    return (st if st in ("band", "shade", "both") else "band",
+            int(s.value("score/band_px", 12, type=int)), int(round(2.55 * s.value("score/shade_pct", 13, type=int))))
+
+
+class SettingsDialog(QDialog):
+    """Options générales, un onglet par menu : Général, Affichage, Scorage, Navigateur."""
+    TABS = ("general", "display", "scoring", "navigator")
+
+    def __init__(self, parent=None, tab=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QSpinBox, QTabWidget
+        self.setWindowTitle(tr("Options"))
+        s = settings()
+        # --- Général
+        self.lang = QComboBox()
+        self.lang.addItem("English", "en")
+        self.lang.addItem("Français", "fr")
+        self.lang.setCurrentIndex(0 if s.value("language", "en") == "en" else 1)
+        self._lang0 = self.lang.currentData()
+        self.details = QCheckBox(tr("Afficher fréquence et plage dans la liste des voies"))
+        self.details.setChecked(s.value("show_details", False, type=bool))
+        # --- Affichage
+        self.amp = QComboBox()
+        for k, lbl in (("auto", "Automatique (µV / mV / V selon l'amplitude)"), ("µ", "µV"), ("m", "mV"), ("", "V")):
+            self.amp.addItem(tr(lbl), k)
+        self.amp.setCurrentIndex(max(0, self.amp.findData(s.value("amp_unit", "µ"))))
+        self.rscale = QCheckBox(tr("Échelle Y à droite des tracés"))
+        self.rscale.setChecked(s.value("right_scale", True, type=bool))
+        self.gl = QCheckBox(tr("Accélération OpenGL (expérimental)"))
+        self.gl.setChecked(s.value("opengl", False, type=bool))
+        # --- Scorage
+        st, bpx, _a = score_style()
+        self.sstyle = QComboBox()
+        for k, lbl in SCORE_STYLES:
+            self.sstyle.addItem(tr(lbl), k)
+        self.sstyle.setCurrentIndex(max(0, self.sstyle.findData(st)))
+        self.band_px = QSpinBox(minimum=4, maximum=40, value=bpx, suffix=" px")
+        self.shade = QSpinBox(minimum=3, maximum=60, value=int(s.value("score/shade_pct", 13, type=int)), suffix=" %")
+        # --- Navigateur
+        self.hyp = QComboBox()
+        for k, lbl in (("both", "Couleur + hypnogramme chiffré"), ("colors", "Couleur seule"),
+                       ("steps", "Hypnogramme chiffré seul"), ("none", "Masqué")):
+            self.hyp.addItem(tr(lbl), k)
+        cur = {(True, True): "both", (True, False): "colors", (False, True): "steps", (False, False): "none"}[
+            (s.value("nav/hyp_colors", True, type=bool), s.value("nav/hyp_steps", True, type=bool))]
+        self.hyp.setCurrentIndex(self.hyp.findData(cur))
+        self.nav_events = QCheckBox(tr("Événements et marqueurs"), checked=s.value("nav/events", True, type=bool))
+        self.nav_files = QCheckBox(tr("Fichiers de données (.bin)"), checked=s.value("nav/files", True, type=bool))
+        self.nav_videos = QCheckBox(tr("Fichiers vidéo"), checked=s.value("nav/videos", True, type=bool))
+
+        def page(rows):
+            w = QWidget()
+            f = QFormLayout(w)
+            for lbl, wd in rows:
+                if lbl:
+                    f.addRow(tr(lbl), wd)
+                else:
+                    f.addRow(wd)
+            return w
+        self.tabs = QTabWidget()
+        self.tabs.addTab(page([("Langue (au prochain démarrage)", self.lang), ("", self.details)]), tr("Général"))
+        self.tabs.addTab(page([("Unité d'amplitude", self.amp), ("", self.rscale), ("", self.gl)]), tr("Affichage"))
+        self.tabs.addTab(page([("Époques scorées", self.sstyle), ("Hauteur du bandeau", self.band_px),
+                               ("Intensité de l'ombrage", self.shade)]), tr("Scorage"))
+        self.tabs.addTab(page([("Hypnogramme", self.hyp), ("", self.nav_events), ("", self.nav_files),
+                               ("", self.nav_videos)]), tr("Navigateur"))
+        if tab in self.TABS:
+            self.tabs.setCurrentIndex(self.TABS.index(tab))
+        self.sstyle.currentIndexChanged.connect(self._vis)
+        self._vis()
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.tabs)
+        lay.addWidget(bb)
+
+    def _vis(self):
+        st = self.sstyle.currentData()
+        self.band_px.setEnabled(st in ("band", "both"))
+        self.shade.setEnabled(st in ("shade", "both"))
+
+    def save(self) -> bool:
+        """Enregistre ; renvoie True si la langue a changé."""
+        s = settings()
+        s.setValue("language", self.lang.currentData())
+        s.setValue("show_details", self.details.isChecked())
+        s.setValue("right_scale", self.rscale.isChecked())
+        s.setValue("opengl", self.gl.isChecked())
+        s.setValue("amp_unit", self.amp.currentData())
+        from .display import set_amp_prefix
+        set_amp_prefix(self.amp.currentData())
+        s.setValue("score/style", self.sstyle.currentData())
+        s.setValue("score/band_px", self.band_px.value())
+        s.setValue("score/shade_pct", self.shade.value())
+        h = self.hyp.currentData()
+        s.setValue("nav/hyp_colors", h in ("both", "colors"))
+        s.setValue("nav/hyp_steps", h in ("both", "steps"))
+        s.setValue("nav/events", self.nav_events.isChecked())
+        s.setValue("nav/files", self.nav_files.isChecked())
+        s.setValue("nav/videos", self.nav_videos.isChecked())
+        return self.lang.currentData() != self._lang0
+
+
+# ---------------------------------------------------------------------------
+class RangeDialog(QDialog):
+    """Plage d'affichage (min / max) d'une ou plusieurs voies.
+
+    Les valeurs sont saisies avec un préfixe adapté (µV, mV...). « Appliquer à »
+    permet d'affecter la même plage à la sélection, à tout un groupe
+    d'acquisition, à toutes les voies d'une même unité, ou à toutes les voies.
+    """
+
+    def __init__(self, ctx, lanes, fit=None, parent=None):
+        super().__init__(parent)
+        self.ctx, self.lanes, self.fit = ctx, lanes, fit
+        lane = lanes[0]
+        self.setWindowTitle(f"{tr('Plage d\'affichage')} — {lane.name}")
+        lo, hi = lane.range
+        self.unit = lane.unit
+        self.factor, shown = unit_prefix(max(abs(lo), abs(hi)), self.unit, lane.amp_unit)
+
+        def spin(v):
+            sp = QDoubleSpinBox()
+            sp.setRange(-1e12, 1e12)
+            sp.setDecimals(4)
+            sp.setValue(v / self.factor)
+            sp.setSuffix(f" {shown}" if shown else "")
+            sp.setKeyboardTracking(False)
+            return sp
+        self.smin, self.smax = spin(lo), spin(hi)
+        self.sym = QCheckBox(tr("Symétrique (±)"))
+        self.sym.setChecked(abs(lo + hi) <= 1e-9 * max(1e-30, abs(hi - lo)))
+        self.smax.valueChanged.connect(self._sym_from_max)
+        self.sym.toggled.connect(lambda on: on and self._sym_from_max(self.smax.value()))
+
+        self.target = QComboBox()
+        self.target.addItem(tr("cette voie"), "one")
+        sel = [l for l in ctx.selected if l is not lane]
+        if len(ctx.selected) > 1 and lane in ctx.selected:
+            self.target.addItem(f"{tr('les voies sélectionnées')} ({len(ctx.selected)})", "sel")
+        if lane.group:                                   # groupe d'affichage (créé par l'utilisateur)
+            n_g = sum(1 for l in ctx.lanes if l.group == lane.group)
+            self.target.addItem(f"{tr('le groupe')} « {lane.group} » ({n_g})", "dgroup")
+        grp = lane.traces[0].channel.group.name
+        self.target.addItem(f"{tr('toutes les voies du groupe d acquisition')} {grp}", "group")
+        if self.unit:
+            self.target.addItem(f"{tr('toutes les voies en')} {self.unit}", "unit")
+        self.target.addItem(tr("toutes les voies"), "all")
+        if len(lanes) > 1 or (len(ctx.selected) > 1 and lane in ctx.selected):
+            self.target.setCurrentIndex(1)                # plusieurs voies sélectionnées : toutes par défaut
+        del sel
+
+        fitb = QPushButton(tr("Valeurs actuelles (fenêtre)"))
+        fitb.clicked.connect(self._fit)
+        fitb.setEnabled(fit is not None)
+
+        form = QFormLayout()
+        form.addRow(tr("Maximum"), self.smax)
+        form.addRow(tr("Minimum"), self.smin)
+        form.addRow("", self.sym)
+        form.addRow(tr("Appliquer à"), self.target)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._apply)
+        bb.rejected.connect(self.reject)
+        h = QHBoxLayout()
+        h.addWidget(fitb)
+        h.addStretch()
+        h.addWidget(bb)
+        lay = QVBoxLayout(self)
+        from .display import acq_color
+        info = QLabel(", ".join(f"<span style='color:{acq_color(t.channel.group, ctx.rec)}'>■</span> "
+                                f"{t.channel.name} ({t.channel.group.name}, {t.channel.fs:g} Hz)" for t in lane.traces))
+        info.setStyleSheet("color: #565f89;")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        lay.addLayout(form)
+        lay.addLayout(h)
+
+    def _sym_from_max(self, v):
+        if self.sym.isChecked():
+            self.smin.blockSignals(True)
+            self.smin.setValue(-abs(v))
+            self.smin.blockSignals(False)
+
+    def _fit(self):
+        lo, hi = self.fit(self.lanes[0])
+        self.sym.setChecked(False)
+        self.smin.setValue(lo / self.factor)
+        self.smax.setValue(hi / self.factor)
+
+    def targets(self):
+        lane = self.lanes[0]
+        mode = self.target.currentData()
+        if mode == "one":
+            return [lane]
+        if mode == "sel":
+            return list(self.ctx.selected)
+        if mode == "dgroup":
+            return [l for l in self.ctx.lanes if l.group == lane.group]
+        if mode == "group":
+            g = lane.traces[0].channel.group
+            return [l for l in self.ctx.lanes if l.traces[0].channel.group is g]
+        if mode == "unit":
+            return [l for l in self.ctx.lanes if l.unit == self.unit]
+        return list(self.ctx.lanes)
+
+    def _apply(self):
+        lo, hi = self.smin.value() * self.factor, self.smax.value() * self.factor
+        if hi == lo:
+            hi = lo + abs(lo or 1) * 1e-3
+        for l in self.targets():
+            l.set_range(lo, hi)
+        if self.target.currentData() == "dgroup":        # plage imposée par le groupe : la mettre à jour aussi
+            g = next((g for g in self.ctx.groups if g.name == self.lanes[0].group), None)
+            if g is not None and g.use_range:
+                g.lo, g.hi = lo, hi
+        self.ctx.channelsChanged.emit()
+        self.accept()

@@ -1,0 +1,18 @@
+# Environnement Python de PySleep (identique sur tous les PC)
+#   conda env create -f environment.yml        (première fois)
+#   conda env update -f environment.yml --prune (après une mise à jour)
+# Versions = celles validées sur le poste de développement.
+name: pysleep
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy=2.5
+  - scipy=1.18
+  - libblas=*=*openblas      # MKL 2026 plante au chargement (0xC06D007F) : BLAS OpenBLAS
+  - liblapack=*=*openblas
+  - pyside6=6.11
+  - pyqtgraph=0.14
+  - pyopengl
+  - av=19                    # décodage vidéo (PyAV / FFmpeg)
+  - pytest
