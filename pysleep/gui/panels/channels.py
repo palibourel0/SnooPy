@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QCursor, QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QToolButton, QVBoxLayout)
 
 from .. import lanes as lane_actions
@@ -16,9 +16,10 @@ from ..dialogs import settings
 from ..display import fmt_amp
 from ..i18n import tr
 from . import Panel, register
+from ..theme import css
 
 
-def _icon(lane, group_color=None):
+def _icon(lane, group_color=None, groups=None):
     """[couleur du groupe d'affichage] [couleur(s) de la source : groupe de .bin / traitement]."""
     from PySide6.QtGui import QPainter, QPen
     pm = QPixmap(28, 12)
@@ -29,7 +30,8 @@ def _icon(lane, group_color=None):
     else:                                             # pas de groupe : case vide
         p.setPen(QPen(QColor(90, 96, 130), 1))
         p.drawRect(1, 2, 8, 8)
-    cols = [t.color for t in lane.traces][:3]
+    from ..display import trace_color
+    cols = [trace_color(groups, lane, t) for t in lane.traces][:3]
     w = 12 // len(cols)
     for i, c in enumerate(cols):
         p.fillRect(14 + i * w, 2, w if i < len(cols) - 1 else 12 - i * w, 8, QColor(c))
@@ -80,7 +82,20 @@ class ChannelsPanel(Panel):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
         lay.addLayout(top)
-        lay.addWidget(self.list)
+        lay.addWidget(self.list, 1)
+        # pistes de scorage affichées sur les signaux (hypnogramme, événements, marqueurs)
+        self.lbl_tracks = QLabel(tr("Scorage"))
+        self.lbl_tracks.setStyleSheet(css("color:#7f88b5; margin-top:4px;"))
+        self.tracks = QListWidget()
+        self.tracks.setIconSize(QSize(28, 12))
+        self.tracks.setSelectionMode(QAbstractItemView.NoSelection)
+        self.tracks.setToolTip(tr("Case : afficher la piste sur les signaux. Bouton rond : piste ACTIVE, "
+                                  "celle que les touches du clavier scorent (une seule)."))
+        from PySide6.QtWidgets import QButtonGroup
+        self._active_group = QButtonGroup(self)
+        self._active_group.setExclusive(True)
+        lay.addWidget(self.lbl_tracks)
+        lay.addWidget(self.tracks)
 
         self._busy = False
         self.filter.textChanged.connect(self._apply_filter)
@@ -90,6 +105,9 @@ class ChannelsPanel(Panel):
         self.list.itemSelectionChanged.connect(self._sel_from_list)
         self.list.customContextMenuRequested.connect(lambda _p: self.show_menu())
         ctx.recordingOpened.connect(lambda _r: self._build())
+        ctx.recordingOpened.connect(lambda _r: self._build_tracks())
+        ctx.tracksChanged.connect(self._build_tracks)
+        ctx.scoring.activeChanged.connect(self._show_active)
         ctx.channelsChanged.connect(self._build)
         ctx.selectionChanged.connect(self._sel_from_ctx)
         ctx.settingsChanged.connect(self._build)
@@ -110,7 +128,7 @@ class ChannelsPanel(Panel):
         sel = set(map(id, self.ctx.selected))
         for l in self.ctx.lanes:
             g = next((g for g in self.ctx.groups if g.name == l.group), None) if l.group else None
-            it = QListWidgetItem(_icon(l, g.color if g else None), self._text(l))
+            it = QListWidgetItem(_icon(l, g.color if g else None, self.ctx.groups), self._text(l))
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
             it.setCheckState(Qt.Checked if l.visible else Qt.Unchecked)
             it.setData(Qt.UserRole, l)
@@ -131,6 +149,102 @@ class ChannelsPanel(Panel):
             it.setSelected(id(l) in sel)
         self._apply_filter(self.filter.text())
         self._busy = False
+
+    def _build_tracks(self):
+        """Une ligne par piste de scorage : case = l'afficher sur les signaux ; bouton
+        rond = piste active (celle que les touches scorent, une seule à la fois)."""
+        if getattr(self, "_toggling", False):
+            return
+        from PySide6.QtWidgets import QCheckBox, QRadioButton, QWidget
+        rec = self.ctx.rec
+        tracks = rec.tracks if rec is not None else []
+        self._busy = True
+        self.tracks.clear()
+        for b in self._active_group.buttons():
+            self._active_group.removeButton(b)
+        self._rows = []
+        kinds = {"Epoch": tr("hypnogramme"), "Event": tr("événements"), "Marker": tr("marqueurs")}
+        for t in tracks:
+            col = next((s.color for s in t.states if s.label.upper() not in ("ND", "")), "#808080")
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(4, 0, 4, 0)
+            h.setSpacing(6)
+            vis = QCheckBox()
+            vis.setChecked(t.name not in self.ctx.trace_hidden_tracks)
+            vis.setToolTip(tr("Afficher cette piste sur les signaux"))
+            vis.toggled.connect(lambda on, t=t: self._track_toggled(t, on))
+            act = QRadioButton()
+            act.setToolTip(tr("Piste active : les touches du clavier scorent dans cette piste"))
+            self._active_group.addButton(act)
+            act.toggled.connect(lambda on, t=t: on and self._make_active(t))
+            sw = QLabel()
+            pm = QPixmap(22, 10)
+            pm.fill(QColor(col))
+            sw.setPixmap(pm)
+            lab = QLabel(f"{t.name}  <span style='color:#7f88b5'>({kinds.get(t.kind, t.kind)})</span>")
+            tag = QLabel("⌨ " + tr("actif"))
+            tag.setToolTip(tr("Les touches du clavier scorent dans cette piste"))
+            for w in (vis, act, sw):
+                h.addWidget(w)
+            h.addWidget(lab, 1)
+            h.addWidget(tag)
+            it = QListWidgetItem()
+            it.setData(Qt.UserRole, t.name)
+            it.setSizeHint(QSize(10, max(row.sizeHint().height(), 22)))
+            self.tracks.addItem(it)
+            self.tracks.setItemWidget(it, row)
+            self._rows.append((t, row, vis, act, lab, tag))
+        self.lbl_tracks.setVisible(bool(tracks))
+        self.tracks.setVisible(bool(tracks))
+        row_h = self.tracks.sizeHintForRow(0) if tracks else 20
+        self.tracks.setFixedHeight(min(6, max(1, len(tracks))) * max(row_h, 16) + 2 * self.tracks.frameWidth() + 4)
+        self.tracks.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._busy = False
+        self._show_active()
+
+    def _show_active(self):
+        """Ligne de la piste active : bouton coché, nom en gras, fond surligné, « ⌨ actif »."""
+        active = self.ctx.scoring.active
+        self._busy = True
+        for t, row, _vis, act, lab, tag in getattr(self, "_rows", []):
+            on = t is active
+            act.setChecked(on)
+            f = lab.font()
+            f.setBold(on)
+            lab.setFont(f)
+            tag.setVisible(on)
+            row.setStyleSheet(css("QWidget { background: rgba(122,162,247,48); border-radius: 3px; }"
+                                  "QLabel { color: #c0caf5; }") if on else "")
+            tag.setStyleSheet(css("color:#7aa2f7; font-weight:bold; background: transparent;"))
+        self._busy = False
+
+    def _make_active(self, t):
+        if self._busy or t is self.ctx.scoring.active:
+            return
+        if t.name in self.ctx.trace_hidden_tracks:       # piste active : forcément visible
+            self.ctx.trace_hidden_tracks.discard(t.name)
+            for tt, _row, vis, *_ in self._rows:
+                if tt is t:
+                    self._busy = True
+                    vis.setChecked(True)
+                    self._busy = False
+            self._emit_tracks()
+        self.ctx.scoring.set_active(t)
+
+    def _track_toggled(self, t, on):
+        if self._busy:
+            return
+        hidden = self.ctx.trace_hidden_tracks
+        (hidden.discard if on else hidden.add)(t.name)
+        self._emit_tracks()
+
+    def _emit_tracks(self):
+        self._toggling = True                  # la liste est déjà à jour : ne pas la reconstruire
+        try:
+            self.ctx.tracksChanged.emit()
+        finally:
+            self._toggling = False
 
     def _lane(self, it):
         return it.data(Qt.UserRole)

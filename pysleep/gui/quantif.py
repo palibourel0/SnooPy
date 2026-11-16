@@ -27,6 +27,7 @@ from ..analysis.sleepstats import PARAMS, SCOPE_PARAMS, QuantSettings, analyse, 
 from ..scoring.tracks import EpochTrack
 from . import quantplots as QP
 from .i18n import tr
+from .theme import css, ink
 
 BIN_CHOICES = [(900, "15 min"), (1800, "30 min"), (3600, "1 h"), (7200, "2 h"), (3 * 3600, "3 h"),
                (6 * 3600, "6 h"), (12 * 3600, "12 h")]
@@ -95,7 +96,7 @@ class QuantWindow(QMainWindow):
         self.cat.verticalHeader().hide()
         self.cat.setMinimumHeight(120)
         hint = QLabel(tr("Ex. AW et QW → « Wake » ; LV-SWS et HV-SWS → « NREM »"))
-        hint.setStyleSheet("color:#565f89;")
+        hint.setStyleSheet(css("color:#565f89;"))
         hint.setWordWrap(True)
         l2.addWidget(self.cat)
         l2.addWidget(hint)
@@ -143,7 +144,7 @@ class QuantWindow(QMainWindow):
         self.b_exp.setEnabled(False)
         self.status = QLabel()
         self.status.setWordWrap(True)
-        self.status.setStyleSheet("color:#7f88b5;")
+        self.status.setStyleSheet(css("color:#7f88b5;"))
         for g in (g1, g2, g3, g4):
             L.addWidget(g)
         L.addWidget(self.b_run)
@@ -458,7 +459,7 @@ class QuantWindow(QMainWindow):
                 QP.violin(p, x, vals, col, width=w, log=log, marker=QP.GROUP_MARKERS[gi % 6], point_size=4,
                           tooltips=[f"{b['subject']} · {b['start']} · {b['duration_s']:g} s" for b in rows])
                 if vals:
-                    t = pg.TextItem(f"n={len(vals)}", color="#7f88b5", anchor=(0.5, 0))
+                    t = pg.TextItem(f"n={len(vals)}", color=ink("#7f88b5"), anchor=(0.5, 0))
                     t.setPos(x, np.log10(max(min(vals), 1e-3)) if log else min(vals))
                     p.addItem(t)
         self._cat_axis(p)

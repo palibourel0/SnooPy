@@ -13,6 +13,11 @@ Une voie est décrite par une « spec » JSON récursive :
     {"op": "hilbert", "args": [s], "p": {"win": 0.5}}        enveloppe de Hilbert, moyennée sur win s (0 = brute)
     {"op": "abs", "args": [s]}
     {"op": "sq", "args": [s]}                                carré (puissance instantanée)
+    {"op": "despike", "args": [s], "p": {"amp": 1e-4, "width": 10, "sign": 0}}
+        retrait des pics brefs (comme « Remove peaks » de SlipAnalysis) : pics de
+        proéminence >= amp (unités du signal) et de largeur à mi-hauteur <= width (ms),
+        sign = +1 (positifs), -1 (négatifs) ou 0 (les deux) ; les échantillons à
+        ± width/2 autour de chaque pic sont remplacés par le plus proche échantillon sain.
 
 Chaque voie dérivée se présente comme un Group à une voie (float32) : la
 pyramide min/max et l'affichage fonctionnent comme pour une voie brute (index
@@ -31,7 +36,7 @@ from scipy.ndimage import uniform_filter1d
 from ..io.base import Channel, Group, Segment
 
 COMBINE = {"diff", "sum", "mean", "norm", "roll", "pitch"}
-PROCESS = {"filter", "movavg", "dcremove", "rms", "hilbert", "abs", "sq"}
+PROCESS = {"filter", "movavg", "dcremove", "rms", "hilbert", "abs", "sq", "despike"}
 
 
 def channel_key(ch) -> str:
@@ -80,7 +85,19 @@ def _hz(v):
     return f"{v:g}"
 
 
+def _si(v):
+    """100e-6 -> « 100µ » (préfixe SI pour l'étiquette)."""
+    a = abs(v)
+    for f, pre in ((1, ""), (1e-3, "m"), (1e-6, "µ"), (1e-9, "n")):
+        if a >= f * 0.9999 or f == 1e-9:
+            return f"{v / f:g}{pre}"
+    return f"{v:g}"
+
+
 def process_label(op, p) -> str:
+    if op == "despike":
+        sg = {1: "+", -1: "−"}.get(int(p.get("sign", 0)), "±")
+        return f"Peaks {sg}{_si(float(p.get('amp', 1e-4)))} ≤{float(p.get('width', 10)):g}ms"
     if op == "filter":
         t = p.get("type")
         if t == "hp":
@@ -130,6 +147,8 @@ def _pad_samples(op, p, fs) -> int:
         return int(min(fs * 120, max(fs, 3 * order * fs / max(fc, 0.02))))
     if op in ("movavg", "dcremove", "rms"):
         return int(p.get("win", 1) * fs / 2) + 1
+    if op == "despike":
+        return _despike_wlen(p, fs)
     if op == "hilbert":
         return int(4 * fs) + int(float(p.get("win", 0) or 0) * fs / 2) + 1
     return 0
@@ -148,7 +167,50 @@ def _sos(p, fs):
     return ss.butter(order, f1, btype="highpass" if t == "hp" else "lowpass", fs=fs, output="sos")
 
 
+def _despike_wlen(p, fs) -> int:
+    """Fenêtre (échantillons) d'évaluation de la proéminence : limite le calcul et rend
+    le résultat indépendant du découpage de la lecture."""
+    w = float(p.get("width", 10)) / 1000 * fs
+    return int(max(fs * 0.5, 40 * w)) | 1
+
+
+def despike(x, fs, amp, width_ms, sign=0):
+    """« Remove peaks » de SlipAnalysis : findpeaks(MinPeakProminence, MaxPeakWidth) puis
+    RemoveTransition (± width/2) et interp1(..., 'nearest')."""
+    amp = abs(float(amp))
+    wpts = max(1, int(np.ceil(width_ms / 1000 * fs)))
+    signs = (1, -1) if int(sign) == 0 else (1 if sign > 0 else -1,)
+    wlen = _despike_wlen({"width": width_ms}, fs)
+    peaks = []
+    for s in signs:
+        pk, _ = ss.find_peaks(s * x, prominence=amp, width=(None, wpts), wlen=wlen)
+        peaks.append(pk)
+    pk = np.concatenate(peaks)
+    if pk.size == 0:
+        return x
+    half = int(round(width_ms / 2 / 1000 * fs * 2 + 1)) // 2
+    d = np.zeros(len(x) + 1, np.int32)                  # dilatation de ± half autour des pics
+    np.add.at(d, np.clip(pk - half, 0, len(x)), 1)
+    np.add.at(d, np.clip(pk + half + 1, 0, len(x)), -1)
+    bad = np.cumsum(d[:-1]) > 0
+    good = np.flatnonzero(~bad)
+    if good.size == 0:
+        return x
+    idx = np.flatnonzero(bad)
+    j = np.clip(np.searchsorted(good, idx), 1, good.size - 1) if good.size > 1 else np.zeros(idx.size, int)
+    if good.size > 1:
+        left, right = good[j - 1], good[j]
+        near = np.where(idx - left <= right - idx, left, right)
+    else:
+        near = good[j]
+    y = x.copy()
+    y[idx] = x[near]
+    return y
+
+
 def _apply_process(op, p, x, fs):
+    if op == "despike":
+        return despike(x, fs, p.get("amp", 1e-4), float(p.get("width", 10)), p.get("sign", 0))
     if op == "abs":
         return np.abs(x)
     if op == "sq":

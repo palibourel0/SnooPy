@@ -41,10 +41,10 @@ def test_subfolders_and_custom_path(tmp_path):
     rec.videos.append(g)
     save_exp(rec)
 
-    assert (exp_dir / "Scoring").is_dir()
-    assert len(list((exp_dir / "Scoring").glob("a_Hypno*.H"))) == 2       # un .H par .bin
+    assert (exp_dir / "Events").is_dir()                                  # pistes créées : dossier Events
+    assert len(list((exp_dir / "Events").glob("a_Hypno*.H"))) == 2        # un .H par .bin
     xml = open(p, encoding="utf-8").read()
-    assert "<FileDir>Scoring</FileDir>" in xml
+    assert "<FileDir>Events</FileDir>" in xml
     assert f"<FileDir>{os.path.relpath(other, exp_dir)}</FileDir>" in xml  # chemin indiqué dans FileDir
 
     rec2 = load_exp(p)

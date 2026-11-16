@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from ..core.derived import base_spec, spec_label, wrap
 from .i18n import tr
+from .theme import css
 
 LANE_CMAPS = ["inferno", "viridis", "magma", "plasma", "turbo", "cividis", "CET-L4", "CET-D1", "CET-R4", "grey"]
 
@@ -47,7 +48,7 @@ def no_wheel(*widgets):
 
 def _hint():
     h = QLabel(tr("Les changements s'appliquent immédiatement."))
-    h.setStyleSheet("color:#565f89;")
+    h.setStyleSheet(css("color:#565f89;"))
     return h
 
 
@@ -138,7 +139,7 @@ class TFParamsEdit(QWidget):
             self.w[key] = sp
         # résolution obtenue (MTT / Welch) : conséquence des réglages, pas un réglage en plus
         self.res = QLabel()
-        self.res.setStyleSheet("color:#7f88b5;")
+        self.res.setStyleSheet(css("color:#7f88b5;"))
         self.form.addRow(tr("Résolution"), self.res)
         for k_ in ("win", "nw", "welch_sub", "fmin", "fmax", "df"):
             self.w[k_].valueChanged.connect(lambda *_: self._res())

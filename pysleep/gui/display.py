@@ -25,6 +25,7 @@ class Trace:
     channel: object                 # Channel (brut ou dérivé)
     spec: dict                      # description sérialisable
     color: str = "#c0caf5"
+    user_color: bool = False        # couleur choisie par l'utilisateur (gardée telle quelle)
     uid: int = field(default_factory=lambda: next(_ids))
 
     @property
@@ -102,7 +103,7 @@ def set_group_color(ctx, group, color):
     group.color = color
     QSettings("PySleep", "PySleep").setValue(f"group_color/{group.name}", color)
     for l in ctx.lanes:
-        if l.kind != "overlay" and len(l.traces) == 1:
+        if l.kind != "overlay" and len(l.traces) == 1 and not l.traces[0].user_color:
             l.traces[0].color = spec_color(l.traces[0].spec, ctx.factory, ctx.rec)
     ctx.channelsChanged.emit()
     ctx.settingsChanged.emit()                   # navigateur (lignes des groupes)
@@ -135,6 +136,16 @@ def spec_color(spec, factory, rec=None) -> str:
     if len(groups) == 1:
         return acq_color(groups[0], rec if rec is not None else getattr(factory, "rec", None))
     return DERIVED_COLOR
+
+
+def trace_color(groups, lane, t) -> str:
+    """Couleur affichée d'une trace : celle choisie par l'utilisateur ; sinon celle du
+    groupe d'AFFICHAGE si la voie en fait partie (voie simple) ; sinon celle de son
+    groupe d'acquisition (ou de la superposition)."""
+    if t.user_color or not lane.group or len(lane.traces) != 1:
+        return t.color
+    g = next((g for g in groups or [] if g.name == lane.group), None)
+    return g.color if g is not None and g.color else t.color
 
 
 def acq_color(group, rec=None) -> str:

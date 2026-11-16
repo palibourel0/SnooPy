@@ -50,6 +50,7 @@ class AppContext(QObject):
         self.pyramids: dict[int, Pyramid] = {}
         self.t0, self.t1 = 0.0, 30.0
         self.cursor = 0.0
+        self.trace_hidden_tracks: set[str] = set()   # pistes de scorage masquées sur les signaux (panneau Voies)
         self.lanes = []                    # list[Lane], ordre d'affichage
         self.selected: list = []           # bandes sélectionnées (ordre de clic)
         self.groups: list = []             # groupes d'affichage (DisplayGroup)
@@ -147,8 +148,13 @@ class AppContext(QObject):
             t0 = min(max(0.0, t0), dur - w)
             t1 = t0 + w
         if (t0, t1) != (self.t0, self.t1):
+            o0, o1 = self.t0, self.t1
             self.t0, self.t1 = t0, t1
             self.viewChanged.emit(t0, t1)
+            c = self.cursor
+            # curseur (vidéo) qui sortirait de la fenêtre : il la suit, à la même position relative
+            if not (t0 <= c < t1) and o1 > o0 and o0 <= c < o1:
+                self.set_cursor(t0 + (c - o0) / (o1 - o0) * (t1 - t0))
 
     def set_cursor(self, t: float):
         self.cursor = t

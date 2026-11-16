@@ -15,13 +15,12 @@ from __future__ import annotations
 import glob
 import os
 import re
-import shutil
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from .binfile import BYTES
-from .exp import DIR_BIN, DIR_VIDEO, _rel, format_tstart
+from .exp import _rel, format_tstart
 
 FILE_RE = re.compile(r"^(?P<prefix>.*?)_(?P<group>ephy|aux|imu|oxym)_(?P<ts>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3})\.bin$",
                      re.IGNORECASE)
@@ -265,40 +264,31 @@ def plan_import(folder, cfg_path) -> ImportPlan:
     return ImportPlan(groups, warnings, start, prefix)
 
 
-def write_import(plan: ImportPlan, exp_path, video_files=(), video_group="Camera", organize=False,
-                 name="", hypnogram_epoch=None):
-    """Écrit le .exp v2 (et déplace éventuellement les fichiers dans Bin/ et Video/)."""
+def write_import(plan: ImportPlan, exp_path, video_files=(), video_group="Camera",
+                 name="", hypnogram_epoch=None, cfg_path=""):
+    """Écrit le .exp v2. Les fichiers (.bin, vidéos, .cfg) ne sont jamais déplacés
+    ni copiés : le .exp mémorise leur chemin (relatif au .exp quand c'est possible)."""
     from .exp import load_exp, new_epoch_track, save_exp, write_exp_v2, VideoFile, VideoGroup
     exp_dir = os.path.dirname(os.path.abspath(exp_path))
-
-    def place(path, sub):
-        if not organize:
-            return path
-        dst_dir = os.path.join(exp_dir, sub)
-        os.makedirs(dst_dir, exist_ok=True)
-        dst = os.path.join(dst_dir, os.path.basename(path))
-        if os.path.abspath(dst) != os.path.abspath(path):
-            shutil.move(path, dst)
-        return dst
 
     groups = []
     for gc, fl in plan.groups:
         nb = BYTES[gc.dtype] * len(gc.channels)
         files = []
         for b in fl:
-            p = place(b.path, DIR_BIN)
+            p = b.path
             files.append({"FileName": _rel(p, exp_dir), "TStart": format_tstart(b.tstart),
                           "Duration": os.path.getsize(p) / nb / gc.fs * 1000})
         groups.append({"Name": gc.name, "SamplingRate": gc.fs, "AcquisitionType": gc.dtype,
                        "NbChan": len(gc.channels), "Files": files, "Channels": gc.channels})
-    write_exp_v2(exp_path, groups, name=name or plan.prefix)
+    write_exp_v2(exp_path, groups, name=name or plan.prefix, config_file=cfg_path)
     rec = load_exp(exp_path)
     if video_files:
         vg = VideoGroup(video_group or "Camera", 25.0)
         for v in video_files:
             ts, dur, fps = video_info(v)
             ts = ts or rec.start
-            p = place(v, DIR_VIDEO)
+            p = os.path.abspath(v)
             vg.fps = fps
             vg.files.append(VideoFile(p, (ts - rec.start).total_seconds(), dur, ts))
         rec.videos.append(vg)

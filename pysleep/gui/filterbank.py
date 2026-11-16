@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
 
 from ..core.derived import apply_chain, base_spec, process_chain, process_label
 from .i18n import tr
+from .theme import css
 
 KINDS = [  # (clé, libellé, op, type de filtre)
     ("hp", "Passe-haut", "filter", "hp"),
@@ -30,7 +31,12 @@ KINDS = [  # (clé, libellé, op, type de filtre)
     ("rms", "RMS glissante", "rms", None),
     ("abs", "Redresser |x|", "abs", None),
     ("hilbert", "Amplitude de Hilbert", "hilbert", None),
+    ("despike", "Retrait des pics brefs", "despike", None),
 ]
+DESPIKE_DEFAULT = {"name": "Peak removal 100 µV 10 ms", "op": "despike",
+                   "p": {"amp": 1e-4, "width": 10.0, "sign": 0}}
+PREFIXES = (("µ", 1e-6), ("m", 1e-3), ("", 1.0))
+SIGNS = ((0, "Positifs et négatifs"), (1, "Positifs"), (-1, "Négatifs"))
 
 DEFAULT_BANK = [
     {"name": "HP 0.3 Hz", "op": "filter", "p": {"type": "hp", "f1": 0.3, "order": 4}},
@@ -43,6 +49,7 @@ DEFAULT_BANK = [
     {"name": "DC remove 10 s", "op": "dcremove", "p": {"win": 10.0}},
     {"name": "Moving average 0.5 s", "op": "movavg", "p": {"win": 0.5}},
     {"name": "Moving RMS 1 s", "op": "rms", "p": {"win": 1.0}},
+    DESPIKE_DEFAULT,
 ]
 
 
@@ -51,6 +58,12 @@ def get_bank() -> list[dict]:
     try:
         b = json.loads(raw) if raw else None
         if isinstance(b, list) and b:
+            st = QSettings("PySleep", "PySleep")
+            if not st.value("filter_bank_despike_added", False, type=bool):   # banque d'avant ce filtre
+                st.setValue("filter_bank_despike_added", True)
+                if not any(x.get("op") == "despike" for x in b):
+                    b.append(dict(DESPIKE_DEFAULT))
+                    set_bank(b)
             return b
     except (ValueError, TypeError):
         pass
@@ -96,11 +109,36 @@ class PresetDialog(QDialog):
         self.order = QSpinBox(minimum=1, maximum=10, value=int(p.get("order", 4)))
         self.q = dsp(p.get("q", 30.0), 1, 200, 1, "")
         self.win = dsp(p.get("win", 1.0), 0.001, 3600, 3, " s")
+        # retrait des pics : amplitude (proéminence) avec préfixe, largeur max., polarité
+        from PySide6.QtWidgets import QHBoxLayout, QWidget
+        amp = abs(float(p.get("amp", 1e-4)))
+        pre = next(((k, f) for k, f in PREFIXES if amp >= f * 0.9999), PREFIXES[0])
+        self.amp = dsp(amp / pre[1], 0.0001, 1e6, 4, "")
+        self.amp_pre = QComboBox()
+        for k, f in PREFIXES:
+            self.amp_pre.addItem({"µ": "µ (×10⁻⁶)", "m": "m (×10⁻³)", "": "×1"}[k], f)
+        self.amp_pre.setCurrentIndex([k for k, _f in PREFIXES].index(pre[0]))
+        self.amp_w = QWidget()
+        h = QHBoxLayout(self.amp_w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.amp, 1)
+        h.addWidget(self.amp_pre)
+        self.amp_w.setToolTip(tr("Proéminence minimale du pic, dans l'unité du signal "
+                                 "(SlipAnalysis : MinPeakProminence, 100e-6 par défaut)"))
+        self.width_ms = dsp(float(p.get("width", 10.0)), 0.1, 10000, 1, " ms")
+        self.width_ms.setToolTip(tr("Largeur maximale du pic à mi-proéminence ; les échantillons à ± la "
+                                    "moitié de cette durée autour du pic sont remplacés"))
+        self.sign = QComboBox()
+        for v, lbl in SIGNS:
+            self.sign.addItem(tr(lbl), v)
+        self.sign.setCurrentIndex(max(0, self.sign.findData(int(p.get("sign", 0)))))
         self.form = QFormLayout()
         self.form.addRow(tr("Type"), self.kind)
         self.form.addRow(tr("Nom"), self.name)
         self.rows = {"f1": (tr("Fréquence 1"), self.f1), "f2": (tr("Fréquence 2"), self.f2),
-                     "order": (tr("Ordre"), self.order), "q": ("Q", self.q), "win": (tr("Fenêtre (s)"), self.win)}
+                     "order": (tr("Ordre"), self.order), "q": ("Q", self.q), "win": (tr("Fenêtre (s)"), self.win),
+                     "amp": (tr("Amplitude min. du pic"), self.amp_w),
+                     "width": (tr("Durée max. du pic"), self.width_ms), "sign": (tr("Pics"), self.sign)}
         for key, (lbl, w) in self.rows.items():
             self.form.addRow(lbl, w)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -122,7 +160,8 @@ class PresetDialog(QDialog):
         k = self.kind.currentData()
         return {"hp": ["f1", "order"], "lp": ["f1", "order"], "bp": ["f1", "f2", "order"],
                 "bs": ["f1", "f2", "order"], "notch": ["f1", "q"], "dcremove": ["win"],
-                "movavg": ["win"], "rms": ["win"], "hilbert": ["win"]}.get(k, [])
+                "movavg": ["win"], "rms": ["win"], "hilbert": ["win"],
+                "despike": ["amp", "width", "sign"]}.get(k, [])
 
     def _update(self):
         self._win_for_hilbert()
@@ -135,7 +174,9 @@ class PresetDialog(QDialog):
         k = self.kind.currentData()
         _k, _label, op, ftype = next(x for x in KINDS if x[0] == k)
         vals = {"f1": self.f1.value(), "f2": self.f2.value(), "order": self.order.value(),
-                "q": self.q.value(), "win": self.win.value()}
+                "q": self.q.value(), "win": self.win.value(),
+                "amp": self.amp.value() * self.amp_pre.currentData(), "width": self.width_ms.value(),
+                "sign": int(self.sign.currentData())}
         p = {key: vals[key] for key in self._needed()}
         if op == "hilbert" and not p.get("win"):
             p = {}
@@ -203,7 +244,7 @@ class FilterChainDialog(QDialog):
         grid.addLayout(mid, 0, 1)
         grid.addWidget(g2, 0, 2)
         hint = QLabel(tr("Double-clic dans la banque = ajouter · glisser dans la chaîne = réordonner"))
-        hint.setStyleSheet("color:#565f89;")
+        hint.setStyleSheet(css("color:#565f89;"))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Apply | QDialogButtonBox.Cancel)
         bb.accepted.connect(lambda: (self.apply(), self.accept()))
         bb.button(QDialogButtonBox.Apply).clicked.connect(self.apply)

@@ -15,4 +15,5 @@ dependencies:
   - pyqtgraph=0.14
   - pyopengl
   - av=19                    # décodage vidéo (PyAV / FFmpeg)
+  - h5py=3.16                # événements .mat MATLAB v7.3 (HDF5)
   - pytest

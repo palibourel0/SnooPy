@@ -34,6 +34,8 @@ class State:
     label: str
     key: str = ""
     color: str = "#808080"
+    description: str = ""
+    category: str = ""             # catégorie (éthogramme BORIS...)
 
 
 @dataclass
@@ -42,6 +44,7 @@ class Event:
     end: float
     code: int
     comment: str = ""
+    channel: str = ""          # voie(s) concernée(s), noms séparés par « , » ; vide = toutes
 
 
 def aligned_start(dt: datetime, epoch: float) -> datetime:
@@ -50,6 +53,78 @@ def aligned_start(dt: datetime, epoch: float) -> datetime:
     s = (dt - midnight).total_seconds()
     k = math.ceil(round(s / epoch, 9))
     return midnight + timedelta(seconds=k * epoch)
+
+
+# ---------------------------------------------------------------------------
+# Fichiers d'événements / marqueurs PySleep (TSV auto-descriptif)
+#
+#   # PySleep events 1                    (ou « PySleep markers 1 »)
+#   # name<TAB>nom de la piste
+#   # source<TAB>fichier d'origine (BORIS, .mat SlipAnalysis...)
+#   # tstart<TAB>date/heure ISO de l'origine des temps
+#   # state<TAB>code<TAB>libellé<TAB>touche<TAB>couleur<TAB>description
+#   start_s<TAB>end_s<TAB>code...         (en-tête de colonnes puis données)
+# Un TSV sans lignes « # » (ancien format) reste lisible.
+FORMAT_TAG = "PySleep"
+
+
+def _esc(v):
+    return str(v if v is not None else "").replace("\\", "\\\\").replace("\t", " ").replace("\r", "") \
+        .replace("\n", "\\n")
+
+
+def _unesc(v):
+    out, i, v = [], 0, str(v or "")
+    while i < len(v):
+        if v[i] == "\\" and i + 1 < len(v):
+            out.append("\n" if v[i + 1] == "n" else v[i + 1])
+            i += 2
+        else:
+            out.append(v[i])
+            i += 1
+    return "".join(out)
+
+
+def _flat(v):
+    """Valeur d'en-tête sur une ligne, sans échappement (chemins lisibles tels quels)."""
+    return " ".join(str(v or "").replace("\t", " ").splitlines())
+
+
+def write_header(f, track, what):
+    f.write(f"# {FORMAT_TAG} {what} 1\n")
+    f.write(f"# name\t{_flat(track.name)}\n")
+    if getattr(track, "source", ""):
+        f.write(f"# source\t{_flat(track.source)}\n")
+    if track.origin_dt is not None:
+        f.write(f"# tstart\t{track.origin_dt.isoformat(timespec='milliseconds')}\n")
+    for k, v in (getattr(track, "meta", None) or {}).items():           # infos d'import (offset BORIS...)
+        f.write(f"# {_flat(k).replace(' ', '_')}\t{_flat(v)}\n")
+    for st in track.states:
+        f.write("# state\t" + "\t".join(_esc(x) for x in (st.code, st.label, st.key, st.color, st.description,
+                                                               st.category)) + "\n")
+
+
+def read_tsv(path):
+    """-> (méta {name, source, tstart}, états [State], lignes [dict])."""
+    meta, states, lines = {}, [], []
+    with open(path, newline="", encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#"):
+                parts = line[1:].strip("\r\n").lstrip(" ").split("\t")
+                if parts[0] == "state" and len(parts) >= 3:
+                    try:
+                        states.append(State(int(parts[1]), _unesc(parts[2]), _unesc(parts[3]) if len(parts) > 3 else "",
+                                            _unesc(parts[4]) if len(parts) > 4 and parts[4] else "#808080",
+                                            _unesc(parts[5]) if len(parts) > 5 else "",
+                                            _unesc(parts[6]) if len(parts) > 6 else ""))
+                    except ValueError:
+                        pass
+                elif len(parts) >= 2:
+                    meta[parts[0]] = parts[1]
+            elif line.strip():
+                lines.append(line)
+    rows = list(csv.DictReader(lines, delimiter="\t")) if lines else []
+    return meta, states, rows
 
 
 class ScoringTrack:
@@ -211,50 +286,134 @@ class EpochTrack(ScoringTrack):
         f = 1.0 / self.rate
         return [(self.origin + (i0 + a) * f, self.origin + (i0 + b) * f, int(v[a])) for a, b in zip(starts, ends)]
 
+    def overview_segments(self, t0: float | None, t1: float | None, n: int):
+        """Comme segments(), réduit à ~n cases sur [t0, t1] (état majoritaire de
+        chaque case) : pour un aperçu (navigateur) d'un long enregistrement, au
+        plus n plages au lieu de dizaines de milliers."""
+        nv = len(self.values)
+        i0 = 0 if t0 is None else max(0, self._idx(t0))
+        i1 = nv if t1 is None else min(nv, self._idx(t1) + 1)
+        m = i1 - i0
+        n = max(1, int(n))
+        if m <= 2 * n:
+            return self.segments(t0, t1)
+        k = -(-m // n)                                   # valeurs par case
+        nb = -(-m // k)
+        v = self.values[i0:i1]
+        if nb * k > m:                                   # dernière case incomplète : on répète la dernière valeur
+            v = np.concatenate([v, np.full(nb * k - m, v[-1], v.dtype)])
+        v = v.reshape(nb, k)
+        # codes candidats : ceux de la liste d'états (+ défaut) ; sans liste, ceux des données
+        codes = np.array(sorted({s.code for s in self.states} | {self.default}), dtype=v.dtype) \
+            if self.states else np.unique(v)
+        if len(codes) > 64:                              # beaucoup de codes : 1 valeur par case
+            mode = v[:, k // 2]
+        else:
+            counts = np.stack([(v == c).sum(axis=1) for c in codes])
+            mode = codes[counts.argmax(axis=0)]
+        cut = np.flatnonzero(np.diff(mode)) + 1
+        starts = np.concatenate([[0], cut])
+        ends = np.concatenate([cut, [nb]])
+        f = 1.0 / self.rate
+        return [(self.origin + (i0 + a * k) * f, self.origin + min(i1, i0 + b * k) * f, int(mode[a]))
+                for a, b in zip(starts, ends)]
+
 
 # ---------------------------------------------------------------------------
+DISPLAY_MODES = ("all", "channel", "band")   # toute la hauteur | sur la voie de l'événement | bandeau en haut
+_NONE = -(1 << 40)
+
+
 class EventTrack(ScoringTrack):
-    """Piste continue : intervalles triés par début."""
+    """Piste continue : intervalles triés par début.
+
+    Fichier : TSV PySleep, ou directement un .mat de détection SlipAnalysis
+    (Data.Event.Deb/End/Type + Data.Settings(Type).Chan), lu sans copie. Un .mat
+    n'est jamais réécrit : une piste modifiée est enregistrée en TSV (save_path)."""
     kind = "Event"
 
-    def __init__(self, name, states=None, allow_overlap=True):
+    def __init__(self, name, states=None, allow_overlap=True, display="all"):
         super().__init__(name, states)
         self.allow_overlap = allow_overlap
+        self.display = display if display in DISPLAY_MODES else "all"
         self.path = ""
-        self.origin = 0.0                  # référence des temps du fichier TSV
+        self.save_path = ""                # où écrire si la source est un .mat (lecture seule)
+        self.source = ""                   # fichier d'origine (import), noté dans l'en-tête
+        self.meta = {}                     # autres lignes d'en-tête (import), réécrites telles quelles
+        self.origin = 0.0                  # référence des temps du fichier
         self.origin_dt: datetime | None = None
         self.events: list[Event] = []
+        self._ver = 0                      # incrémenté à chaque modification (caches)
+        self._maxdur = 0.0
+        self._arr = None
+
+    def _changed(self):
+        self._ver += 1
+        self._arr = None
+        self.dirty = True
+
+    def _reindex(self):
+        self.events.sort(key=lambda e: e.start)
+        self._maxdur = max((e.end - e.start for e in self.events), default=0.0)
+        self._ver += 1
+        self._arr = None
 
     # --- E/S ----------------------------------------------------------------
-    def load_file(self, path: str, origin: float, origin_dt: datetime | None):
+    def load_file(self, path: str, origin: float, origin_dt: datetime | None, channels=None):
+        """channels : noms des voies de l'enregistrement, dans l'ordre (numéros de
+        voie des .mat SlipAnalysis, à partir de 1)."""
         self.path, self.origin, self.origin_dt = path, float(origin), origin_dt
         self.events = []
-        if os.path.isfile(path):
-            with open(path, newline="", encoding="utf-8") as f:
-                for row in csv.DictReader(f, delimiter="\t"):
-                    self.events.append(Event(float(row["start_s"]) + self.origin, float(row["end_s"]) + self.origin,
-                                             int(row["code"]), row.get("comment", "") or ""))
-            self.events.sort(key=lambda e: e.start)
+        if path.lower().endswith(".mat"):
+            if os.path.isfile(path):
+                from ..io.matevents import read_mat_events
+                ev = read_mat_events(path, channels)
+                self.events = [Event(a + self.origin, b + self.origin, int(c), "", ch) for a, b, c, ch in ev.events]
+        elif os.path.isfile(path):
+            meta, states, rows = read_tsv(path)
+            self.source = meta.get("source", "")
+            self.meta = {k: v for k, v in meta.items() if k not in ("name", "source", "tstart")
+                         and not k.startswith(FORMAT_TAG)}
+            if states and not self.states:
+                self.states = states
+            for row in rows:
+                self.events.append(Event(float(row["start_s"]) + self.origin, float(row["end_s"]) + self.origin,
+                                         int(row["code"]), row.get("comment", "") or "",
+                                         row.get("channel", "") or ""))
+        self._reindex()
         return self
 
     def save(self):
+        if self.path.lower().endswith(".mat"):
+            if not self.dirty:
+                return                                       # source .mat intacte : rien à écrire
+            self.path = self.save_path or os.path.splitext(self.path)[0] + ".events.tsv"
         if not self.path:
             raise ValueError(f"Piste {self.name} : pas de fichier")
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         tmp = self.path + ".tmp"
         with open(tmp, "w", newline="", encoding="utf-8") as f:
+            write_header(f, self, "events")
             w = csv.writer(f, delimiter="\t")
-            w.writerow(["start_s", "end_s", "code", "label", "comment", "start_time"])
+            w.writerow(["start_s", "end_s", "code", "label", "comment", "start_time", "channel"])
             for e in self.events:
                 abs_t = ""
                 if self.origin_dt is not None:
                     abs_t = (self.origin_dt + timedelta(seconds=e.start - self.origin)).isoformat(timespec="milliseconds")
                 w.writerow([f"{e.start - self.origin:.4f}", f"{e.end - self.origin:.4f}", e.code,
-                            self.label(e.code), e.comment, abs_t])
+                            self.label(e.code), e.comment, abs_t, e.channel])
         os.replace(tmp, self.path)
         self.dirty = False
 
     # --- édition --------------------------------------------------------------
+    def shift(self, dt: float):
+        """Décale tous les événements de dt secondes (correction d'offset)."""
+        for e in self.events:
+            e.start += dt
+            e.end += dt
+        self._reindex()
+        self.dirty = True
+
     def add(self, start: float, end: float, code: int, comment: str = "") -> Event:
         if end < start:
             start, end = end, start
@@ -262,12 +421,13 @@ class EventTrack(ScoringTrack):
             self.clear_range(start, end)
         e = Event(start, end, code, comment)
         bisect.insort(self.events, e, key=lambda x: x.start)
-        self.dirty = True
+        self._maxdur = max(self._maxdur, end - start)
+        self._changed()
         return e
 
     def remove(self, e: Event):
         self.events.remove(e)
-        self.dirty = True
+        self._changed()
 
     def clear_range(self, t0: float, t1: float):
         """Efface [t0, t1) : les événements chevauchants sont rognés ou coupés en deux."""
@@ -277,17 +437,71 @@ class EventTrack(ScoringTrack):
                 out.append(e)
                 continue
             if e.start < t0:
-                out.append(Event(e.start, t0, e.code, e.comment))
+                out.append(Event(e.start, t0, e.code, e.comment, e.channel))
             if e.end > t1:
-                out.append(Event(t1, e.end, e.code, e.comment))
-        out.sort(key=lambda x: x.start)
+                out.append(Event(t1, e.end, e.code, e.comment, e.channel))
         self.events = out
+        self._reindex()
         self.dirty = True
 
     def in_window(self, t0: float, t1: float) -> list[Event]:
-        """Événements qui intersectent [t0, t1)."""
+        """Événements qui intersectent [t0, t1) : ne parcourt que la fenêtre
+        (indispensable avec des centaines de milliers d'événements)."""
+        i0 = bisect.bisect_left(self.events, t0 - self._maxdur, key=lambda x: x.start)
         i1 = bisect.bisect_left(self.events, t1, key=lambda x: x.start)
-        return [e for e in self.events[:i1] if e.end > t0]
+        return [e for e in self.events[i0:i1] if e.end > t0]
+
+    def count_in(self, t0: float, t1: float) -> int:
+        """Nombre (majoré) d'événements dans [t0, t1), sans les construire."""
+        return bisect.bisect_left(self.events, t1, key=lambda x: x.start) - \
+            bisect.bisect_left(self.events, t0 - self._maxdur, key=lambda x: x.start)
+
+    def arrays(self):
+        """(débuts, fins, codes, index de voie, noms de voies) en numpy (cache)."""
+        if self._arr is None:
+            n = len(self.events)
+            st = np.fromiter((e.start for e in self.events), float, n)
+            en = np.fromiter((e.end for e in self.events), float, n)
+            co = np.fromiter((e.code for e in self.events), np.int64, n)
+            chs = sorted({e.channel for e in self.events})
+            idx = {c: i for i, c in enumerate(chs)}
+            ci = np.fromiter((idx[e.channel] for e in self.events), np.int64, n)
+            self._arr = (st, en, co, ci, chs)
+        return self._arr
+
+    def overview(self, t0: float, t1: float, n: int, channels=None, codes=None):
+        """Aperçu sur ~n cases de [t0, t1] : plages [(début, fin, code)] où au moins
+        un événement est présent (code le plus présent si plusieurs).
+        channels : ne garder que les événements de ces voies (+ ceux sans voie)."""
+        if not self.events or t1 <= t0:
+            return []
+        st, en, co, ci, chs = self.arrays()
+        m = (en > t0) & (st < t1)
+        if channels is not None:
+            want = set(channels)
+            keep = [i for i, c in enumerate(chs) if c == "" or want & set(c.split(","))]
+            m &= np.isin(ci, keep)
+        if codes is not None:
+            m &= np.isin(co, list(codes))
+        if not m.any():
+            return []
+        n = max(1, int(n))
+        dt = (t1 - t0) / n
+        a = np.clip(((st[m] - t0) / dt).astype(np.int64), 0, n - 1)
+        b = np.clip(np.ceil((en[m] - t0) / dt - 1e-9).astype(np.int64) - 1, 0, n - 1)   # fin exclue
+        b = np.maximum(a, b)
+        cm = co[m]
+        codes = np.unique(cm)
+        cover = np.zeros((len(codes), n), np.int64)
+        for k, c in enumerate(codes):
+            sel = cm == c
+            d = np.bincount(a[sel], minlength=n + 1)[:n + 1] - np.bincount(b[sel] + 1, minlength=n + 1)[:n + 1]
+            cover[k] = np.cumsum(d[:n])
+        best = np.where(cover.max(axis=0) > 0, codes[cover.argmax(axis=0)], _NONE)
+        cut = np.flatnonzero(np.diff(best)) + 1
+        starts = np.concatenate([[0], cut])
+        ends = np.concatenate([cut, [n]])
+        return [(t0 + i * dt, t0 + j * dt, int(best[i])) for i, j in zip(starts, ends) if best[i] != _NONE]
 
     def at(self, t: float) -> list[Event]:
         return [e for e in self.in_window(t, t + 1e-9) if e.start <= t < e.end]
@@ -311,16 +525,23 @@ class MarkerTrack(ScoringTrack):
         self.path = ""
         self.origin = 0.0
         self.origin_dt: datetime | None = None
+        self.source = ""
+        self.meta = {}
         self.markers: list[Marker] = []
 
     def load_file(self, path: str, origin: float, origin_dt: datetime | None):
         self.path, self.origin, self.origin_dt = path, float(origin), origin_dt
         self.markers = []
         if os.path.isfile(path):
-            with open(path, newline="", encoding="utf-8") as f:
-                for row in csv.DictReader(f, delimiter="\t"):
-                    self.markers.append(Marker(float(row["time_s"]) + self.origin,
-                                               int(row.get("code") or 0), row.get("comment", "") or ""))
+            meta, states, rows = read_tsv(path)
+            self.source = meta.get("source", "")
+            self.meta = {k: v for k, v in meta.items() if k not in ("name", "source", "tstart")
+                         and not k.startswith(FORMAT_TAG)}
+            if states and not self.states:
+                self.states = states
+            for row in rows:
+                self.markers.append(Marker(float(row["time_s"]) + self.origin,
+                                           int(row.get("code") or 0), row.get("comment", "") or ""))
             self.markers.sort(key=lambda m: m.time)
         return self
 
@@ -330,6 +551,7 @@ class MarkerTrack(ScoringTrack):
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         tmp = self.path + ".tmp"
         with open(tmp, "w", newline="", encoding="utf-8") as f:
+            write_header(f, self, "markers")
             w = csv.writer(f, delimiter="\t")
             w.writerow(["time_s", "code", "label", "comment", "time"])
             for m in self.markers:
@@ -339,6 +561,13 @@ class MarkerTrack(ScoringTrack):
                 w.writerow([f"{m.time - self.origin:.6f}", m.code, self.label(m.code), m.comment, abs_t])
         os.replace(tmp, self.path)
         self.dirty = False
+
+    def shift(self, dt: float):
+        """Décale tous les marqueurs de dt secondes (correction d'offset)."""
+        for m in self.markers:
+            m.time += dt
+        self.markers.sort(key=lambda m: m.time)
+        self.dirty = True
 
     def add(self, t: float, code: int, comment: str = "") -> Marker:
         m = Marker(t, code, comment)
@@ -377,7 +606,9 @@ class MarkerTrack(ScoringTrack):
 # ---------------------------------------------------------------------------
 # Sérialisation JSON (pistes d'un EDF, mémorisées dans la session)
 def _states_json(t):
-    return [{"code": s.code, "label": s.label, "key": s.key, "color": s.color} for s in t.states]
+    return [{"code": s.code, "label": s.label, "key": s.key, "color": s.color,
+             **({"description": s.description} if s.description else {}),
+             **({"category": s.category} if s.category else {})} for s in t.states]
 
 
 def track_to_json(t) -> dict:
@@ -389,11 +620,16 @@ def track_to_json(t) -> dict:
         d.update(path=t.path, tstart=t.origin_dt.isoformat(timespec="milliseconds") if t.origin_dt else None)
         if t.kind == "Event":
             d["allow_overlap"] = t.allow_overlap
+            d["display"] = t.display
+            if t.save_path:
+                d["save_path"] = t.save_path
     return d
 
 
 def track_from_json(d, rec_start):
-    states = [State(int(s["code"]), s["label"], s.get("key", ""), s.get("color", "#808080")) for s in d.get("states", [])]
+    states = [State(int(s["code"]), s["label"], s.get("key", ""), s.get("color", "#808080"), s.get("description", ""),
+                    s.get("category", ""))
+              for s in d.get("states", [])]
 
     def rel(iso):
         if not iso or rec_start is None:
@@ -405,8 +641,10 @@ def track_from_json(d, rec_start):
                        dtype=d.get("dtype", "int16"), default=d.get("default", 0))
         t.load_files([(f["path"], *rel(f["tstart"])) for f in d.get("files", [])])
         return t
-    t = EventTrack(d["name"], states, allow_overlap=d.get("allow_overlap", True)) if d["kind"] == "Event" \
-        else MarkerTrack(d["name"], states)
+    t = EventTrack(d["name"], states, allow_overlap=d.get("allow_overlap", True),
+                   display=d.get("display", "all")) if d["kind"] == "Event" else MarkerTrack(d["name"], states)
+    if d["kind"] == "Event":
+        t.save_path = d.get("save_path", "")
     o, dt = rel(d.get("tstart"))
     t.load_file(d.get("path", ""), o, dt)
     return t

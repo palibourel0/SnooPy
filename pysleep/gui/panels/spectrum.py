@@ -15,6 +15,7 @@ from ...core.spectral import FULL_TF_DEFAULT, band_power, psd_channel
 from ..i18n import tr
 from ..process import get_bands
 from . import Panel, register
+from ..theme import css, ink
 
 BAND_COLORS = [(122, 162, 247, 40), (158, 206, 106, 40), (224, 175, 104, 40), (247, 118, 142, 40),
                (187, 154, 247, 40), (42, 195, 222, 40), (255, 158, 100, 40)]
@@ -39,10 +40,10 @@ class SpectrumPanel(Panel):
         self.plot = pg.PlotWidget()
         self.plot.setLabel("bottom", "Hz")
         self.plot.showGrid(x=True, y=True, alpha=0.15)
-        self.curve = self.plot.plot(pen=pg.mkPen("#7aa2f7", width=1.5))
+        self.curve = self.plot.plot(pen=pg.mkPen(ink("#7aa2f7"), width=1.5))
         self.regions = []
         self.info = QLabel()
-        self.info.setStyleSheet("color:#565f89;")
+        self.info.setStyleSheet(css("color:#565f89;"))
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels([tr("Bande"), tr("Puissance"), "%"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -168,7 +169,7 @@ class SpectrumPanel(Panel):
             r.setZValue(-10)
             self.plot.addItem(r)
             self.regions.append(r)
-            lbl = pg.TextItem(name, color="#a9b1d6", anchor=(0.5, 0))
+            lbl = pg.TextItem(name, color=ink("#a9b1d6"), anchor=(0.5, 0))
             lbl.setPos((a + min(b, fmax)) / 2, 0)
             self.plot.addItem(lbl)
             self.regions.append(lbl)

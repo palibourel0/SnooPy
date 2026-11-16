@@ -21,9 +21,11 @@ class HypnoItem(pg.GraphicsObject):
         self.y_top, self.y_bottom = y_top, y_bottom
         self.picture = QPicture()
         self._rect = QRectF()
+        self.span = None            # (t0, t1, n) : aperçu réduit à n cases (navigateur)
 
-    def set_track(self, track, y_top=None, y_bottom=None):
+    def set_track(self, track, y_top=None, y_bottom=None, span=None):
         self.track = track
+        self.span = span
         if y_top is not None:
             self.y_top, self.y_bottom = y_top, y_bottom
         self.redraw()
@@ -48,7 +50,12 @@ class HypnoItem(pg.GraphicsObject):
             return
         lv = hypno_levels(t)
         idx = {s.code: i for i, s in enumerate(lv)}
-        segs = t.segments()
+        segs = t.overview_segments(*self.span) if self.span else t.segments()
+        if not segs:
+            self._rect = QRectF()
+            self.prepareGeometryChange()
+            self.update()
+            return
         p = QPainter(self.picture)
         line = QPen(QColor(192, 202, 245, 170))
         line.setCosmetic(True)

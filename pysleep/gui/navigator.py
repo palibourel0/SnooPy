@@ -7,7 +7,9 @@ Lignes (de haut en bas) :
   * des lignes d'aperçu au choix (clic droit > Ajouter une ligne) : temps-fréquence
     de toute la voie, ou n'importe quelle voie en courbe / code couleur
     (température, lumière...). Voir navrows.py.
-La zone claire = fenêtre visible : la faire glisser = slider principal.
+La zone claire = fenêtre visible : la faire glisser = slider principal ; tirer
+un bord l'étire (si la zone est trop étroite à l'écran, glisser la déplace :
+Ctrl + glisser pour l'étirer).
 Clic = centrer la vue ; molette = zoom de la timeline ; double-clic = tout voir.
 """
 from __future__ import annotations
@@ -23,6 +25,7 @@ from PySide6.QtWidgets import QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 from .display import GROUP_COLORS
 from .i18n import tr
 from .timeaxis import TimeAxis
+from .theme import ink
 
 
 class RectsItem(pg.GraphicsObject):
@@ -82,6 +85,77 @@ class NavViewBox(pg.ViewBox):
             super().mouseDragEvent(ev, axis=0)
         else:
             ev.ignore()
+
+
+class NavRegion(pg.LinearRegionItem):
+    """Zone de la fenêtre visible. Sur un long enregistrement elle ne fait que
+    quelques pixels et ses deux bords la recouvrent : on attrapait toujours un
+    bord (= étirer). Ici, saisir un bord étire seulement si la zone est assez
+    large à l'écran ; sinon le glissé déplace la fenêtre. Ctrl + glisser étire
+    toujours (bord gauche si l'on tire vers la gauche, droit vers la droite)."""
+    MIN_PX = 16                    # largeur à l'écran en dessous de laquelle un bord = déplacer
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self._drag = None          # (mode, positions de départ, ligne étirée)
+        for ln in self.lines:
+            ln.mouseDragEvent = lambda ev, ln=ln: self._line_drag(ln, ev)
+
+    def width_px(self) -> float:
+        vb = self.getViewBox()
+        if vb is None:
+            return 1e9
+        a, b = self.getRegion()
+        pa, pb = vb.mapViewToDevice(pg.Point(a, 0)), vb.mapViewToDevice(pg.Point(b, 0))
+        return abs(pb.x() - pa.x()) if pa is not None and pb is not None else 1e9
+
+    def _x(self, scene_pos):
+        return self.mapFromScene(scene_pos).x()
+
+    def _line_drag(self, line, ev):
+        if ev.button() != Qt.LeftButton:
+            ev.ignore()
+            return
+        ev.accept()
+        dx = self._x(ev.scenePos()) - self._x(ev.buttonDownScenePos())
+        if ev.isStart():
+            start = [ln.value() for ln in self.lines]
+            ctrl = bool(ev.modifiers() & Qt.ControlModifier)
+            if ctrl or self.width_px() >= self.MIN_PX:
+                target = line
+                if line is None or (ctrl and self.width_px() < self.MIN_PX):   # le sens du glissé choisit le bord
+                    target = self.lines[0] if dx < 0 else self.lines[1]
+                self._drag = ("edge", start, target)
+            else:
+                self._drag = ("move", start, None)
+        if self._drag is None:
+            return
+        mode, start, target = self._drag
+        self.blockLineSignal = True
+        if mode == "move":
+            for ln, s in zip(self.lines, start):
+                ln.setValue(s + dx)
+        else:
+            i = self.lines.index(target)
+            v = start[i] + dx
+            v = min(v, start[1] - 1e-3) if i == 0 else max(v, start[0] + 1e-3)
+            target.setValue(v)
+        self.blockLineSignal = False
+        self.prepareGeometryChange()
+        self.sigRegionChanged.emit(self)
+        if ev.isFinish():
+            self._drag = None
+            self.sigRegionChangeFinished.emit(self)
+
+    def mouseDragEvent(self, ev):
+        # Ctrl + glisser dans la zone : étirer aussi (vers le bord le plus proche du sens du glissé)
+        if ev.button() == Qt.LeftButton and (ev.isStart() and ev.modifiers() & Qt.ControlModifier
+                                             or (self._drag is not None and self._drag[0] == "edge")):
+            self._line_drag(None, ev)
+            return
+        super().mouseDragEvent(ev)
+        if ev.isFinish():                  # pyqtgraph n'émet pas la position finale
+            self.sigRegionChanged.emit(self)
 
 
 def pick_group_color(parent, ctx, group):
@@ -163,8 +237,8 @@ class Navigator(QWidget):
         self.plot.getPlotItem().layout.addItem(self.svb, 2, 3)
         self.svb.setYLink(self.vb)
         self._scale_width(False)
-        self.svb.setToolTip(tr("Limites de la ligne : molette = zoom, glisser = décaler, "
-                               "double-clic = auto, clic droit = saisir"))
+        self.svb.setToolTip(tr("Limites de la ligne : glisser la poignée du haut = max, du bas = min, "
+                               "le milieu = décaler ; molette = zoom ; double-clic = auto ; clic droit = saisir"))
         self.svb.wheeled.connect(self._scale_wheel)
         self.svb.dragged.connect(self._scale_drag)
         self.svb.doubleClicked.connect(self._scale_auto)
@@ -177,12 +251,12 @@ class Navigator(QWidget):
         self.plot.addItem(self.hyp_item)
         self.hyp_items = [self.hyp_item]          # un hypnogramme chiffré par piste d'époques affichée
         self.hidden_tracks = set()                # noms des pistes de scorage masquées (mémorisé avec la vue)
-        self.region = pg.LinearRegionItem(brush=pg.mkBrush(255, 255, 255, 40),
+        self.region = NavRegion(brush=pg.mkBrush(255, 255, 255, 40),
                                           hoverBrush=pg.mkBrush(255, 255, 255, 70),
-                                          pen=pg.mkPen("#ff9e64", width=1))
+                                          pen=pg.mkPen(ink("#ff9e64"), width=1))
         self.region.setZValue(10)
         self.plot.addItem(self.region)
-        self.cursor = pg.InfiniteLine(angle=90, pen=pg.mkPen("#2ac3de", width=1, style=Qt.DashLine))
+        self.cursor = pg.InfiniteLine(angle=90, pen=pg.mkPen(ink("#2ac3de"), width=1, style=Qt.DashLine))
         self.plot.addItem(self.cursor, ignoreBounds=True)
         self._sync = False
         self.rows = []                      # RowRenderer (lignes d'aperçu)
@@ -221,8 +295,8 @@ class Navigator(QWidget):
         ctx.scoring.changed.connect(self._redraw.start)
         ctx.scoring.activeChanged.connect(self._redraw.start)
         self._zoom = QTimer(self, singleShot=True, interval=150)
-        self._zoom.timeout.connect(self._refetch)
-        self.vb.sigXRangeChanged.connect(lambda *_: self._zoom.start())
+        self._zoom.timeout.connect(self._after_zoom)
+        self.vb.sigXRangeChanged.connect(self._timeline_changed)
         self._resize = QTimer(self, singleShot=True, interval=60)
         self._resize.timeout.connect(self._rescale)
         self.vb.sigResized.connect(lambda *_: self._resize.start())
@@ -353,14 +427,31 @@ class Navigator(QWidget):
         rr.apply_levels((v - (v - lo) * f, v + (hi - v) * f))
 
     def _scale_drag(self, y0, dy, start, finish):
+        """Glisser dans la colonne d'échelle d'une courbe : près du haut = déplace le
+        max seul, près du bas = le min seul, au milieu = décale les deux."""
         if start or self._drag is None:
             rr = self.row_at(y0)
-            self._drag = (rr, rr.levels()) if rr is not None else None
+            mode = "shift"
+            if rr is not None and rr.row.kind == "curve":
+                frac = (y0 - rr.y0) / max(1e-9, rr.y1 - rr.y0)
+                mode = "hi" if frac >= 0.75 else "lo" if frac <= 0.25 else "shift"
+            self._drag = (rr, rr.levels(), mode) if rr is not None else None
         if self._drag is None:
             return
-        rr, (lo, hi) = self._drag
-        sh = -dy / max(1e-9, rr.y1 - rr.y0) * (hi - lo)
-        rr.apply_levels((lo + sh, hi + sh))
+        rr, (lo, hi), mode = self._drag
+        span = hi - lo
+        h = max(1e-9, rr.y1 - rr.y0)
+        if mode == "shift":
+            sh = -dy / h * span
+            rr.apply_levels((lo + sh, hi + sh))
+        else:
+            # la poignée suit la souris : valeur sous la souris dans l'échelle de départ
+            dv = dy / (0.88 * h) * span
+            eps = 0.02 * max(abs(span), 1e-30)          # écart minimal entre min et max
+            if mode == "hi":
+                rr.apply_levels((lo, max(hi + dv, lo + eps)))
+            else:
+                rr.apply_levels((min(lo + dv, hi - eps), hi))
         if finish:
             self._drag = None
             self.rows_changed()
@@ -502,20 +593,29 @@ class Navigator(QWidget):
         return max(200, int(self.vb.width() or 800))
 
     def _refetch(self):
-        if any(rr.row.kind != "tf" and rr.row.uses_tf() for rr in self.rows):
-            self._draw()                    # séries de bande : réduites à la partie visible
-            return
-        if all(rr.row.uses_tf() for rr in self.rows):
+        """Zoom / déplacement de la timeline : recalcule ce qui dépend de la partie
+        visible (hypnogramme au pixel, lignes de signal), en UNE seule passe — une
+        ligne ajoutée pendant un zoom est recalculée quand on dézoome ou se déplace."""
+        rec = self.ctx.rec
+        if rec is None:
             return
         a, b = self.vb.viewRange()[0]
+        a, b = max(0.0, a), min(rec.duration, b)
+        if b <= a:
+            return
         npx = self._px()
-        changed = False
+        tol = 0.05 * (b - a)
+
+        def stale(sp):
+            return sp is None or abs(sp[0] - a) > tol or abs(sp[1] - b) > tol or sp[2] != npx
+        changed = stale(getattr(self, "_hyp_span", None))
         for rr in self.rows:
             if rr.row.uses_tf():
+                if rr.row.kind != "tf":
+                    changed = True          # séries de bande : réduites à la partie visible
                 continue
-            sp = rr.data_span
-            if sp is None or abs(sp[0] - a) > 0.05 * (b - a) or abs(sp[1] - b) > 0.05 * (b - a) or sp[2] != npx:
-                rr.data = None
+            if stale(rr.data_span):
+                rr.data = None              # recalculée sur la nouvelle partie visible
                 changed = True
         if changed:
             self._draw()
@@ -554,12 +654,19 @@ class Navigator(QWidget):
 
         hyp_ticks = []
         from .hypnoplot import HypnoItem, hypno_levels
+        # hypnogrammes : ~1 plage par pixel (un long enregistrement scoré a des
+        # dizaines de milliers de plages : les dessiner toutes rend tout lent)
+        ha, hb = self.vb.viewRange()[0]
+        if hb - ha <= 0 or ha >= rec.duration or hb <= 0:
+            ha, hb = 0.0, rec.duration
+        hspan = (max(0.0, ha), min(rec.duration, hb), self._px())
+        self._hyp_span = hspan
         epochs = [t for t in rec.tracks if t.kind == "Epoch" and t.name not in self.hidden_tracks]
         n_steps = 0
         for ep in epochs:
             if self.opt("hyp_colors"):
                 y0, y1 = lane(ep.name[:12])
-                for a, b, code in ep.segments():
+                for a, b, code in ep.overview_segments(*hspan):
                     st = ep.state(code)
                     if code == ep.default and (st is None or st.label in ("ND", "")):
                         continue                    # non scoré : on laisse le fond
@@ -575,7 +682,7 @@ class Navigator(QWidget):
                 nlev = max(2, len(hypno_levels(ep)))
                 h = max(2.0, 0.8 * nlev)
                 top, bot = -row - 0.05, -row - h + 0.05
-                it.set_track(ep, top, bot)
+                it.set_track(ep, top, bot, span=hspan)
                 it.show()
                 hyp_ticks += it.ticks()
                 row += h
@@ -605,9 +712,10 @@ class Navigator(QWidget):
         for tr_ in [t for t in rec.tracks if t.name not in self.hidden_tracks]:
             if tr_.kind == "Event":
                 y0, y1 = lane(tr_.name[:12])
-                for e in tr_.events:
-                    st = tr_.state(e.code)
-                    rects.append((e.start, max(e.end, e.start + rec.duration / 2000), y0, y1, st.color if st else "#808080"))
+                # aperçu au pixel : des centaines de milliers d'événements restent instantanés
+                for a, b, code in tr_.overview(hspan[0], hspan[1], hspan[2]):
+                    st = tr_.state(code)
+                    rects.append((a, b, y0, y1, st.color if st else "#808080"))
             elif tr_.kind == "Marker":
                 y0, y1 = lane(tr_.name[:12])
                 for m in tr_.markers:
@@ -623,7 +731,7 @@ class Navigator(QWidget):
                 y0, y1 = lane(g.name[:12])
                 self._grp_rows.append((y0, y1, g))
                 ya, yb = y0 + 0.12, y1 - 0.12
-                rects.append((0.0, rec.duration, ya, yb, "#2a2e42"))          # fond : absence de données
+                rects.append((0.0, rec.duration, ya, yb, ink("#2a2e42")))          # fond : absence de données
                 for seg in g.segments:
                     a = seg.start_sample / g.fs
                     rects.append((a, a + seg.n_samples / g.fs, ya, yb, col))
@@ -631,10 +739,11 @@ class Navigator(QWidget):
             for v in rec.videos:
                 y0, y1 = lane("▶ " + v.name[:10])
                 for f in v.files:
-                    rects.append((f.start, f.start + max(f.duration, 1.0), y0, y1, "#565f89"))
+                    rects.append((f.start, f.start + max(f.duration, 1.0), y0, y1, ink("#565f89")))
         if row == 0:
             lane("")                                  # au moins une ligne (pour le curseur et la zone)
         self.rects.set_rects(rects)
+        self._cache_static()
         self.vb.setYRange(-row, 0, padding=0.02)
         self._scale_width(bool(self.rows))
         for rr in self.rows:                # étiquettes de l'échelle selon la hauteur finale
@@ -647,6 +756,41 @@ class Navigator(QWidget):
         self.apply_height()
         if rescale and self.rows:
             self._resize.start()
+
+    def _static_items(self):
+        moving = {self.region, self.cursor, *self.region.lines}
+        todo = list(self.vb.addedItems)
+        while todo:
+            it = todo.pop()
+            if it in moving:
+                continue
+            yield it
+            todo.extend(it.childItems())
+
+    def _cache_static(self):
+        """Contenu du navigateur mis en cache (pixmap) : déplacer la fenêtre ne
+        redessine que la zone claire et le curseur, pas les lignes."""
+        from PySide6.QtWidgets import QGraphicsItem
+        for it in self._static_items():
+            if it.cacheMode() != QGraphicsItem.DeviceCoordinateCache:
+                it.setCacheMode(QGraphicsItem.DeviceCoordinateCache)
+
+    def _uncache_static(self):
+        """Zoom / défilement de la timeline : le cache en coordonnées écran n'est pas
+        fiable quand l'échelle change (Qt réutilisait une image périmée : barres vidéo,
+        hypnogramme décalés après la molette) -> rendu direct jusqu'à la fin du zoom."""
+        from PySide6.QtWidgets import QGraphicsItem
+        for it in self._static_items():
+            if it.cacheMode() != QGraphicsItem.NoCache:
+                it.setCacheMode(QGraphicsItem.NoCache)
+
+    def _timeline_changed(self, *_):
+        self._uncache_static()
+        self._zoom.start()
+
+    def _after_zoom(self):
+        self._refetch()
+        self._cache_static()                 # cache neuf, à la nouvelle échelle
 
     def apply_height(self):
         """Hauteur fixe quand le navigateur est seul dans son dock ; libre quand il est
@@ -700,7 +844,16 @@ class Navigator(QWidget):
             self.ctx.set_view(a, b)
         else:
             self.ctx.set_view(a, a + w)
+        self._cursor_in_view()
 
     def _center_on(self, t):
         w = self.ctx.t1 - self.ctx.t0
         self.ctx.set_view(t - w / 2, t + w / 2)
+        self._cursor_in_view()
+
+    def _cursor_in_view(self):
+        """Fenêtre déplacée depuis le navigateur : le curseur (vidéo) reste dans la
+        fenêtre ; s'il n'y était pas, il va au milieu (l'instant montré par la vidéo)."""
+        c = self.ctx
+        if not (c.t0 <= c.cursor < c.t1):
+            c.set_cursor((c.t0 + c.t1) / 2)

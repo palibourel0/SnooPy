@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QDialog, QDialogButtonBo
 from ..core.derived import apply_chain, base_spec, process_chain
 from .display import unit_prefix
 from .i18n import tr
+from .theme import css
 
 GROUP_PALETTE = ["#7aa2f7", "#9ece6a", "#e0af68", "#f7768e", "#bb9af7", "#2ac3de", "#ff9e64", "#c0caf5"]
 
@@ -48,8 +49,8 @@ def members(ctx, g):
 def apply_group(ctx, g, lanes=None, emit=True):
     from .process import _retarget
     for l in (lanes if lanes is not None else members(ctx, g)):
-        # la couleur du groupe d'affichage est montrée dans sa propre case (liste des voies) :
-        # les tracés gardent la couleur de leur groupe d'ACQUISITION (ou « traitement »)
+        # couleur des tracés : celle du groupe d'affichage (display.trace_color), sauf
+        # couleur choisie pour la voie ; hors groupe, celle du groupe d'acquisition
         if g.use_chain:
             _retarget(ctx, l, lambda s: apply_chain(base_spec(s), g.chain))
         if g.use_range:
@@ -201,7 +202,7 @@ class GroupManager(QDialog):
         self.unit = mem[0].unit if mem else ""
         self.factor, shown = unit_prefix(max(abs(g.lo), abs(g.hi)), self.unit)
         self.name.setText(g.name)
-        self.color.setStyleSheet(f"background:{g.color}; min-height:18px;")
+        self.color.setStyleSheet(css(f"background:{g.color}; min-height:18px;"))
         self.visible.setChecked(g.visible)
         self.use_range.setChecked(g.use_range)
         for sp, v in ((self.lo, g.lo), (self.hi, g.hi)):
@@ -238,7 +239,7 @@ class GroupManager(QDialog):
         c = QColorDialog.getColor(QColor(g.color), self)
         if c.isValid():
             g.color = c.name()
-            self.color.setStyleSheet(f"background:{g.color}; min-height:18px;")
+            self.color.setStyleSheet(css(f"background:{g.color}; min-height:18px;"))
             self.list.currentItem().setForeground(c)
 
     def _copy_chain(self):

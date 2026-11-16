@@ -13,6 +13,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QFont
+from .theme import ink
 
 
 def data_range(values, levels):
@@ -88,7 +89,7 @@ class LevelBar:
         img.setColorMap(cm)
         img.setRect(QRectF(0.08, y0, 0.30, y1 - y0))
         self.img = self._add(img, 1)
-        pens = (pg.mkPen("#c0caf5", width=2), pg.mkPen("#ff9e64", width=3))
+        pens = (pg.mkPen(ink("#c0caf5"), width=2), pg.mkPen(ink("#ff9e64"), width=3))
         lines = []
         for v in (lo, hi):
             ln = pg.InfiniteLine(pos=self.v2y(v), angle=0, movable=True, bounds=(y0, y1),
@@ -102,7 +103,7 @@ class LevelBar:
         f.setPointSizeF(7.0)
         show, labels = labels, []
         for v, anchor in (((lo, (0, 0)), (hi, (0, 1))) if show else ()):
-            t = pg.TextItem(_fmt(v), color="#a9b1d6", anchor=anchor)
+            t = pg.TextItem(_fmt(v), color=ink("#a9b1d6"), anchor=anchor)
             t.setFont(f)
             t.setPos(0.40, self.v2y(v))
             labels.append(self._add(t, 6))

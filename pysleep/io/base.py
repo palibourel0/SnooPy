@@ -131,6 +131,7 @@ class Recording:
         self.groups: list[Group] = []
         self.tracks = []           # pistes de scorage (EpochTrack / EventTrack)
         self.videos = []           # liste de VideoInfo
+        self.gps = []              # traces GPS (io.gps.GpsTrack)
         self.annotations = []      # liste de (onset_s, duration_s, texte)
         self.meta: dict = {}
 

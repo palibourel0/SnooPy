@@ -30,6 +30,7 @@ from ..scoring.tracks import EpochTrack, EventTrack, MarkerTrack, State
 from .i18n import tr
 from .panels import Panel, register
 from .timeaxis import fmt_clock, fmt_duration
+from .theme import css, ink
 
 DEFAULT_STATES = {
     "Epoch": [(0, "ND", "0", "#808080"), (1, "Wake", "1", "#f7768e"), (2, "N1", "2", "#7dcfff"),
@@ -99,6 +100,7 @@ class Scoring(QObject):
             track.values = data
         elif isinstance(track, EventTrack):
             track.events = data
+            track._reindex()
         else:
             track.markers = data
         track.dirty = True
@@ -256,6 +258,113 @@ class Scoring(QObject):
         self.set_active(t)
         return t
 
+    def import_hypnogram(self, parent=None):
+        """Scorage > Importer… : choisir un .exp, créer la liste de codes
+        (préréglage d'états) et une nouvelle piste remplie avec ses .H."""
+        rec = self.ctx.rec
+        if rec is None:
+            QMessageBox.information(parent, tr("Importer un hypnogramme"), tr("Ouvrez d'abord un enregistrement."))
+            return None
+        from PySide6.QtWidgets import QFileDialog
+        from ..io.exp import import_hypnogram, read_hypnograms
+        from .presets import library, save_preset, states_to_data
+        start_dir = os.path.dirname(rec.path) if rec.path else ""
+        path, _ = QFileDialog.getOpenFileName(parent, tr("Importer un hypnogramme (.exp)"), start_dir, "EXP (*.exp)")
+        if not path:
+            return None
+        try:
+            sources = read_hypnograms(path)
+        except Exception as e:
+            QMessageBox.critical(parent, tr("Importer un hypnogramme"), f"{os.path.basename(path)} :\n{e}")
+            return None
+        if not sources:
+            QMessageBox.warning(parent, tr("Importer un hypnogramme"), tr("Aucun hypnogramme dans ce .exp."))
+            return None
+        dlg = ImportHypnoDialog(sources, path, parent)
+        if dlg.exec() != QDialog.Accepted:
+            return None
+        src = dlg.source()
+        if not any(ok for *_x, ok in src.files):
+            QMessageBox.warning(parent, tr("Importer un hypnogramme"), tr("Aucun fichier .H trouvé."))
+            return None
+        list_name, track_name = dlg.list_name.text().strip(), dlg.track_name.text().strip()
+        if list_name in library("states") and QMessageBox.question(
+                parent, tr("Importer un hypnogramme"),
+                f"{tr('La liste de codes')} « {list_name} » {tr('existe déjà. La remplacer ?')}") != QMessageBox.Yes:
+            return None
+        states = [State(s.code, s.label, s.key, s.color) for s in src.states]
+        try:
+            t, n, added = import_hypnogram(rec, src, track_name, states, dlg.epoch.value())
+        except Exception as e:
+            QMessageBox.critical(parent, tr("Importer un hypnogramme"), str(e))
+            return None
+        save_preset("states", list_name, states_to_data(t.states))
+        rec._tracks_meta_changed = True
+        self.ctx.tracksChanged.emit()
+        self.set_active(t)
+        msg = f"{track_name} : {n} s {tr('importées')} ; {tr('liste de codes')} « {list_name} » {tr('enregistrée')}"
+        if added:
+            msg += f" ({tr('codes ajoutés')} : {', '.join(map(str, added))})"
+        if n == 0:
+            QMessageBox.warning(parent, tr("Importer un hypnogramme"),
+                                tr("Les fichiers .H ne recouvrent pas cet enregistrement : piste vide."))
+        self.ctx.status.emit(msg)
+        return t
+
+    def import_events(self, parent=None):
+        """Scorage > Importer > Événements (.mat) : détections SlipAnalysis, affichées
+        sur la voie où elles ont été détectées (le .mat est lu sur place, sans copie)."""
+        rec = self.ctx.rec
+        if rec is None:
+            return []
+        from PySide6.QtWidgets import QFileDialog
+        from ..io.exp import import_mat_events
+        from ..io.matevents import read_mat_events
+        paths, _ = QFileDialog.getOpenFileNames(parent, tr("Importer des événements (.mat)"),
+                                                os.path.dirname(rec.path) if rec.path else "", "MAT (*.mat)")
+        made = []
+        chans = [c.name for g in rec.groups for c in g.channels]
+        for path in paths:
+            try:
+                info = read_mat_events(path, chans)
+            except Exception as e:                  # noqa: BLE001
+                QMessageBox.warning(parent, tr("Importer des événements"), f"{os.path.basename(path)} :\n{e}")
+                continue
+            d = ImportEventsDialog(path, info, chans, parent)
+            if d.exec() != QDialog.Accepted:
+                continue
+            t = import_mat_events(rec, path, d.name.text().strip() or "Events", d.display.currentData(),
+                                  labels=d.labels())
+            made.append(t)
+            self.ctx.status.emit(f"{t.name} : {len(t.events)} {tr('événement(s) importé(s)')}")
+        if made:
+            self.ctx.tracksChanged.emit()
+            self.set_active(made[-1])
+        return made
+
+    def set_display(self, track, mode):
+        if isinstance(track, EventTrack) and track.display != mode:
+            track.display = mode
+            if self.ctx.rec is not None:
+                self.ctx.rec._tracks_meta_changed = True
+            self.ctx.tracksChanged.emit()
+
+    def shift_track(self, track, parent=None):
+        """Décale tous les temps d'une piste d'événements / de marqueurs (offset faux)."""
+        if not isinstance(track, (EventTrack, MarkerTrack)):
+            QMessageBox.information(parent, tr("Décaler les temps"),
+                                    tr("Choisissez une piste d’événements ou de marqueurs."))
+            return False
+        d = ShiftDialog(track, self.ctx.rec, parent)
+        if d.exec() != QDialog.Accepted or d.delta() == 0:
+            return False
+        track.shift(d.delta())
+        self.ctx.rec._tracks_meta_changed = True
+        self.ctx.tracksChanged.emit()
+        self.activeChanged.emit()
+        self.ctx.status.emit(f"{track.name} : {tr('temps décalés de')} {d.delta():+.3f} s")
+        return True
+
     def rename_track(self, track, parent=None):
         if track is None:
             return
@@ -304,8 +413,31 @@ class Scoring(QObject):
         """Pistes : tout se règle dans le gestionnaire (renommer, durée d'époque,
         dupliquer, supprimer) ; ici seulement l'accès et les préréglages d'états."""
         m.addAction(tr("Gestionnaire de pistes…") + "\tCtrl+T", lambda: TrackManager(self, parent).exec())
+        self.fill_event_tracks_menu(m.addMenu(tr("Pistes d'événements")), parent)
         self.fill_states_presets_menu(m.addMenu(tr("Préréglages d'états")), parent)
         return m
+
+    def fill_event_tracks_menu(self, m: QMenu, parent=None):
+        """Une entrée par piste d'événements : propriétés et choix rapide de l'affichage."""
+        evs = [t for t in self.tracks if isinstance(t, EventTrack)]
+        if not evs:
+            a = m.addAction(tr("(aucune : Scorage > Importer > Événements)"))
+            a.setEnabled(False)
+            return m
+        for t in evs:
+            sm = m.addMenu(f"{t.name}  ({len(t.events)})")
+            sm.addAction(tr("Propriétés…"), lambda t=t: self.edit_event_track(t, parent))
+            sm.addAction(tr("Décaler les temps…"), lambda t=t: self.shift_track(t, parent))
+            sm.addSeparator()
+            for key, lab in DISPLAY_CHOICES:
+                a = sm.addAction(tr(lab), lambda t=t, k=key: self.set_display(t, k))
+                a.setCheckable(True)
+                a.setChecked(t.display == key)
+        return m
+
+    def edit_event_track(self, track, parent=None):
+        if isinstance(track, EventTrack):
+            EventTrackDialog(self, track, parent).exec()
 
     def fill_states_presets_menu(self, m: QMenu, parent=None):
         from .presets import (ask_name, data_to_states, delete_preset, export_file, import_file, library,
@@ -363,6 +495,31 @@ class Scoring(QObject):
 
 
 # ---------------------------------------------------------------------------
+def base_channel_names(ch) -> set:
+    """Voies d'origine d'une voie (dérivée = filtrée, combinée… : ses opérandes)."""
+    ops = getattr(getattr(ch, "group", None), "operands", None)
+    if ops:
+        out = set()
+        for o in ops:
+            out |= base_channel_names(o)
+        return out
+    return {getattr(ch, "name", "")}
+
+
+def lane_rows(geo) -> dict:
+    """Nom de voie -> [(bas, haut)] des bandes qui l'affichent (pour dessiner
+    un événement sur la voie où il a été détecté, même filtrée)."""
+    out = {}
+    for lane, top, bot, _c, _h in geo:
+        names = {lane.name}
+        for t in lane.traces:
+            names |= base_channel_names(t.channel)
+        for n in names:
+            if n:
+                out.setdefault(n, []).append((bot, top))
+    return out
+
+
 class ScoringOverlay(pg.GraphicsObject):
     """Fond coloré par époque, grille d'époques, époque courante, événements,
     marqueurs. Une QPicture régénérée seulement si les données ou la zone
@@ -388,6 +545,8 @@ class ScoringOverlay(pg.GraphicsObject):
         from .dialogs import score_style
         style, _px, shade_a = score_style()
         band_u = getattr(self.view, "_band_u", 0.0)
+        lay = getattr(self.view, "band_lay", None) or {"hyp": None, "rows": []}
+        hidden = getattr(ctx, "trace_hidden_tracks", set())
         t0, t1 = ctx.t0, ctx.t1
         w = t1 - t0
         top, bottom = 0.5, self.view.geo[-1][2]
@@ -402,10 +561,11 @@ class ScoringOverlay(pg.GraphicsObject):
         self.picture = QPicture()
         p = QPainter(self.picture)
         p.setPen(Qt.NoPen)
-        tracks = ctx.rec.tracks
+        tracks = [t for t in ctx.rec.tracks if t.name not in hidden]     # cases du panneau Voies
         act = self.sc.active
-        # fond : piste Epoch active (sinon la 1re)
-        ep = act if isinstance(act, EpochTrack) else next((t for t in tracks if isinstance(t, EpochTrack)), None)
+        # fond : piste Epoch active (sinon la 1re affichée)
+        ep = act if isinstance(act, EpochTrack) and act in tracks else \
+            next((t for t in tracks if isinstance(t, EpochTrack)), None)
         if ep is not None:
             for a, b, code in ep.segments(lo, hi):
                 st = ep.state(code)
@@ -416,10 +576,10 @@ class ScoringOverlay(pg.GraphicsObject):
                     c.setAlpha(shade_a)
                     p.setBrush(QBrush(c))
                     p.drawRect(QRectF(a, bottom, b - a, top - bottom))
-                if style in ("band", "both") and band_u > 0:   # bandeau au-dessus des voies
+                if lay["hyp"] is not None:                    # bandeau au-dessus des voies
                     c.setAlpha(255)
                     p.setBrush(QBrush(c))
-                    p.drawRect(QRectF(a, top + 0.12 * band_u, b - a, 0.82 * band_u))
+                    p.drawRect(QRectF(a, lay["hyp"][0], b - a, lay["hyp"][1] - lay["hyp"][0]))
             if w / ep.epoch <= 120:                          # grille d'époques
                 pen = QPen(QColor(122, 162, 247, 60))
                 pen.setCosmetic(True)
@@ -431,26 +591,74 @@ class ScoringOverlay(pg.GraphicsObject):
                     x = ep.origin + kk * ep.epoch
                     p.drawLine(pg.QtCore.QPointF(x, bottom), pg.QtCore.QPointF(x, top))
                 p.setPen(Qt.NoPen)
-        # événements (toutes pistes Event ; l'active plus marquée)
+        # événements (toutes pistes Event ; l'active plus marquée) : sur toute la
+        # hauteur, sur la voie de l'événement, ou en bandeau en haut des voies
+        rows = None
+        band_rows = {}                                   # piste -> [(code, bas, haut)] : une ligne par type
+        for t_, code, y0, y1 in lay["rows"]:
+            band_rows.setdefault(id(t_), []).append((code, y0, y1))
         for tr_ in tracks:
-            if isinstance(tr_, EventTrack):
-                alpha = 70 if tr_ is act else 35
-                for e in tr_.in_window(lo, hi):
-                    st = tr_.state(e.code)
+            if not isinstance(tr_, EventTrack) or not tr_.events:
+                continue
+            mode = tr_.display
+            if mode == "channel" and rows is None:
+                rows = lane_rows(self.view.geo)
+            alpha = {"channel": (110, 70), "band": (220, 160)}.get(mode, (70, 35))[0 if tr_ is act else 1]
+            brushes = {}
+
+            def brush(code, tr_=tr_, alpha=alpha, brushes=brushes):
+                b = brushes.get(code)
+                if b is None:
+                    st = tr_.state(code)
                     c = QColor(st.color if st else "#808080")
                     c.setAlpha(alpha)
-                    p.setBrush(QBrush(c))
-                    p.drawRect(QRectF(e.start, bottom, e.end - e.start, top - bottom))
-        # marqueurs
+                    b = brushes[code] = QBrush(c)
+                return b
+            many = tr_.count_in(lo, hi) > 4000          # vue très large : aperçu réduit (rapide)
+            if mode == "channel":
+                for name, spans in rows.items():
+                    items = tr_.overview(lo, hi, 3000, channels=[name]) if many else \
+                        [(e.start, e.end, e.code) for e in tr_.in_window(lo, hi)
+                         if not e.channel or name in e.channel.split(",")]
+                    for y0, y1 in spans:
+                        for a, b, code in items:
+                            p.setBrush(brush(code))
+                            p.drawRect(QRectF(a, y0, b - a, y1 - y0))
+                continue
+            items = tr_.overview(lo, hi, 3000) if many else [(e.start, e.end, e.code) for e in tr_.in_window(lo, hi)]
+            if mode == "band":
+                # au-dessus de la voie la plus haute, une ligne par type : pas de chevauchement
+                ys = {code: (y0, y1) for code, y0, y1 in band_rows.get(id(tr_), [])}
+                if many:                                  # aperçu : un aperçu par type (sinon un type masque l'autre)
+                    items = [(a, b, c) for c in ys for a, b, _c in
+                             tr_.overview(lo, hi, 3000, codes=[c])]
+                for a, b, code in items:
+                    if code in ys:
+                        y0, y1 = ys[code]
+                        p.setBrush(brush(code))
+                        p.drawRect(QRectF(a, y0, b - a, y1 - y0))
+                continue
+            for a, b, code in items:
+                p.setBrush(brush(code))
+                p.drawRect(QRectF(a, bottom, b - a, top - bottom))
+        # marqueurs : un repère plein dans leur ligne du bandeau (au-dessus des voies,
+        # toujours visible) + un trait fin sur toute la hauteur des voies
+        mk_rows = {id(t_): (y0, y1) for t_, y0, y1 in lay.get("markers", [])}
         for tr_ in tracks:
             if isinstance(tr_, MarkerTrack):
+                band = mk_rows.get(id(tr_))
                 for m in tr_.in_window(lo, hi):
                     st = tr_.state(m.code)
-                    pen = QPen(QColor(st.color if st else "#e0af68"))
+                    col = QColor(st.color if st else "#e0af68")
+                    pen = QPen(col)
                     pen.setCosmetic(True)
                     pen.setWidth(2 if tr_ is act else 1)
                     p.setPen(pen)
                     p.drawLine(pg.QtCore.QPointF(m.time, bottom), pg.QtCore.QPointF(m.time, top))
+                    if band is not None:
+                        pen.setWidth(4 if tr_ is act else 3)
+                        p.setPen(pen)
+                        p.drawLine(pg.QtCore.QPointF(m.time, band[0]), pg.QtCore.QPointF(m.time, band[1]))
                 p.setPen(Qt.NoPen)
         p.end()
         self._rect = QRectF(lo, bottom, hi - lo, top - bottom + band_u)
@@ -492,7 +700,7 @@ class EpochFrame(pg.GraphicsObject):
         r = self._bounds()
         if r is None:
             return
-        pen = QPen(QColor("#ff9e64"))
+        pen = QPen(ink(QColor("#ff9e64")))
         pen.setCosmetic(True)
         pen.setWidth(2)
         p.setPen(pen)
@@ -559,6 +767,305 @@ class NewTrackDialog(QDialog):
 
 
 # ---------------------------------------------------------------------------
+class ImportHypnoDialog(QDialog):
+    """Import d'un ancien hypnogramme (.H) décrit par un .exp : on demande le nom
+    de la liste de codes (enregistrée en préréglage d'états) et celui de la piste."""
+
+    def __init__(self, sources, exp_path, parent=None):
+        super().__init__(parent)
+        self.sources = sources
+        self.setWindowTitle(tr("Importer un hypnogramme"))
+        self.src = QComboBox()
+        for s in sources:
+            self.src.addItem(s.name, s)
+        stem = os.path.splitext(os.path.basename(exp_path))[0]
+        self.list_name = QLineEdit(stem)
+        self.track_name = QLineEdit(f"Hypno {stem}")
+        self.epoch = QDoubleSpinBox(decimals=2, minimum=1, maximum=3600, suffix=" s")
+        self.info = QLabel()
+        self.info.setWordWrap(True)
+        form = QFormLayout()
+        form.addRow(tr("Fichier"), QLabel(os.path.basename(exp_path)))
+        if len(sources) > 1:
+            form.addRow(tr("Hypnogramme"), self.src)
+        form.addRow(tr("Nom de la liste de codes"), self.list_name)
+        form.addRow(tr("Nom de l'hypnogramme"), self.track_name)
+        form.addRow(tr("Durée d'époque"), self.epoch)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(self.info)
+        lay.addWidget(bb)
+        self.src.currentIndexChanged.connect(self._update)
+        self._update()
+
+    def source(self):
+        return self.src.currentData()
+
+    def _update(self):
+        s = self.source()
+        self.epoch.setValue(max(1.0, s.epoch))
+        n_ok = sum(ok for *_x, ok in s.files)
+        codes = ", ".join(f"{st.code}={st.label}" for st in s.states) or tr("aucun")
+        txt = f"{tr('Codes')} : {codes}\n{n_ok}/{len(s.files)} {tr('fichier(s) .H trouvé(s)')}"
+        missing = [os.path.basename(p) for p, _dt, ok in s.files if not ok]
+        if missing:
+            txt += f"\n{tr('Introuvables')} : " + ", ".join(missing[:5]) + (" …" if len(missing) > 5 else "")
+        self.info.setText(txt)
+
+    def _ok(self):
+        if not self.list_name.text().strip() or not self.track_name.text().strip():
+            QMessageBox.warning(self, self.windowTitle(), tr("Donnez un nom à la liste de codes et à l'hypnogramme."))
+            return
+        self.accept()
+
+
+DISPLAY_CHOICES = (("channel", "Sur la voie de l'événement"), ("band", "Bandeau en haut des voies"),
+                   ("all", "Sur toute la hauteur"))
+
+
+class EventTrackDialog(QDialog):
+    """Propriétés d'une piste d'événements (comme les états de l'hypnogramme) :
+    nom, affichage, et pour chaque type : libellé, couleur, touche, voie(s).
+    Affiche aussi d'où vient la piste (.mat lu sur place, TSV) et ce qu'elle contient."""
+
+    def __init__(self, scoring, track, parent=None):
+        super().__init__(parent)
+        self.sc, self.t = scoring, track
+        rec = scoring.ctx.rec
+        self.channels = [c.name for g in rec.groups for c in g.channels] if rec is not None else []
+        self.setWindowTitle(f"{tr('Propriétés de la piste')} — {track.name}")
+        lay = QVBoxLayout(self)
+        # --- informations
+        n = len(track.events)
+        counts = {}
+        for e in track.events:
+            counts[e.code] = counts.get(e.code, 0) + 1
+        src = track.path or "—"
+        kind = tr(".mat SlipAnalysis lu sur place (jamais réécrit)") if src.lower().endswith(".mat") else tr("fichier TSV PySleep")
+        span = ""
+        if n:
+            span = f"{fmt_clock(rec.start, track.events[0].start)} → {fmt_clock(rec.start, track.events[-1].end)}"
+        info = QLabel(f"<b>{n}</b> {tr('événement(s)')}  {span}<br>"
+                      f"{tr('Source')} : {os.path.basename(src)} <span style='color:#7f88b5'>({kind})</span><br>"
+                      + (f"{tr('Si modifiée, enregistrée dans')} : {os.path.basename(track.save_path)}"
+                         if src.lower().endswith(".mat") and track.save_path else ""))
+        info.setToolTip(src)
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        form = QFormLayout()
+        self.name = QLineEdit(track.name)
+        self.display = QComboBox()
+        for key, lab in DISPLAY_CHOICES:
+            self.display.addItem(tr(lab), key)
+        self.display.setCurrentIndex(max(0, self.display.findData(track.display)))
+        form.addRow(tr("Nom"), self.name)
+        form.addRow(tr("Affichage sur les signaux"), self.display)
+        lay.addLayout(form)
+        # --- types
+        chan_by_code = {}
+        for e in track.events:
+            chan_by_code.setdefault(e.code, e.channel)
+        self.table = QTableWidget(len(track.states), 6)
+        self.table.setHorizontalHeaderLabels([tr("Code"), tr("Libellé"), tr("Couleur"), tr("Touche"),
+                                              tr("Voie(s)"), tr("Nombre")])
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
+        self.colors = []
+        self.chan_orig = []
+        for r, st in enumerate(track.states):
+            code = QTableWidgetItem(str(st.code))
+            code.setFlags(code.flags() & ~Qt.ItemIsEditable)
+            self.table.setItem(r, 0, code)
+            self.table.setItem(r, 1, QTableWidgetItem(st.label))
+            b = QPushButton()
+            b.setStyleSheet(css(f"background:{st.color};"))
+            b.clicked.connect(lambda _=False, r=r: self._pick(r))
+            self.colors.append(st.color)
+            self.table.setCellWidget(r, 2, b)
+            self.table.setItem(r, 3, QTableWidgetItem(st.key))
+            ch = chan_by_code.get(st.code, "")
+            self.chan_orig.append(ch)
+            cb = QComboBox()
+            cb.setEditable(True)
+            cb.addItem(tr("(toutes les voies)"), "")
+            for c in self.channels:
+                cb.addItem(c, c)
+            cb.setCurrentText(ch if ch else tr("(toutes les voies)"))
+            cb.setToolTip(tr("Voie(s) où ce type est dessiné ; plusieurs : noms séparés par des virgules"))
+            self.table.setCellWidget(r, 4, cb)
+            cnt = QTableWidgetItem(str(counts.get(st.code, 0)))
+            cnt.setFlags(cnt.flags() & ~Qt.ItemIsEditable)
+            self.table.setItem(r, 5, cnt)
+        self.table.resizeColumnsToContents()
+        lay.addWidget(QLabel(tr("Types d'événements")))
+        lay.addWidget(self.table, 1)
+        hint = QLabel(tr("Changer la voie d'un type modifie ses événements : la piste sera enregistrée "
+                         "en TSV (le .mat d'origine n'est jamais modifié)."))
+        hint.setWordWrap(True)
+        hint.setStyleSheet(css("color:#7f88b5;"))
+        lay.addWidget(hint)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._apply)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.resize(720, 420)
+
+    def _pick(self, r):
+        c = QColorDialog.getColor(QColor(self.colors[r]), self, tr("Couleur"))
+        if c.isValid():
+            self.colors[r] = c.name()
+            self.table.cellWidget(r, 2).setStyleSheet(f"background:{c.name()};")
+
+    def _apply(self):
+        t, rec = self.t, self.sc.ctx.rec
+        meta = False
+        name = self.name.text().strip()
+        if name and name != t.name:
+            t.name, meta = name, True
+        disp = self.display.currentData()
+        if disp != t.display:
+            t.display, meta = disp, True
+        moved = {}
+        for r, st in enumerate(t.states):
+            lab = (self.table.item(r, 1).text() or "").strip() or st.label
+            key = (self.table.item(r, 3).text() or "").strip()[:1]
+            if (lab, self.colors[r], key) != (st.label, st.color, st.key):
+                st.label, st.color, st.key = lab, self.colors[r], key
+                meta = True
+            txt = self.table.cellWidget(r, 4).currentText().strip()
+            ch = "" if txt in ("", tr("(toutes les voies)")) else ",".join(x.strip() for x in txt.split(",") if x.strip())
+            if ch != self.chan_orig[r]:
+                moved[st.code] = ch
+        if moved:
+            for e in t.events:
+                if e.code in moved:
+                    e.channel = moved[e.code]
+            t._changed()                               # données modifiées : enregistrée en TSV
+        if meta or moved:
+            if rec is not None:
+                rec._tracks_meta_changed = True
+            self.sc.ctx.tracksChanged.emit()
+            self.sc.activeChanged.emit()
+            self.sc.changed.emit()
+        self.accept()
+
+
+# ---------------------------------------------------------------------------
+class ImportEventsDialog(QDialog):
+    """Import d'un .mat d'événements : nom de la piste, libellé de chaque type,
+    et où les afficher (sur leur voie, en bandeau en haut, ou sur toute la hauteur)."""
+
+    def __init__(self, path, info, channels, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"{tr('Importer des événements')} — {os.path.basename(path)}")
+        stem = os.path.splitext(os.path.basename(path))[0]
+        self.name = QLineEdit(stem)
+        self.display = QComboBox()
+        has_chan = any(info.types.values())
+        for key, lab in DISPLAY_CHOICES:
+            self.display.addItem(tr(lab), key)
+        self.display.setCurrentIndex(0 if has_chan else 1)
+        form = QFormLayout()
+        form.addRow(tr("Nom de la piste"), self.name)
+        form.addRow(tr("Affichage"), self.display)
+        self.lab_edits = {}
+        counts = {}
+        for _a, _b, t, _c in info.events:
+            counts[t] = counts.get(t, 0) + 1
+        missing = set()
+        for t, ch in sorted(info.types.items()):
+            e = QLineEdit(f"{stem} {ch}" if ch else f"{stem} {t}")
+            self.lab_edits[t] = e
+            form.addRow(f"{tr('Type')} {t} · {ch or tr('sans voie')} · {counts.get(t, 0)}", e)
+            missing |= {c for c in ch.split(",") if c and c not in channels}
+        txt = f"{len(info.events)} {tr('événement(s)')}"
+        if info.band:
+            txt += f" · {tr('bande')} {info.band} Hz"
+        if missing:
+            txt += "\n" + tr("Voies absentes de l'enregistrement") + " : " + ", ".join(sorted(missing))
+        txt += "\n" + tr("Le .mat est lu sur place (aucune copie)") + "."
+        info_l = QLabel(txt)
+        info_l.setWordWrap(True)
+        info_l.setStyleSheet(css("color:#808080;"))
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(info_l)
+        lay.addWidget(bb)
+
+    def labels(self):
+        return {t: e.text().strip() for t, e in self.lab_edits.items() if e.text().strip()}
+
+
+# ---------------------------------------------------------------------------
+class ShiftDialog(QDialog):
+    """Décalage de tous les temps d'une piste : en secondes, ou en plaçant le
+    premier événement à une date/heure donnée (les deux restent synchronisés)."""
+
+    def __init__(self, track, rec, parent=None):
+        super().__init__(parent)
+        from datetime import timedelta
+        from PySide6.QtCore import QDateTime
+        from PySide6.QtWidgets import QDateTimeEdit, QDoubleSpinBox
+        self.setWindowTitle(f"{tr('Décaler les temps')} — {track.name}")
+        times = [e.start for e in track.events] if isinstance(track, EventTrack) else [m.time for m in track.markers]
+        self.t_first = min(times) if times else 0.0
+        self.start = rec.start if rec is not None else None
+        self.sec = QDoubleSpinBox(minimum=-1e9, maximum=1e9, decimals=3, suffix=" s")
+        self.sec.setToolTip(tr("Positif : plus tard ; négatif : plus tôt"))
+        self.first = QDateTimeEdit()
+        self.first.setDisplayFormat("dd/MM/yyyy HH:mm:ss.zzz")
+        self.first.setCalendarPopup(True)
+        self._busy = False
+
+        def qdt(t):
+            d = self.start + timedelta(seconds=t)
+            return QDateTime.fromString(d.strftime("%d/%m/%Y %H:%M:%S.%f")[:-3], "dd/MM/yyyy HH:mm:ss.zzz")
+        self._to_qdt = qdt
+        form = QFormLayout()
+        form.addRow(tr("Décalage"), self.sec)
+        if self.start is not None and times:
+            self._q0 = qdt(self.t_first)
+            self.first.setDateTime(self._q0)
+            form.addRow(tr("Premier événement à"), self.first)
+            now = QLabel(f"{tr('actuellement')} : {self._q0.toString('dd/MM/yyyy HH:mm:ss.zzz')}")
+            now.setStyleSheet(css("color:#7f88b5;"))
+            form.addRow("", now)
+            self.sec.valueChanged.connect(self._from_sec)
+            self.first.dateTimeChanged.connect(self._from_date)
+        n = QLabel(f"{len(times)} {tr('élément(s)')} · {tr('le fichier est réécrit à l’enregistrement du scorage')}")
+        n.setStyleSheet(css("color:#7f88b5;"))
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(n)
+        lay.addWidget(bb)
+
+    def _from_sec(self, v):
+        if not self._busy:
+            self._busy = True
+            self.first.setDateTime(self._to_qdt(self.t_first + v))
+            self._busy = False
+
+    def _from_date(self, q):
+        if not self._busy:
+            self._busy = True
+            self.sec.setValue(self._q0.msecsTo(q) / 1000.0)
+            self._busy = False
+
+    def delta(self):
+        return float(self.sec.value())
+
+
+# ---------------------------------------------------------------------------
 class StateDialog(QDialog):
     """Un état de scorage : code (valeur stockée dans le fichier), nom, touche
     clavier et couleur, indépendants les uns des autres."""
@@ -581,12 +1088,18 @@ class StateDialog(QDialog):
         self.remap = QCheckBox(tr("Convertir les époques déjà scorées vers le nouveau code"), checked=True)
         self.remap.setVisible(not is_new and isinstance(track, EpochTrack))
         self.msg = QLabel()
-        self.msg.setStyleSheet("color:#f7768e;")
+        self.msg.setStyleSheet(css("color:#f7768e;"))
         form = QFormLayout()
         form.addRow(tr("Code"), self.code)
         form.addRow(tr("Nom"), self.label)
         form.addRow(tr("Touche"), self.key)
         form.addRow(tr("Couleur"), self.color)
+        from PySide6.QtWidgets import QPlainTextEdit
+        self.desc = QPlainTextEdit(state.description)
+        self.desc.setFixedHeight(64)
+        form.addRow(tr("Description"), self.desc)
+        self.cat = QLineEdit(state.category)
+        form.addRow(tr("Catégorie"), self.cat)
         form.addRow(self.remap)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._ok)
@@ -598,7 +1111,7 @@ class StateDialog(QDialog):
 
     def _paint(self):
         self.color.setText(self._col)
-        self.color.setStyleSheet(f"background:{self._col}; color:#1a1b26; min-height:20px;")
+        self.color.setStyleSheet(css(f"background:{self._col}; color:#1a1b26; min-height:20px;"))
 
     def _pick(self):
         c = QColorDialog.getColor(QColor(self._col), self, self.label.text())
@@ -623,6 +1136,8 @@ class StateDialog(QDialog):
         if not self.is_new and code != old and isinstance(self.track, EpochTrack) and self.remap.isChecked():
             self.track.values[self.track.values == old] = code
         self.state.code, self.state.label, self.state.key, self.state.color = code, lab, key, self._col
+        self.state.description = self.desc.toPlainText().strip()
+        self.state.category = self.cat.text().strip()
         self.accept()
 
 
@@ -632,6 +1147,7 @@ class ScoringPanel(Panel):
     title = "Scoring"
     area = "right"
     visible_by_default = True
+    MAX_ROWS = 2000                 # au-delà : liste limitée aux événements autour de la vue
 
     def __init__(self, ctx, parent=None):
         super().__init__(ctx, parent)
@@ -649,9 +1165,13 @@ class ScoringPanel(Panel):
         self.more_menu.aboutToShow.connect(lambda: (self.more_menu.clear(),
                                                     self.sc.fill_track_menu(self.more_menu, self)))
         b_more.setMenu(self.more_menu)
+        self.b_prop = QToolButton(text="⚙")
+        self.b_prop.setToolTip(tr("Propriétés de la piste d'événements (affichage, libellés, couleurs, voies)"))
+        self.b_prop.clicked.connect(lambda: self.sc.edit_event_track(self.sc.active, self))
         self.info = QLabel()
-        self.info.setStyleSheet("color:#565f89;")
+        self.info.setStyleSheet(css("color:#565f89;"))
         self.info.setWordWrap(True)
+        self.info.linkActivated.connect(lambda *_: self.sc.edit_event_track(self.sc.active, self))
 
         self.states = QTableWidget(0, 4)
         self.states.setHorizontalHeaderLabels([tr("Code"), tr("Touche"), tr("État"), "%"])
@@ -675,7 +1195,7 @@ class ScoringPanel(Panel):
         self.events.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.events.cellDoubleClicked.connect(self._goto_event)
         self.help = QLabel("ⓘ")
-        self.help.setStyleSheet("color:#7f88b5;")
+        self.help.setStyleSheet(css("color:#7f88b5;"))
         for tbl in (self.states, self.events):
             tbl.setMinimumHeight(40)
             tbl.verticalHeader().setDefaultSectionSize(22)
@@ -683,6 +1203,7 @@ class ScoringPanel(Panel):
         top = QHBoxLayout()
         top.addWidget(self.track, 1)
         top.addWidget(b_new)
+        top.addWidget(self.b_prop)
         top.addWidget(b_more)
         row = QHBoxLayout()
         row.addWidget(self.info, 1)
@@ -708,7 +1229,15 @@ class ScoringPanel(Panel):
         self._busy = False
         self.track.currentIndexChanged.connect(self._track_chosen)
         self.sc.activeChanged.connect(self._fill)
-        self.sc.changed.connect(self._fill_dynamic)
+        # pourcentages recalculés après une courte pause (pas à chaque touche : scorage rapide)
+        from PySide6.QtCore import QTimer
+        self._dyn_timer = QTimer(self, singleShot=True, interval=300)
+        self._dyn_timer.timeout.connect(self._fill_dynamic)
+        self.sc.changed.connect(self._dyn_timer.start)
+        # très longue liste d'événements : on suit la vue (après une pause de navigation)
+        self._ev_timer = QTimer(self, singleShot=True, interval=400)
+        self._ev_timer.timeout.connect(self._fill_events)
+        self.ctx.viewChanged.connect(self._view_moved)
         ctx.tracksChanged.connect(self._fill)
         ctx.recordingOpened.connect(lambda _r: self._fill())
 
@@ -729,14 +1258,21 @@ class ScoringPanel(Panel):
             self.info.setText(f"{tr('Époque')} {t.epoch:g} s · {t.rate:g} Hz · {len(t.files)} {tr('fichier(s)')}")
             self.help.setToolTip(tr("Touche d'un état = scorer l'époque (cadre orange) puis avancer · Ctrl+Z annuler · Ctrl+S enregistrer"))
         elif isinstance(t, EventTrack):
-            self.info.setText(tr("Événements : touche d'un état = début au curseur, même touche = fin · ou Maj+glisser "
-                                 "sur les tracés · Échap = annuler · Maj+clic droit = supprimer"))
+            disp = dict(DISPLAY_CHOICES).get(t.display, "Sur toute la hauteur")
+            src = os.path.basename(t.path) if t.path else "—"
+            self.info.setText(f"{len(t.events)} {tr('événement(s)')} · {src} · {tr('affichage')} : {tr(disp).lower()}"
+                              f" · <a href='#'>{tr('propriétés…')}</a>")
+            self.info.setToolTip(tr("Événements : touche d'un état = début au curseur, même touche = fin · ou "
+                                    "Maj+glisser sur les tracés · Échap = annuler · Maj+clic droit = supprimer"))
             self.help.setToolTip(tr("Clic droit sur un événement : modifier l'état / supprimer"))
         else:
             self.info.setText(tr("Marqueurs : touche d'un état = marqueur au curseur · ou Maj+clic sur les tracés "
                                  "· Maj+clic droit = supprimer"))
             self.help.setToolTip(tr("Clic droit sur un marqueur : modifier l'état / supprimer"))
         self.events.setVisible(not isinstance(t, EpochTrack) and t is not None)
+        self.b_prop.setVisible(isinstance(t, EventTrack))
+        if not isinstance(t, EventTrack):
+            self.info.setToolTip("")
         self._fill_dynamic()
 
     def _fill_dynamic(self):
@@ -746,11 +1282,13 @@ class ScoringPanel(Panel):
         if t is not None:
             pct = {}
             if isinstance(t, EpochTrack) and len(t.values):
-                codes, counts = np.unique(t.values, return_counts=True)
-                pct = {int(c): 100 * n / len(t.values) for c, n in zip(codes, counts)}
-            elif isinstance(t, EventTrack):
-                for e in t.events:
-                    pct[e.code] = pct.get(e.code, 0) + 1
+                lo = int(t.values.min())
+                counts = np.bincount((t.values - lo).astype(np.intp))   # bien plus rapide que np.unique
+                pct = {c + lo: 100 * n / len(t.values) for c, n in enumerate(counts.tolist()) if n}
+            elif isinstance(t, EventTrack) and t.events:
+                co = t.arrays()[2]
+                lo = int(co.min())
+                pct = {c + lo: n for c, n in enumerate(np.bincount(co - lo).tolist()) if n}
             elif isinstance(t, MarkerTrack):
                 for m in t.markers:
                     pct[m.code] = pct.get(m.code, 0) + 1
@@ -764,6 +1302,9 @@ class ScoringPanel(Panel):
                 v = pct.get(s.code, 0)
                 val = QTableWidgetItem(f"{v:.1f}" if isinstance(t, EpochTrack) else str(int(v)))
                 for c, it in enumerate((code, k, lab, val)):
+                    if s.description or s.category:
+                        tip = f"<b>{s.label}</b>" + (f" <i>({s.category})</i>" if s.category else "")
+                        it.setToolTip((tip + (f"<br>{s.description}" if s.description else "")).replace("\n", "<br>"))
                     self.states.setItem(r, c, it)
                 if s.code == self.sc.current_code and not isinstance(t, EpochTrack):
                     self.states.selectRow(r)
@@ -772,15 +1313,31 @@ class ScoringPanel(Panel):
         self._busy = False
         self._fill_events()
 
+    def _view_moved(self, *_):
+        t = self.sc.active
+        n = len(t.events) if isinstance(t, EventTrack) else (len(t.markers) if isinstance(t, MarkerTrack) else 0)
+        if n > self.MAX_ROWS:
+            self._ev_timer.start()
+
     def _fill_events(self):
         t = self.sc.active
         st = self.ctx.rec.start if self.ctx.rec else None
         items = t.events if isinstance(t, EventTrack) else (t.markers if isinstance(t, MarkerTrack) else [])
+        self.events.setToolTip("")
+        if len(items) > self.MAX_ROWS:
+            # des centaines de milliers d'événements : seulement ceux autour de la vue
+            c = self.ctx
+            w = c.t1 - c.t0
+            items = t.in_window(c.t0 - 20 * w, c.t1 + 20 * w)[:self.MAX_ROWS]
+            self.events.setToolTip(f"{len(items)} {tr('événement(s) autour de la vue affichée')}")
         self.events.setRowCount(len(items))
         for r, it in enumerate(items):
             start = it.start if isinstance(t, EventTrack) else it.time
             dur = fmt_duration(round(it.end - it.start, 3)) if isinstance(t, EventTrack) else ""
-            vals = (fmt_clock(st, start), dur, t.label(it.code), it.comment)
+            lab = t.label(it.code)
+            if getattr(it, "channel", ""):
+                lab += f" · {it.channel}"
+            vals = (fmt_clock(st, start), dur, lab, it.comment)
             for c, v in enumerate(vals):
                 cell = QTableWidgetItem(v)
                 cell.setData(Qt.UserRole, start)
@@ -873,6 +1430,8 @@ class TrackManager(QDialog):
         btns = [(tr("Nouvelle…"), self._new), (tr("Rendre active"), self._activate),
                 (tr("Renommer…"), lambda: self._do(self.sc.rename_track)),
                 (tr("Durée d'époque…"), lambda: self._do(self.sc.set_epoch_length)),
+                (tr("Propriétés…"), lambda: self._do(self.sc.edit_event_track)),
+                (tr("Décaler les temps…"), lambda: self._do(self.sc.shift_track)),
                 (tr("Dupliquer"), self._duplicate), (tr("Supprimer…"), lambda: self._do(self.sc.delete_track))]
         row = QHBoxLayout()
         for label, fn in btns:
@@ -884,7 +1443,7 @@ class TrackManager(QDialog):
         bb.rejected.connect(self.reject)
         row.addWidget(bb)
         hint = QLabel(tr("Double-clic sur le nom = renommer · sur une autre colonne = rendre active"))
-        hint.setStyleSheet("color:#565f89;")
+        hint.setStyleSheet(css("color:#565f89;"))
         lay = QVBoxLayout(self)
         lay.addWidget(self.table)
         lay.addWidget(hint)

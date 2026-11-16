@@ -144,7 +144,7 @@ def _retarget(ctx, lane, fn):
             continue
         t.spec, t.channel = spec, ch
         ctx._ensure_pyramid(ch.group)
-    if len(lane.traces) == 1:
+    if len(lane.traces) == 1 and not lane.traces[0].user_color:
         from .display import spec_color
         lane.traces[0].color = spec_color(lane.traces[0].spec, ctx.factory, ctx.rec)   # groupe d'origine
     if len(lane.traces) == 1 and not lane.user_named:

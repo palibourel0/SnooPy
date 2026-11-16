@@ -97,7 +97,26 @@ TSV UTF-8 avec en-tête :
 | 10.5000 | 11.2500 | 1 | Artefact | | 2026-10-25T11:09:11.380+01:00 |
 
 `start_s` et `end_s` sont relatifs au `TStart` de la piste. `label` et `start_time` sont
-informatifs : ils sont recalculés à chaque sauvegarde.
+informatifs : ils sont recalculés à chaque sauvegarde. La colonne optionnelle `channel` indique la ou les
+voies de l'événement (noms séparés par `,`, vide pour toutes les voies).
+
+Éléments optionnels d'une piste Event :
+
+```xml
+<Display>channel</Display>     <!-- all (toute la hauteur, défaut) | channel (sur la voie) | band (bandeau en haut) -->
+<SaveFile>…events.tsv</SaveFile>  <!-- ancien : .mat lu sur place ; les imports .mat sont désormais convertis en TSV dans Events/ -->
+```
+
+Le `<File>` d'une piste Event peut pointer directement vers un `.mat` de détection SlipAnalysis
+(`Data.Event.Deb/End/Type` en s depuis le début de l'enregistrement, `Data.Settings(Type+1).Chan` = numéro(s)
+de voie à partir de 1). Il est lu sur place et jamais réécrit : une piste modifiée est enregistrée dans `SaveFile`.
+Les `.mat` v7.3 (HDF5) demandent la bibliothèque `h5py`.
+
+## Configuration d'acquisition
+
+`<ConfigFile>` (optionnel, à la racine) : chemin du fichier de configuration d'origine (`.cfg` Phynitty),
+laissé à sa place. Aucun fichier de données n'est déplacé ni copié par PySleep : le `.exp` mémorise les chemins
+et il est de préférence placé à la racine commune des fichiers.
 
 ## Pistes Marker (événements discrets)
 
@@ -114,3 +133,29 @@ un export du système d'acquisition. Un fichier qui n'a pas été modifié dans 
 
 PySleep lit encore les `.exp` v1 (`<Acquisition>`, `<Hypnogram>`, `<Videos>`, dates sans
 fuseau interprétées en heure locale, couleurs ARGB décimales), mais écrit toujours en v2.
+
+## Dossier `Events/` et fichiers de pistes PySleep
+
+Toutes les pistes de scorage créées ou importées (hypnogrammes `.H`, événements
+`.events.tsv`, marqueurs `.markers.tsv`) sont enregistrées dans un dossier
+`Events/` à côté du `.exp`. Les imports (BORIS, `.mat` SlipAnalysis, hypnogrammes
+d'un autre `.exp`) sont convertis : les fichiers d'origine ne sont jamais modifiés.
+Un fichier existant n'est jamais écrasé (suffixe `_2`, `_v2`...). Les pistes plus
+anciennes, dans `Scoring/`, restent lues à leur place.
+
+Les TSV d'événements et de marqueurs sont auto-descriptifs : un en-tête `#`
+précède l'en-tête de colonnes.
+
+```
+# PySleep events 1
+# name	BORIS breathing
+# source	\serveur\...\test.boris
+# tstart	2026-01-24T11:50:00.566+01:00
+# state	1	breathing	b	#ff0000	When one nostril is opened
+start_s	end_s	code	label	comment	start_time	channel
+529342.5420	529344.2750	1	breathing		2026-01-30T14:52:23.108+01:00
+```
+
+Marqueurs : `# PySleep markers 1`, puis colonnes `time_s code label comment time`.
+Les temps (`start_s`, `time_s`) sont en secondes depuis `tstart`. Les descriptions
+sont échappées (`\n`, `\`).

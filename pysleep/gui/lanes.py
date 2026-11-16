@@ -45,7 +45,7 @@ def overlay(ctx, lanes):
 
 
 def split(ctx, lane):
-    new = [Lane([Trace(t.channel, t.spec, t.color)], t.name, user=True) for t in lane.traces]
+    new = [Lane([Trace(t.channel, t.spec, t.color, t.user_color)], t.name, user=True) for t in lane.traces]
     i = ctx.lanes.index(lane)
     ctx.lanes[i:i + 1] = new
     ctx.set_selected(new)
@@ -64,7 +64,7 @@ def rename(ctx, lane, parent=None):
 def duplicate(ctx, lanes):
     new = []
     for l in lanes:
-        c = Lane([Trace(t.channel, t.spec, t.color) for t in l.traces], f"{l.name} (2)", True,
+        c = Lane([Trace(t.channel, t.spec, t.color, t.user_color) for t in l.traces], f"{l.name} (2)", True,
                  l.amp, l.base, l.clip, True)
         c.gain, c.mode, c.height, c.group = l.gain, l.mode, l.height, l.group
         c.tf = dict(l.tf) if l.tf else None
@@ -72,6 +72,55 @@ def duplicate(ctx, lanes):
         new.append(c)
     ctx.set_selected(new)
     return new
+
+
+def default_color(ctx, lane, i=0):
+    """Couleur automatique d'une trace : groupe d'acquisition d'origine, ou palette des superpositions."""
+    if len(lane.traces) > 1:
+        return OVERLAY_COLORS[i % len(OVERLAY_COLORS)]
+    from .display import spec_color
+    return spec_color(lane.traces[i].spec, ctx.factory, ctx.rec)
+
+
+def set_color(ctx, traces, color):
+    """Couleur choisie (None = couleur automatique) pour des traces [(bande, indice)]."""
+    for lane, i in traces:
+        t = lane.traces[i]
+        if color is None:
+            t.color, t.user_color = default_color(ctx, lane, i), False
+        else:
+            t.color, t.user_color = color, True
+    ctx.channelsChanged.emit()
+
+
+def pick_color(ctx, traces, parent=None, title=""):
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QColorDialog
+    lane, i = traces[0]
+    c = QColorDialog.getColor(QColor(lane.traces[i].color), parent, title or tr("Couleur de la voie"))
+    if c.isValid():
+        set_color(ctx, traces, c.name())
+
+
+def fill_color_menu(m, ctx, lanes, parent=None):
+    """Couleur de chaque voie affichée (toutes les traces sélectionnées, ou une trace d'une superposition)."""
+    allt = [(l, i) for l in lanes for i in range(len(l.traces))]
+    m.addAction(tr("Choisir…"), lambda: pick_color(ctx, allt, parent))
+    if len(lanes) == 1 and len(lanes[0].traces) > 1:
+        m.addSeparator()
+        for i, t in enumerate(lanes[0].traces):
+            m.addAction(_swatch(t.color), f"{t.name}…",
+                        lambda i=i, t=t: pick_color(ctx, [(lanes[0], i)], parent, t.name))
+    if any(l.traces[i].user_color for l, i in allt):
+        m.addSeparator()
+        m.addAction(tr("Couleur automatique"), lambda: set_color(ctx, allt, None))
+
+
+def _swatch(color):
+    from PySide6.QtGui import QColor, QIcon, QPixmap
+    pm = QPixmap(12, 12)
+    pm.fill(QColor(color))
+    return QIcon(pm)
 
 
 def hide(ctx, lanes):
@@ -104,6 +153,7 @@ def build_menu(ctx, lanes, parent=None, view=None) -> QMenu:
     if n == 1:
         m.addAction(tr("Renommer…") + "\tF2", lambda: rename(ctx, lanes[0], parent))
     m.addAction(tr("Dupliquer"), lambda: duplicate(ctx, lanes))
+    fill_color_menu(m.addMenu(_swatch(lanes[0].color), tr("Couleur")), ctx, lanes, parent)
     acq = {id(l.traces[0].channel.group): l.traces[0].channel.group for l in lanes
            if l.kind == "raw" and l.traces[0].channel.group in getattr(ctx.rec, "groups", [])}
     if len(acq) == 1:

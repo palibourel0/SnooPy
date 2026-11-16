@@ -9,6 +9,7 @@ cd /d "%~dp0"
 set "PY="
 if defined PYSLEEP_PYTHON if exist "%PYSLEEP_PYTHON%" set "PY=%PYSLEEP_PYTHON%"
 if not defined PY for %%D in (
+    "%USERPROFILE%\.conda"
     "%LOCALAPPDATA%\miniforge3"
     "%USERPROFILE%\miniforge3"
     "%ProgramData%\miniforge3"

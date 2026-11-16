@@ -36,6 +36,7 @@ from ..core.derived import spec_str
 from ..core.pyramid import cache_root, group_key, query
 from ..core.spectral import FULL_TF_DEFAULT, METHODS, full_tf, tf_display
 from .i18n import tr
+from .theme import ink
 
 KINDS = [("tf", "Temps-fréquence"), ("curve", "Courbe"), ("color", "Code couleur")]
 MEASURES = [("amp", "Amplitude brute"), ("band", "Puissance dans une bande"),
@@ -181,6 +182,35 @@ def apply_vscale(y, vscale):
     if vscale == "log":
         return np.log10(np.maximum(y, 1e-30))
     return y
+
+
+def row_value_unit(ctx, row) -> str:
+    """Unité physique des valeurs tracées par une ligne de courbe / code couleur :
+    unité de la voie (amplitude), son carré (puissance), ou "" (dB, %, ratio, TF)."""
+    if row.kind == "tf" or row.measure in ("band", "ratio") or row.vscale in ("db", "log", "pct"):
+        return ""
+    f = getattr(ctx, "factory", None)
+    ch = f.channel(row.spec) if f is not None and row.spec else None
+    u = (getattr(ch, "unit", "") or "").strip()
+    if row.measure == "fpower" and row.fp_out == "power" and u:
+        return u + "²"
+    return u
+
+
+def level_factor(ctx, row, levels) -> tuple[float, str]:
+    """(facteur, unité affichée) pour saisir / afficher des limites : µV, mV… pour des volts."""
+    from .display import unit_prefix
+    if row.kind == "tf" or row.measure in ("band", "ratio") or row.vscale in ("db", "log", "pct"):
+        return 1.0, ""                             # dB, %, ratio : pas de préfixe
+    u = row_value_unit(ctx, row)
+    lo, hi = levels
+    if not u:
+        # voie sans unité déclarée (fréquent dans les .exp : <Unit/>) : préfixe du réglage
+        # « Unité d'amplitude » (µ par défaut), comme les voies de la vue principale
+        sq = row.measure == "fpower" and row.fp_out == "power"
+        f, p = unit_prefix(max(abs(lo), abs(hi)) or 1.0, "V²" if sq else "V")
+        return f, p.replace("V²", "²").replace("V", "")
+    return unit_prefix(max(abs(lo), abs(hi)) or 1.0, u)
 
 
 # ---------------------------------------------------------------------------
@@ -397,28 +427,36 @@ class RowRenderer:
                 from PySide6.QtGui import QFont
                 f = QFont()
                 f.setPointSizeF(7.0)
-                t = pg.TextItem(f"{lo:.3g}…{hi:.3g}", color="#a9b1d6", anchor=(0, 0.5))
+                t = pg.TextItem(f"{lo:.3g}…{hi:.3g}", color=ink("#a9b1d6"), anchor=(0, 0.5))
                 t.setFont(f)
                 t.setPos(0.40, (y0 + y1) / 2)
                 sv.addItem(t)
                 self.sitems.append(t)
             return
         else:
-            ln = pg.PlotDataItem([0.12, 0.12], [y0 + 0.06 * h, y0 + 0.94 * h], pen=pg.mkPen(r.color, width=2))
+            ln = pg.PlotDataItem([0.12, 0.12], [y0 + 0.06 * h, y0 + 0.94 * h], pen=pg.mkPen(ink(r.color), width=2))
             sv.addItem(ln)
             self.sitems.append(ln)
             for yy in (y0 + 0.06 * h, y0 + 0.94 * h):
-                tk = pg.PlotDataItem([0.06, 0.18], [yy, yy], pen=pg.mkPen(r.color, width=1))
+                tk = pg.PlotDataItem([0.06, 0.18], [yy, yy], pen=pg.mkPen(ink(r.color), width=1))
                 sv.addItem(tk)
                 self.sitems.append(tk)
+            # poignées : glisser celle du haut = max, celle du bas = min, le milieu = décaler
+            hd = pg.ScatterPlotItem([0.12, 0.12], [y0 + 0.94 * h, y0 + 0.06 * h], symbol="s", size=8,
+                                    brush=pg.mkBrush(r.color), pen=pg.mkPen(ink("#1a1b26")))
+            sv.addItem(hd)
+            self.sitems.append(hd)
         yr = sv.viewRange()[1]
         ppu = sv.height() / max(1e-9, yr[1] - yr[0])          # pixels par unité
         f = QFont()
         f.setPointSizeF(7.5)
         u = self.unit()
+        k, pu = level_factor(self.nav.ctx, r, (lo, hi))
+        if pu:                                       # ex. 0.00005 V -> 50 µV
+            lo, hi, u = lo / k, hi / k, " " + pu
 
         def txt(s_, y, anchor):
-            t = pg.TextItem(s_, color="#a9b1d6", anchor=anchor)
+            t = pg.TextItem(s_, color=ink("#a9b1d6"), anchor=anchor)
             t.setFont(f)
             t.setPos(0.21, y)
             sv.addItem(t)
@@ -494,13 +532,13 @@ class RowRenderer:
                 if lo is hi:                                    # série simple
                     yy = mp(lo)
                     self._add(pg.PlotDataItem(x, np.nan_to_num(yy, nan=y0), connect=np.isfinite(yy),
-                                              pen=pg.mkPen(r.color, width=1.3)), 2)
+                                              pen=pg.mkPen(ink(r.color), width=1.3)), 2)
                 else:                                           # enveloppe min/max
                     xx = np.repeat(x, 2)
                     yy = np.empty(2 * len(x))
                     yy[0::2], yy[1::2] = mp(lo), mp(hi)
                     self._add(pg.PlotDataItem(xx, np.nan_to_num(yy, nan=y0), connect=np.isfinite(yy),
-                                              pen=pg.mkPen(r.color, width=1)), 2)
+                                              pen=pg.mkPen(ink(r.color), width=1)), 2)
             else:
                 v = lo if lo is hi else (lo + hi) / 2
                 img = pg.ImageItem(axisOrder="row-major")
@@ -512,7 +550,7 @@ class RowRenderer:
                 self.img = img
         self.draw_scale()
         if self.status:
-            t = pg.TextItem(self.status, color="#a9b1d6", anchor=(0, 0.5))
+            t = pg.TextItem(self.status, color=ink("#a9b1d6"), anchor=(0, 0.5))
             t.setPos(max(0.0, self.nav.vb.viewRange()[0][0]), (y0 + y1) / 2)
             self._add(t, 30)
 
@@ -567,7 +605,7 @@ class RowRenderer:
             fn = y[np.isfinite(y)]
             a, c = (float(np.percentile(fn, 1)), float(np.percentile(fn, 99))) if fn.size else (0, 1)
             yy = y0 + 0.05 * (y1 - y0) + np.clip((y - a) / max(1e-9, c - a), 0, 1) * 0.9 * (y1 - y0)
-            self._add(pg.PlotDataItem(t, yy, pen=pg.mkPen("#7dcfff", width=1.4)), 3)
+            self._add(pg.PlotDataItem(t, yy, pen=pg.mkPen(ink("#7dcfff"), width=1.4)), 3)
             for fb in (b[1], b[2]):
                 if f[0] <= fb <= f[-1]:
                     ln = pg.InfiniteLine(pos=fy(fb), angle=0,
@@ -703,8 +741,13 @@ class NavRowDialog(QDialog):
         self.cmap.setCurrentText(r.cmap)
         self.auto = QCheckBox(tr("Auto"), checked=r.levels is None)
         lv = r.levels or auto_levels or (0.0, 1.0)
-        self.vmin = QDoubleSpinBox(decimals=4, minimum=-1e12, maximum=1e12, value=float(lv[0]), prefix="min ")
-        self.vmax = QDoubleSpinBox(decimals=4, minimum=-1e12, maximum=1e12, value=float(lv[1]), prefix="max ")
+        # limites dans l'unité de la voie avec un préfixe lisible (µV…) : sinon 0,00005 V s'affiche « 0,0000 »
+        self._lv_factor, shown = level_factor(ctx, r, lv)
+        suf = f" {shown}" if shown else ""
+        self.vmin = QDoubleSpinBox(decimals=4, minimum=-1e12, maximum=1e12, value=float(lv[0]) / self._lv_factor,
+                                   prefix="min ", suffix=suf)
+        self.vmax = QDoubleSpinBox(decimals=4, minimum=-1e12, maximum=1e12, value=float(lv[1]) / self._lv_factor,
+                                   prefix="max ", suffix=suf)
         self.auto.toggled.connect(lambda on: (self.vmin.setEnabled(not on), self.vmax.setEnabled(not on)))
         self.vmin.setEnabled(not self.auto.isChecked())
         self.vmax.setEnabled(not self.auto.isChecked())
@@ -844,7 +887,8 @@ class NavRowDialog(QDialog):
         r.height = self.height.value()
         r.cmap = self.cmap.currentText()
         r.color = self._col
-        r.levels = None if self.auto.isChecked() else [self.vmin.value(), self.vmax.value()]
+        k = getattr(self, "_lv_factor", 1.0)
+        r.levels = None if self.auto.isChecked() else [self.vmin.value() * k, self.vmax.value() * k]
         r.tf = dict(r.tf, **self.tfp.values())
         r.scale = self.scale.currentData()
         r.band = self.band.currentData()

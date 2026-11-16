@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpin
 from ..io.phynitty import find_cfg, plan_import, write_import
 from .i18n import tr
 from .timeaxis import fmt_duration
+from .theme import css
 
 
 class ImportDialog(QDialog):
@@ -48,7 +49,7 @@ class ImportDialog(QDialog):
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.warn = QLabel()
         self.warn.setWordWrap(True)
-        self.warn.setStyleSheet("color:#e0af68;")
+        self.warn.setStyleSheet(css("color:#e0af68;"))
 
         gv = QGroupBox(tr("Vidéos (optionnel)"))
         self.videos = QListWidget()
@@ -69,14 +70,19 @@ class ImportDialog(QDialog):
         go = QGroupBox(tr("Fichier .exp v2 créé"))
         fo = QFormLayout(go)
         fo.addRow(tr("Fichier"), row(self.out, b_out))
-        self.organize = QCheckBox(tr("Ranger les fichiers dans les sous-dossiers Bin\\ et Video\\ (déplacement)"))
+        self.out_auto = True                # emplacement proposé automatiquement (tant qu'on ne le change pas)
+        self.out.textEdited.connect(lambda *_: setattr(self, "out_auto", False))
+        note = QLabel(tr("Les fichiers (.bin, vidéos, .cfg) restent où ils sont : le .exp mémorise leur chemin. "
+                         "Il est proposé à la racine commune de ces fichiers."))
+        note.setWordWrap(True)
+        note.setStyleSheet(css("color:#808080;"))
         self.hyp = QCheckBox(tr("Créer un hypnogramme vide, époques de"))
         self.epoch = QDoubleSpinBox(decimals=1, minimum=1, maximum=3600, value=30, suffix=" s")
         h = QHBoxLayout()
         h.addWidget(self.hyp)
         h.addWidget(self.epoch)
         h.addStretch()
-        fo.addRow(self.organize)
+        fo.addRow(note)
         fo.addRow(h)
         self.open_after = QCheckBox(tr("Ouvrir après l'import"), checked=True)
         fo.addRow(self.open_after)
@@ -124,12 +130,14 @@ class ImportDialog(QDialog):
         p, _ = QFileDialog.getSaveFileName(self, tr("Fichier .exp v2 créé"), self.out.text(), "EXP (*.exp)")
         if p:
             self.out.setText(p if p.lower().endswith(".exp") else p + ".exp")
+            self.out_auto = False
 
     def _add_videos(self):
         ps, _ = QFileDialog.getOpenFileNames(self, tr("Vidéos"), self.folder.text(),
                                              tr("Vidéos (*.avi *.mp4 *.mkv *.mov *.mpg *.wmv);;Tous (*.*)"))
         for p in ps:
             self.videos.addItem(p)
+        self._propose_out()
 
     def _refresh(self):
         self.plan = None
@@ -154,10 +162,21 @@ class ImportDialog(QDialog):
             msg += self.plan.warnings
             if not self.plan.groups:
                 msg.append(tr("Aucun fichier .bin reconnu (…_Ephy_/_Aux_/_Imu_/_Oxym_AAAA-MM-JJ_hh-mm-ss-mmm.bin)"))
-            if not self.out.text().strip() and self.plan.groups:
-                self.out.setText(os.path.join(d, f"{self.plan.prefix}_{self.plan.start:%Y-%m-%d_%H-%M-%S}.exp"))
+            self._propose_out()
         self.warn.setText("\n".join(msg))
         self.b_ok.setEnabled(bool(self.plan and self.plan.groups))
+
+    def _propose_out(self):
+        """.exp proposé à la racine commune des .bin, vidéos et .cfg (sinon : dossier des .bin)."""
+        if self.plan is None or not self.plan.groups or (self.out.text().strip() and not self.out_auto):
+            return
+        from ..io.exp import data_root
+        files = [b.path for _gc, fl in self.plan.groups for b in fl]
+        files += [self.videos.item(i).text() for i in range(self.videos.count())]
+        files.append(self.cfg.text().strip())
+        root = data_root(files) or self.folder.text().strip()
+        self.out.setText(os.path.join(root, f"{self.plan.prefix}_{self.plan.start:%Y-%m-%d_%H-%M-%S}.exp"))
+        self.out_auto = True
 
     def _do(self):
         out = self.out.text().strip()
@@ -169,7 +188,7 @@ class ImportDialog(QDialog):
         vids = [self.videos.item(i).text() for i in range(self.videos.count())]
         try:
             self.result_path = write_import(self.plan, out, vids, self.vgroup.text().strip(),
-                                            self.organize.isChecked(),
+                                            cfg_path=self.cfg.text().strip(),
                                             hypnogram_epoch=self.epoch.value() if self.hyp.isChecked() else None)
         except Exception as e:      # noqa: BLE001
             QMessageBox.critical(self, tr("Importer"), str(e))

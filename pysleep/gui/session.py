@@ -55,7 +55,8 @@ def save_session(rec_path: str, data: dict) -> str:
 def lanes_to_json(lanes) -> list[dict]:
     return [{"name": l.name, "visible": l.visible, "amp": l.amp, "base": l.base, "gain": l.gain, "clip": l.clip,
              "user": l.user, "mode": l.mode, "height": l.height, "tf": l.tf, "user_named": l.user_named,
-             "group": l.group, "cmap": l.cmap, "amp_unit": l.amp_unit, "traces": [{"spec": t.spec, "color": t.color} for t in l.traces]}
+             "group": l.group, "cmap": l.cmap, "amp_unit": l.amp_unit, "traces": [{"spec": t.spec, "color": t.color, "user_color": t.user_color}
+                                                                 for t in l.traces]}
             for l in lanes]
 
 
@@ -70,11 +71,11 @@ def lanes_from_json(saved: list[dict], default_lanes: list, factory, hide_rest: 
             ch = factory.channel(t["spec"])
             if ch is not None:
                 col = t.get("color", "#c0caf5")
-                if len(s.get("traces", [])) == 1:
+                if len(s.get("traces", [])) == 1 and not t.get("user_color"):
                     from .display import spec_color
                     # couleur du groupe d'acquisition d'origine (même filtrée) ; « traitement » si multi-groupes
                     col = spec_color(t["spec"], factory, factory.rec)
-                traces.append(Trace(ch, t["spec"], col))
+                traces.append(Trace(ch, t["spec"], col, bool(t.get("user_color", False))))
         if not traces:
             continue
         lane = Lane(traces, s.get("name") or traces[0].name, bool(s.get("visible", True)),

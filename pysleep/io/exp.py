@@ -22,6 +22,7 @@ défaut (cas historique).
 from __future__ import annotations
 
 import os
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -35,7 +36,9 @@ from ..scoring.tracks import EpochTrack, EventTrack, MarkerTrack, State
 # indiquer un autre via <FileDir> (relatif, absolu ou UNC).
 DIR_BIN = "Bin"
 DIR_VIDEO = "Video"
-DIR_SCORING = "Scoring"
+DIR_SCORING = "Scoring"        # ancien dossier (pistes créées avant Events/ : toujours lues)
+DIR_EVENTS = "Events"          # pistes de scorage créées / importées : hypnogrammes (.H), événements et
+                               # marqueurs (TSV PySleep), dans un dossier Events sous le .exp
 
 
 # ---------------------------------------------------------------------------
@@ -144,6 +147,35 @@ def resolve_path(exp_dir: str, name: str, file_dir: str | None = None) -> str:
     return os.path.join(file_dir or exp_dir, name)   # introuvable (ou à créer) : chemin attendu
 
 
+def data_root(paths) -> str | None:
+    """Dossier commun le plus profond des fichiers (.bin, vidéos, .H, .cfg) : c'est
+    là qu'on propose de placer le .exp, pour que tous les chemins partent de lui.
+    None si les fichiers sont sur des lecteurs différents ou n'ont en commun
+    que la racine d'un lecteur."""
+    dirs = [os.path.dirname(os.path.abspath(p)) for p in paths if p]
+    if not dirs:
+        return None
+    try:
+        root = os.path.commonpath(dirs)
+    except ValueError:                       # lecteurs différents
+        return None
+    _drive, rest = os.path.splitdrive(root)
+    if rest.strip("\\/") == "":             # seulement la racine du lecteur en commun : pas une vraie racine de données
+        return None
+    return root
+
+
+def recording_files(rec) -> list[str]:
+    """Tous les fichiers référencés par un enregistrement (données, scorage, vidéos, cfg)."""
+    out = [s.path for g in rec.groups for s in getattr(g, "segments", [])]
+    for t in rec.tracks:
+        out += [f.path for f in t.files] if isinstance(t, EpochTrack) else ([t.path] if t.path else [])
+    out += [f.path for v in rec.videos for f in v.files]
+    if rec.meta.get("config_file"):
+        out.append(rec.meta["config_file"])
+    return out
+
+
 def _filedir(node, exp_dir: str) -> str:
     """Dossier des fichiers d'un bloc : <Files><FileDir>…</FileDir>, relatif au
     .exp (ou absolu, ou UNC). Absent : dossier du .exp."""
@@ -167,7 +199,8 @@ def _states(node) -> list[State]:
     if st is None:
         return []
     out = [State(int(_float(s, "Level")), _txt(s, "Label"), _txt(s, "Key"),
-                 argb_to_hex(_txt(s, "Color", "0"))) for s in st.findall("Status")]
+                 argb_to_hex(_txt(s, "Color", "0")), _txt(s, "Description"), _txt(s, "Category"))
+           for s in st.findall("Status")]
     return sorted(out, key=lambda s: s.code)
 
 
@@ -234,11 +267,20 @@ def _load_tracks(root, exp_dir, t0, rec):
             files = [(resolve_path(exp_dir, _txt(f, "FileName"), fdir), parse_tstart(_txt(f, "TStart")))
                      for f in _files(tn)]
             if kind in ("event", "marker"):
-                tr = EventTrack(name, _states(tn), allow_overlap=_bool(tn, "AllowOverlap")) \
+                tr = EventTrack(name, _states(tn), allow_overlap=_bool(tn, "AllowOverlap"),
+                                display=_txt(tn, "Display", "all")) \
                     if kind == "event" else MarkerTrack(name, _states(tn))
                 if files:
                     p, dt = files[0]
-                    tr.load_file(p, (dt - t0).total_seconds(), dt)
+                    if kind == "event":
+                        sp = _txt(tn, "SaveFile")
+                        if sp:                       # relatif au .exp (comme écrit par _write_tracks)
+                            sp = sp.replace("\\", os.sep).replace("/", os.sep)
+                            tr.save_path = os.path.normpath(sp if os.path.isabs(sp) else os.path.join(exp_dir, sp))
+                        tr.load_file(p, (dt - t0).total_seconds(), dt,
+                                     channels=[c.name for g in rec.groups for c in g.channels])
+                    else:
+                        tr.load_file(p, (dt - t0).total_seconds(), dt)
             else:
                 tr = EpochTrack(name, _states(tn), epoch=_float(tn, "EpochDuration", 30),
                                 rate=_float(tn, "SamplingRate", 1), dtype=_txt(tn, "DataType", "int16"),
@@ -255,7 +297,7 @@ def _load_tracks(root, exp_dir, t0, rec):
     files = []
     fdir = _filedir(hyp, exp_dir)
     for f in _files(hyp):
-        p = resolve_path(exp_dir, _txt(f, "FileName"), fdir)
+        p = _find_hypno_file(exp_dir, _txt(f, "FileName"), fdir, _txt(root, "Name"))
         dt = parse_tstart(_txt(f, "TStart"))
         files.append((p, (dt - t0).total_seconds(), dt))
     tr.load_files(files)
@@ -273,6 +315,10 @@ def load_exp(path: str) -> Recording:
     rec = Recording(path, t0)
     rec.meta = {"format": f"exp v{version}", "version": version, "name": _txt(root, "Name"),
                 "stimulation_channel": _txt(root, "StimulationChannelId", "0")}
+    cfg = _txt(root, "ConfigFile") or _txt(root.find("Hypnogram"), "ConfigFile")
+    if cfg:
+        cfg = cfg.replace("\\", os.sep).replace("/", os.sep)
+        rec.meta["config_file"] = os.path.normpath(cfg if os.path.isabs(cfg) else os.path.join(exp_dir, cfg))
 
     groups_node = root.find("AcquisitionGroups")
     if groups_node is not None:
@@ -303,7 +349,46 @@ def load_exp(path: str) -> Recording:
     _load_tracks(root, exp_dir, t0, rec)
 
     _load_videos(root, exp_dir, t0, rec)
+    _load_gps(root, exp_dir, rec)
     return rec
+
+
+def _load_gps(root, exp_dir, rec):
+    """<GpsTracks><Track> : CSV lu sur place (colonnes et fuseau mémorisés)."""
+    gn = root.find("GpsTracks")
+    if gn is None:
+        return
+    from .gps import GpsTrack
+    for tn in gn.findall("Track"):
+        f = next(iter(_files(tn)), None)
+        if f is None:
+            continue
+        g = GpsTrack(_txt(tn, "Name", "GPS"), resolve_path(exp_dir, _txt(f, "FileName"), _filedir(tn, exp_dir)),
+                     _txt(tn, "TimeColumn"), _txt(tn, "LonColumn"), _txt(tn, "LatColumn"),
+                     _txt(tn, "TimeZone", "local"), color=_txt(tn, "Color", "#7dcfff"))
+        if os.path.isfile(g.path):
+            try:
+                g.load(rec.start)
+            except Exception as e:            # noqa: BLE001
+                print(f"[exp] GPS illisible : {g.path} ({e})")
+        else:
+            print(f"[exp] GPS introuvable : {g.path}")
+        rec.gps.append(g)
+
+
+def _write_gps(root, gps, exp_dir):
+    if not gps:
+        return
+    gn = _sub(root, "GpsTracks")
+    for g in gps:
+        te = _sub(gn, "Track")
+        _sub(te, "Name", g.name)
+        _sub(te, "TimeColumn", g.time_col)
+        _sub(te, "LonColumn", g.lon_col)
+        _sub(te, "LatColumn", g.lat_col)
+        _sub(te, "TimeZone", g.tz)              # local (comme l'enregistrement) | UTC | décalage en heures
+        _sub(te, "Color", g.color)
+        _write_files(te, [{"FileName": _rel(g.path, exp_dir), "TStart": "", "Duration": 0}], exp_dir)
 
 
 def _timers_for(video_path: str) -> str:
@@ -397,6 +482,10 @@ def _write_states(parent, states):
         _sub(se, "Label", s.label)
         _sub(se, "Key", s.key)
         _sub(se, "Color", s.color)
+        if s.description:
+            _sub(se, "Description", s.description)
+        if s.category:
+            _sub(se, "Category", s.category)
 
 
 def _rel(path, exp_dir):
@@ -418,15 +507,18 @@ def _write_tracks(root, tracks, exp_dir):
             _sub(te, "DataType", t.dtype)
             _sub(te, "DefaultCode", t.default)
             _write_files(te, [{"FileName": _rel(f.path, exp_dir), "TStart": format_tstart(f.tstart),
-                               "Duration": f.n / t.rate * 1000} for f in t.files], exp_dir, DIR_SCORING)
+                               "Duration": f.n / t.rate * 1000} for f in t.files], exp_dir, DIR_EVENTS)
         else:
             if isinstance(t, EventTrack):
                 _sub(te, "AllowOverlap", "true" if t.allow_overlap else "false")
+                _sub(te, "Display", t.display)          # all | channel (sur la voie) | band (bandeau en haut)
+                if t.save_path and t.path.lower().endswith(".mat"):
+                    _sub(te, "SaveFile", _rel(t.save_path, exp_dir))   # TSV écrit si la piste .mat est modifiée
             files = []
             if t.path:
                 files.append({"FileName": _rel(t.path, exp_dir),
                               "TStart": format_tstart(t.origin_dt) if t.origin_dt else "", "Duration": 0})
-            _write_files(te, files, exp_dir, DIR_SCORING)
+            _write_files(te, files, exp_dir, DIR_EVENTS)
         _write_states(te, t.states)
 
 
@@ -444,8 +536,8 @@ def _write_videos(root, videos, exp_dir):
                 _sub(fe, "TimestampFile", _rel(f.timestamps, fdir))
 
 
-def write_exp_v2(path: str, groups: list[dict], name: str = "", tracks=None, videos=None,
-                 stimulation_channel="0"):
+def write_exp_v2(path: str, groups: list[dict], name: str = "", tracks=None, videos=None, gps=None,
+                 stimulation_channel="0", config_file: str = ""):
     """Écrit un .exp v2.
 
     groups : liste de dict {Name, SamplingRate, AcquisitionType, NbChan,
@@ -471,7 +563,10 @@ def write_exp_v2(path: str, groups: list[dict], name: str = "", tracks=None, vid
 
     _write_tracks(root, tracks or [], exp_dir)
     _write_videos(root, videos, exp_dir)
+    _write_gps(root, gps, exp_dir)
     _sub(root, "StimulationChannelId", stimulation_channel)
+    if config_file:                         # configuration d'acquisition d'origine (.cfg), laissée en place
+        _sub(root, "ConfigFile", _rel(os.path.abspath(config_file), exp_dir))
 
     ET.indent(root, space="   ")
     tmp = path + ".tmp"
@@ -516,14 +611,27 @@ def save_exp(rec: Recording, path: str | None = None, save_tracks: bool = True):
                     or (not isinstance(t, EpochTrack) and t.path and not os.path.isfile(t.path)):
                 t.save()
     write_exp_v2(path, groups_from_recording(rec, exp_dir), name=rec.meta.get("name", ""),
-                 tracks=rec.tracks, videos=rec.videos,
-                 stimulation_channel=rec.meta.get("stimulation_channel", "0"))
+                 tracks=rec.tracks, videos=rec.videos, gps=getattr(rec, "gps", []),
+                 stimulation_channel=rec.meta.get("stimulation_channel", "0"),
+                 config_file=rec.meta.get("config_file", ""))
     rec.path = path
 
 
 # ---------------------------------------------------------------------------
 # Création de pistes
 # ---------------------------------------------------------------------------
+def unique_path(path: str) -> str:
+    """Ne jamais écraser un fichier existant : ajoute _2, _3... si besoin."""
+    if not os.path.exists(path):
+        return path
+    ext = next((e for e in (".events.tsv", ".markers.tsv") if path.endswith(e)), os.path.splitext(path)[1])
+    base = path[:-len(ext)] if ext else path
+    k = 2
+    while os.path.exists(f"{base}_{k}{ext}"):
+        k += 1
+    return f"{base}_{k}{ext}"
+
+
 def track_basename(rec: Recording, track_name: str) -> str:
     stem = os.path.splitext(os.path.basename(rec.path))[0]
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in track_name)
@@ -536,8 +644,11 @@ def new_epoch_track(rec: Recording, name: str, states, epoch=30.0, rate=1.0, def
     groupe (comme SlipAnalysis), sinon un seul fichier pour tout l'enregistrement.
     Chaque fichier débute au premier multiple de l'époque (grille ancrée à minuit)."""
     tr = EpochTrack(name, states, epoch=epoch, rate=rate, default=default)
-    exp_dir = os.path.join(os.path.dirname(rec.path), DIR_SCORING)
+    exp_dir = os.path.join(os.path.dirname(rec.path), DIR_EVENTS)      # hypnogrammes aussi dans Events/
     base = track_basename(rec, name)
+    stem, k = base, 2
+    while any(os.path.exists(os.path.join(exp_dir, base + x)) for x in (".H", "_001.H")):
+        base, k = f"{stem}_v{k}", k + 1                               # ne jamais écraser un .H existant
     g = rec.groups[0]
     spans = []
     if per_file and len(g.segments) > 1:
@@ -555,10 +666,37 @@ def new_epoch_track(rec: Recording, name: str, states, epoch=30.0, rate=1.0, def
 
 def new_event_track(rec: Recording, name: str, states, allow_overlap=True) -> EventTrack:
     tr = EventTrack(name, states, allow_overlap=allow_overlap)
-    tr.path = os.path.join(os.path.dirname(rec.path), DIR_SCORING, track_basename(rec, name) + ".events.tsv")
+    tr.path = unique_path(os.path.join(os.path.dirname(rec.path), DIR_EVENTS,
+                                       track_basename(rec, name) + ".events.tsv"))
     tr.origin, tr.origin_dt = 0.0, rec.start
     tr.dirty = True
     rec.tracks.append(tr)
+    return tr
+
+
+EVENT_COLORS = ["#ff9e64", "#2ac3de", "#bb9af7", "#9ece6a", "#f7768e", "#e0af68", "#7dcfff", "#c0caf5"]
+
+
+def import_mat_events(rec: Recording, path: str, name: str, display="channel", labels=None) -> EventTrack:
+    """Événements d'un .mat SlipAnalysis convertis en piste PySleep : un état par
+    type (libellé = voie(s) du type par défaut), enregistrée aussitôt en TSV PySleep
+    dans Events/ (le .mat n'est pas modifié ; il est noté comme source)."""
+    from .matevents import read_mat_events
+    chans = [c.name for g in rec.groups for c in g.channels]
+    info = read_mat_events(path, chans)
+    states = []
+    for k, (t, ch) in enumerate(sorted(info.types.items())):
+        lab = (labels or {}).get(t) or (f"{name} {ch}" if ch else f"{name} {t}")
+        states.append(State(t, lab, "", EVENT_COLORS[k % len(EVENT_COLORS)]))
+    tr = EventTrack(name, states, allow_overlap=True, display=display)
+    tr.load_file(os.path.abspath(path), 0.0, rec.start, chans)
+    tr.source = os.path.abspath(path)
+    tr.path = unique_path(os.path.join(os.path.dirname(rec.path), DIR_EVENTS, track_basename(rec, name) + ".events.tsv"))
+    tr.save_path = ""
+    tr.dirty = True
+    tr.save()
+    rec.tracks.append(tr)
+    rec._tracks_meta_changed = True
     return tr
 
 
@@ -569,12 +707,188 @@ def new_marker_track(rec: Recording, name: str, states, path: str | None = None)
     if path and os.path.isfile(path):
         tr.load_file(path, 0.0, rec.start)
     else:
-        tr.path = path or os.path.join(os.path.dirname(rec.path), DIR_SCORING,
-                                       track_basename(rec, name) + ".markers.tsv")
+        tr.path = path or unique_path(os.path.join(os.path.dirname(rec.path), DIR_EVENTS,
+                                                   track_basename(rec, name) + ".markers.tsv"))
         tr.origin, tr.origin_dt = 0.0, rec.start
         tr.dirty = True
     rec.tracks.append(tr)
     return tr
+
+
+# ---------------------------------------------------------------------------
+# Import d'un hypnogramme d'un autre .exp (ancien .H)
+# ---------------------------------------------------------------------------
+_DATE_SUFFIX = re.compile(r"(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d+)?\.[^.]+)$", re.I)
+
+
+def _find_hypno_file(exp_dir: str, name: str, fdir: str, animal: str) -> str:
+    """Comme resolve_path, puis repli : SlipAnalysis renommait souvent les .H
+    (<animal>_<date>.H dans Hypno_<animal>/) sans mettre le .exp à jour ; on
+    cherche alors un fichier qui finit par la même date."""
+    p = resolve_path(exp_dir, name, fdir)
+    if os.path.isfile(p):
+        return p
+    m = _DATE_SUFFIX.search(os.path.basename(name.replace("\\", "/")))
+    if not m:
+        return p
+    suffix = m.group(1).lower()
+    preferred = os.path.join(exp_dir, f"Hypno_{animal}") if animal else ""
+    if preferred and os.path.isdir(preferred):
+        for f in sorted(os.listdir(preferred)):
+            if f.lower().endswith(suffix):
+                return os.path.join(preferred, f)
+    for r, _dirs, files in os.walk(exp_dir):
+        for f in sorted(files):
+            if f.lower().endswith(suffix):
+                return os.path.join(r, f)
+    return p
+
+
+@dataclass
+class HypnoSource:
+    """Hypnogramme lu dans un .exp (v1 <Hypnogram> ou piste Epoch v2)."""
+    name: str
+    states: list
+    epoch: float
+    rate: float
+    dtype: str
+    files: list                         # [(chemin, TStart absolu, existe)]
+
+
+def read_hypnograms(path: str) -> list[HypnoSource]:
+    """Hypnogrammes (pistes discrètes) décrits par un .exp, sans ouvrir les .bin."""
+    path = os.path.abspath(path)
+    exp_dir = os.path.dirname(path)
+    root = ET.parse(path).getroot()
+    animal = _txt(root, "Name")
+    out = []
+    st_node = root.find("ScoringTracks")
+    if st_node is not None:
+        for tn in st_node.findall("Track"):
+            if _txt(tn, "Type", "Epoch").lower() != "epoch":
+                continue
+            fdir = _filedir(tn, exp_dir)
+            files = []
+            for f in _files(tn):
+                p = _find_hypno_file(exp_dir, _txt(f, "FileName"), fdir, animal)
+                files.append((p, parse_tstart(_txt(f, "TStart")), os.path.isfile(p)))
+            out.append(HypnoSource(_txt(tn, "Name", "Hypnogram"), _states(tn), _float(tn, "EpochDuration", 30),
+                                   _float(tn, "SamplingRate", 1), _txt(tn, "DataType", "int16"), files))
+    hyp = root.find("Hypnogram")
+    if hyp is not None:
+        sr = _float(hyp, "SamplingRate", 0.2)
+        fdir = _filedir(hyp, exp_dir)
+        files = []
+        for f in _files(hyp):
+            p = _find_hypno_file(exp_dir, _txt(f, "FileName"), fdir, animal)
+            files.append((p, parse_tstart(_txt(f, "TStart")), os.path.isfile(p)))
+        # .H historiques : 1 valeur/s, uint16 (MATLAB) ; SamplingRate = 1/époque
+        out.append(HypnoSource(animal or "Hypnogram", _states(hyp), round(1 / sr) if sr > 0 else 5,
+                               1.0, "uint16", files))
+    return out
+
+
+def import_hypnogram(rec: Recording, src: HypnoSource, name: str, states=None, epoch: float | None = None):
+    """Crée dans `rec` une nouvelle piste d'époques `name` (fichiers neufs dans
+    Events/, les anciens .H ne sont jamais modifiés) et y recopie les valeurs de
+    `src` placées selon leur heure absolue. Les codes présents dans les données
+    mais absents de la liste d'états y sont ajoutés.
+
+    Renvoie (piste, nb de valeurs recopiées, codes ajoutés)."""
+    import numpy as np
+    states = list(states if states is not None else src.states)
+    tr = new_epoch_track(rec, name, states, epoch=epoch or src.epoch, rate=src.rate)
+    tr.ensure_covers(rec.duration)
+    dt = np.dtype(normalize_dtype(src.dtype) if src.dtype else "uint16").newbyteorder("<")
+    copied, seen = 0, set()
+    for p, tstart, ok in src.files:
+        if not ok:
+            continue
+        v = np.fromfile(p, dtype=dt).astype(tr.dtype)
+        i = int(round(((tstart - rec.start).total_seconds() - tr.origin) * tr.rate))
+        a, b = max(0, i), min(len(tr.values), i + len(v))
+        if b > a:
+            chunk = v[a - i:b - i]
+            tr.values[a:b] = chunk
+            copied += b - a
+            seen.update(np.unique(chunk).tolist())
+    known = {s.code for s in tr.states}
+    added = sorted(c for c in seen if c not in known)
+    for c in added:
+        tr.states.append(State(int(c), f"Code {c}", "", "#808080"))
+    tr.states.sort(key=lambda s: s.code)
+    tr.dirty = True
+    return tr, copied, added
+
+
+# ---------------------------------------------------------------------------
+# Modification des informations d'un enregistrement (Fichier > Informations)
+# ---------------------------------------------------------------------------
+def edit_recording(rec: Recording, offset_h: float | None = None, shift_s: float = 0.0, name: str | None = None,
+                   group_names=None, group_fs=None, channel_names=None, channel_units=None) -> dict:
+    """Modifie en mémoire, avant save_exp (aucun fichier de données touché) :
+      offset_h : nouveau décalage UTC des heures (l'heure affichée ne change pas, seul
+                 le fuseau change : 12:00+01:00 -> 12:00-03:00) ;
+      shift_s  : décalage d'horloge appliqué à toutes les heures (correction d'horloge) ;
+      group_names / group_fs : listes alignées sur rec.groups ;
+      channel_names / channel_units : par groupe, listes alignées sur ses voies.
+    Renvoie {ancienne clé "Groupe/Voie": nouvelle clé} des voies renommées."""
+    from datetime import timezone
+
+    def f(dt):
+        if dt is None:
+            return None
+        dt = localize(dt)
+        if offset_h is not None:
+            dt = dt.replace(tzinfo=timezone(timedelta(hours=float(offset_h))))
+        return dt + timedelta(seconds=float(shift_s or 0.0))
+
+    old_start = rec.start
+    if offset_h is not None or shift_s:
+        for g in rec.groups:
+            for s in getattr(g, "segments", []):
+                ts = getattr(s, "tstart", None) or (old_start + timedelta(seconds=s.start_sample / g.fs))
+                s.tstart = f(ts)
+        for t in rec.tracks:
+            if isinstance(t, EpochTrack):
+                for tf in t.files:
+                    tf.tstart = f(tf.tstart)
+            elif getattr(t, "origin_dt", None) is not None:
+                t.origin_dt = f(t.origin_dt)
+        for v in rec.videos:
+            for vf in v.files:
+                vf.start_dt = f(vf.start_dt)
+        rec.start = f(rec.start)
+    if name is not None:
+        rec.meta["name"] = name
+    keymap = {}
+    for gi, g in enumerate(rec.groups):
+        old_keys = {id(c): f"{g.name}/{c.name}" for c in g.channels}
+        if group_names and gi < len(group_names) and group_names[gi]:
+            g.name = group_names[gi]
+        if group_fs and gi < len(group_fs) and group_fs[gi] and group_fs[gi] > 0:
+            g.fs = float(group_fs[gi])
+        for ci, c in enumerate(g.channels):
+            if channel_names and gi < len(channel_names) and ci < len(channel_names[gi]) and channel_names[gi][ci]:
+                c.name = channel_names[gi][ci]
+            if channel_units and gi < len(channel_units) and ci < len(channel_units[gi]):
+                c.unit = channel_units[gi][ci]
+            new = f"{g.name}/{c.name}"
+            if new != old_keys[id(c)]:
+                keymap[old_keys[id(c)]] = new
+    rec._tracks_meta_changed = True
+    return keymap
+
+
+def rename_keys_in_session(session: dict, keymap: dict) -> dict:
+    """Remplace les clés de voies ("Groupe/Voie") dans une vue mémorisée (.pysleep.json)."""
+    def walk(o):
+        if isinstance(o, dict):
+            return {k: (keymap.get(v, v) if k == "key" and isinstance(v, str) else walk(v)) for k, v in o.items()}
+        if isinstance(o, list):
+            return [walk(x) for x in o]
+        return o
+    return walk(session) if keymap else session
 
 
 def convert_to_v2(path: str, out: str | None = None) -> str:

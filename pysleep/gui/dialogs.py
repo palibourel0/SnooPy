@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from .display import unit_prefix
 from .i18n import tr
+from .theme import css
 
 
 def settings() -> QSettings:
@@ -42,6 +43,12 @@ class SettingsDialog(QDialog):
         self.lang.addItem("Français", "fr")
         self.lang.setCurrentIndex(0 if s.value("language", "en") == "en" else 1)
         self._lang0 = self.lang.currentData()
+        from .theme import THEMES
+        self.theme = QComboBox()
+        for k, lbl in THEMES:
+            self.theme.addItem(tr(lbl), k)
+        self.theme.setCurrentIndex(max(0, self.theme.findData(s.value("theme", "dark"))))
+        self._theme0 = self.theme.currentData()
         self.details = QCheckBox(tr("Afficher fréquence et plage dans la liste des voies"))
         self.details.setChecked(s.value("show_details", False, type=bool))
         # --- Affichage
@@ -85,11 +92,14 @@ class SettingsDialog(QDialog):
                     f.addRow(wd)
             return w
         self.tabs = QTabWidget()
-        self.tabs.addTab(page([("Langue (au prochain démarrage)", self.lang), ("", self.details)]), tr("Général"))
+        self.tabs.addTab(page([("Langue (au prochain démarrage)", self.lang),
+                                ("Thème (au prochain démarrage)", self.theme), ("", self.details)]), tr("Général"))
         self.tabs.addTab(page([("Unité d'amplitude", self.amp), ("Largeur max. des noms de voies", self.label_px),
                                ("", self.rscale), ("", self.gl)]), tr("Affichage"))
-        self.tabs.addTab(page([("Époques scorées", self.sstyle), ("Hauteur du bandeau", self.band_px),
-                               ("Intensité de l'ombrage", self.shade)]), tr("Scorage"))
+        sp = page([("Époques scorées", self.sstyle), ("Hauteur du bandeau", self.band_px),
+                   ("Intensité de l'ombrage", self.shade)])
+        self._event_rows(sp.layout())
+        self.tabs.addTab(sp, tr("Scorage"))
         self.tabs.addTab(page([("Hypnogramme", self.hyp), ("", self.nav_files),
                                ("", self.nav_videos)]), tr("Navigateur"))
         if tab in self.TABS:
@@ -103,6 +113,36 @@ class SettingsDialog(QDialog):
         lay.addWidget(self.tabs)
         lay.addWidget(bb)
 
+    def _event_rows(self, form):
+        """Pistes d'événements de l'enregistrement ouvert : affichage + propriétés."""
+        from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton
+        self._ev_combos = []
+        ctx = getattr(self.parent(), "ctx", None)
+        rec = getattr(ctx, "rec", None)
+        from ..scoring.tracks import EventTrack
+        evs = [t for t in (rec.tracks if rec is not None else []) if isinstance(t, EventTrack)]
+        title = QLabel(f"<b>{tr('Pistes d’événements')}</b>")
+        form.addRow(title)
+        if not evs:
+            lab = QLabel(tr("Aucune dans cet enregistrement (Scorage > Importer > Événements)."))
+            lab.setStyleSheet(css("color:#7f88b5;"))
+            form.addRow(lab)
+            return
+        from .scoring import DISPLAY_CHOICES
+        for t in evs:
+            cb = QComboBox()
+            for key, lbl in DISPLAY_CHOICES:
+                cb.addItem(tr(lbl), key)
+            cb.setCurrentIndex(max(0, cb.findData(t.display)))
+            b = QPushButton(tr("Propriétés…"))
+            b.clicked.connect(lambda _=False, t=t: ctx.scoring.edit_event_track(t, self))
+            h = QHBoxLayout()
+            h.addWidget(cb, 1)
+            h.addWidget(b)
+            form.addRow(f"{t.name}  ({len(t.events)})", h)
+            self._ev_combos.append((t, cb))
+        self._ctx = ctx
+
     def _vis(self):
         st = self.sstyle.currentData()
         self.band_px.setEnabled(st in ("band", "both"))
@@ -112,6 +152,8 @@ class SettingsDialog(QDialog):
         """Enregistre ; renvoie True si la langue a changé."""
         s = settings()
         s.setValue("language", self.lang.currentData())
+        s.setValue("theme", self.theme.currentData())
+        self.theme_changed = self.theme.currentData() != self._theme0
         s.setValue("show_details", self.details.isChecked())
         s.setValue("right_scale", self.rscale.isChecked())
         s.setValue("opengl", self.gl.isChecked())
@@ -127,6 +169,9 @@ class SettingsDialog(QDialog):
         s.setValue("nav/hyp_steps", h in ("both", "steps"))
         s.setValue("nav/files", self.nav_files.isChecked())
         s.setValue("nav/videos", self.nav_videos.isChecked())
+        for t, cb in getattr(self, "_ev_combos", []):           # affichage des pistes d'événements
+            if cb.currentData() != t.display:
+                self._ctx.scoring.set_display(t, cb.currentData())
         return self.lang.currentData() != self._lang0
 
 
@@ -199,7 +244,7 @@ class RangeDialog(QDialog):
         from .display import spec_color
         info = QLabel(", ".join(f"<span style='color:{spec_color(t.spec, ctx.factory, ctx.rec)}'>■</span> "
                                 f"{t.channel.name} ({t.channel.group.name}, {t.channel.fs:g} Hz)" for t in lane.traces))
-        info.setStyleSheet("color: #565f89;")
+        info.setStyleSheet(css("color: #565f89;"))
         info.setWordWrap(True)
         lay.addWidget(info)
         lay.addLayout(form)

@@ -115,7 +115,8 @@ def test_event_track(tmp_path):
            [(10.5, 11.0, 1, "fuseau"), (10.8, 11.0, 2, ""), (11.5, 12.0, 2, ""), (250.0, 300.0, 1, "")]
     assert sp.states[1].color == "#0000ff"
     with open(sp.path, encoding="utf-8") as f:
-        head, first = f.readline(), f.readline()
+        lines = [ln for ln in f if not ln.startswith("#")]   # en-tête « # » auto-descriptif
+    head, first = lines[0], lines[1]
     assert head.startswith("start_s\tend_s\tcode\tlabel")
     assert "WK" in first and "+01:00" in first
 

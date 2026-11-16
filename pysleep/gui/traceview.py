@@ -27,9 +27,10 @@ from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics
 from ..core.derived import PROCESS
 from ..core.pyramid import query
 from . import lanes as lane_actions
-from .display import fmt_amp, robust_scale, scale_from_pyramid
+from .display import fmt_amp, robust_scale, scale_from_pyramid, trace_color
 from .i18n import tr
 from .timeaxis import TimeAxis
+from .theme import ink
 
 BUFFER_FACTOR = 0.5       # marge de chaque côté, en fenêtres
 REZOOM = 1.4              # relecture si le zoom change de plus de ce facteur
@@ -50,7 +51,7 @@ def lut(name):
 
 
 class _Buf:
-    __slots__ = ("lo", "hi", "w", "x", "y", "has_nan", "ver", "env")
+    __slots__ = ("lo", "hi", "w", "x", "y", "has_nan", "ver", "env", "npx", "chan")
 
 
 def fetch_buffer(trace, t0, t1, npx, pyramid):
@@ -60,6 +61,8 @@ def fetch_buffer(trace, t0, t1, npx, pyramid):
     r = query(trace.channel, lo, hi, int(npx * (1 + 2 * BUFFER_FACTOR)), pyramid, per_px=1)
     b = _Buf()
     b.lo, b.hi, b.w = lo, hi, w
+    b.npx = npx                     # largeur (px) pour laquelle le tampon est calculé
+    b.chan = id(trace.channel)      # voie lue : si la trace change de voie (filtre…), on relit
     b.env = r["mode"] == "env"
     if b.env:
         n = len(r["x"])
@@ -271,7 +274,7 @@ class TraceView(pg.PlotWidget):
         self.raxis.setStyle(tickLength=4, tickFont=f)
         self.laxis.setStyle(tickFont=f)                      # noms des voies : même petite police
         self.raxis.setWidth(64)
-        self.raxis.setTextPen(pg.mkPen("#7f88b5"))
+        self.raxis.setTextPen(pg.mkPen(ink("#7f88b5")))
         self.sep_curve = FastCurve(pen=pg.mkPen((86, 95, 137, 70), width=1))
         self.sep_curve.setZValue(-20)
         self.addItem(self.sep_curve, ignoreBounds=True)
@@ -294,14 +297,14 @@ class TraceView(pg.PlotWidget):
         self._bufver = 0
         self._ctrl_selecting = False
 
-        self.cursor_line = pg.InfiniteLine(angle=90, movable=True, pen=pg.mkPen("#2ac3de", width=1, style=Qt.DashLine),
-                                           hoverPen=pg.mkPen("#7dcfff", width=2))
+        self.cursor_line = pg.InfiniteLine(angle=90, movable=True, pen=pg.mkPen(ink("#2ac3de"), width=1, style=Qt.DashLine),
+                                           hoverPen=pg.mkPen(ink("#7dcfff"), width=2))
         self.cursor_line.setToolTip(tr("Curseur : instant courant (clic pour le placer, glisser pour le déplacer) ; "
                                        "l'époque qui le contient est celle qui sera scorée"))
         self.cursor_line.setZValue(100)
         self.addItem(self.cursor_line, ignoreBounds=True)
         self.cursor_line.sigPositionChanged.connect(lambda l: self._cursor_dragged(l.value()))
-        self.drop_line = pg.InfiniteLine(angle=0, pen=pg.mkPen("#ff9e64", width=2))
+        self.drop_line = pg.InfiniteLine(angle=0, pen=pg.mkPen(ink("#ff9e64"), width=2))
         self.drop_line.setZValue(200)
         self.drop_line.hide()
         self.addItem(self.drop_line, ignoreBounds=True)
@@ -348,7 +351,7 @@ class TraceView(pg.PlotWidget):
         self.vb.sigResized.connect(self._on_resized)
         ctx.tracksChanged.connect(self._set_yrange)
         self.ev_region = pg.LinearRegionItem(movable=False, brush=pg.mkBrush(255, 158, 100, 60),
-                                             pen=pg.mkPen("#ff9e64"))
+                                             pen=pg.mkPen(ink("#ff9e64")))
         self.ev_region.setZValue(150)
         self.ev_region.hide()
         self.addItem(self.ev_region, ignoreBounds=True)
@@ -419,7 +422,8 @@ class TraceView(pg.PlotWidget):
                         c = FastCurve(connect="finite", skipFiniteCheck=True)
                         self.addItem(c)
                         self.curves[t.uid] = c
-                    c.setPen(pg.mkPen(QColor(t.color), width=1))
+                    col = QColor(trace_color(self.ctx.groups, l, t))
+                    c.setPen(pg.mkPen(col if t.user_color else ink(col), width=1))
             elif l.uid not in self.images:
                 im = pg.ImageItem(axisOrder="col-major")
                 im.setZValue(-5)
@@ -434,15 +438,53 @@ class TraceView(pg.PlotWidget):
             QTimer.singleShot(0, self._initial_scale)
         self.schedule()
 
-    def band_units(self):
-        """Hauteur (unités Y) du bandeau de scorage au-dessus des voies (0 si absent)."""
+    EV_ROW_PX = 7                    # hauteur (px) d'une ligne d'événements au-dessus des voies
+    MK_ROW_PX = 11                   # hauteur (px) d'une ligne de marqueurs (une par piste Marker)
+
+    def band_layout(self):
+        """Bandeau au-dessus de la voie la plus haute : une ligne par type
+        d'événement (pistes Event en mode « bandeau »), puis l'hypnogramme.
+        Renvoie {"rows": [(piste, code, bas, haut)], "markers": [(piste, bas, haut)],
+        "hyp": (bas, haut) | None, "units": hauteur}."""
         from .dialogs import score_style
+        lay = {"rows": [], "markers": [], "hyp": None, "units": 0.0}
+        rec = self.ctx.rec
+        if not self.geo or rec is None or not rec.tracks:
+            return lay
+        hidden = getattr(self.ctx, "trace_hidden_tracks", set())
         style, px, _a = score_style()
-        if style == "shade" or not self.geo or self.ctx.rec is None or not self.ctx.rec.tracks:
-            return 0.0
+        shown = [t for t in rec.tracks if t.name not in hidden]
+        hyp_px = px if style != "shade" and any(t.kind == "Epoch" for t in shown) else 0
+        rows = []
+        for t in shown:
+            if t.kind == "Event" and getattr(t, "display", "") == "band" and t.events:
+                present = set(np.unique(t.arrays()[2]).tolist())
+                rows += [(t, s.code) for s in t.states if s.code in present]
+                rows += [(t, c) for c in sorted(present - {s.code for s in t.states})]
+        mks = [t for t in shown if t.kind == "Marker" and getattr(t, "markers", None)]
+        tot_px = hyp_px + len(rows) * self.EV_ROW_PX + len(mks) * self.MK_ROW_PX + (2 if rows or mks else 0)
+        if tot_px == 0:
+            return lay
         total = 0.5 - self.geo[-1][2]
         hpx = max(50.0, float(self.vb.height() or 400))
-        return total * px / max(10.0, hpx - px)
+        u = total / max(10.0, hpx - tot_px)          # unités Y par pixel
+        y = 0.5 + (2 * u if rows or mks else 0.0)
+        for t in mks:                                # marqueurs : juste au-dessus des voies
+            lay["markers"].append((t, y, y + (self.MK_ROW_PX - 1) * u))
+            y += self.MK_ROW_PX * u
+        for t, c in rows:
+            lay["rows"].append((t, c, y, y + (self.EV_ROW_PX - 1) * u))
+            y += self.EV_ROW_PX * u
+        if hyp_px:
+            lay["hyp"] = (y + 0.12 * hyp_px * u, y + 0.94 * hyp_px * u)
+            y += hyp_px * u
+        lay["units"] = y - 0.5
+        return lay
+
+    def band_units(self):
+        """Hauteur (unités Y) du bandeau au-dessus des voies (0 si absent)."""
+        self.band_lay = self.band_layout()
+        return self.band_lay["units"]
 
     def _set_yrange(self):
         bottom = self.geo[-1][2] if self.geo else -0.5
@@ -450,8 +492,12 @@ class TraceView(pg.PlotWidget):
         self.vb.setYRange(bottom, 0.5 + self._band_u, padding=0.005)
 
     def _on_resized(self, *_):
+        def sig(lay):
+            lay = lay or {"rows": [], "markers": []}
+            return [(id(t), c) for t, c, *_r in lay["rows"]] + [id(m[0]) for m in lay.get("markers", [])]
+        old = sig(getattr(self, "band_lay", None))
         bu = self.band_units()
-        if abs(bu - getattr(self, "_band_u", 0.0)) > 1e-6:
+        if abs(bu - getattr(self, "_band_u", 0.0)) > 1e-6 or old != sig(self.band_lay):
             self._set_yrange()
             if hasattr(self, "overlay"):
                 self.overlay.invalidate()
@@ -989,8 +1035,10 @@ class TraceView(pg.PlotWidget):
             if l.mode != "tf":
                 for t in (l.traces if l.mode == "line" else l.traces[:1]):
                     b = self.bufs.get(t.uid)
-                    if (force_fetch or b is None or t0 < b.lo - 1e-9 or t1 > b.hi + 1e-9
-                            or not (1 / REZOOM < b.w / w < REZOOM)):
+                    if (force_fetch or b is None or b.chan != id(t.channel)       # traitement changé
+                            or t0 < b.lo - 1e-9 or t1 > b.hi + 1e-9
+                            or not (1 / REZOOM < b.w / w < REZOOM)
+                            or (b.env and npx > 1.25 * b.npx)):   # vue élargie (fenêtre agrandie) : plus de détail
                         self.bufs[t.uid] = self._fetch(t, t0, t1, npx)
             if not draw:
                 continue

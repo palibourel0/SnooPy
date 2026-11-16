@@ -88,9 +88,12 @@ def import_file(parent, kind):
 # ---------------------------------------------------------------------------
 # états de scorage
 def states_to_data(states):
-    return [{"code": s.code, "label": s.label, "key": s.key, "color": s.color} for s in states]
+    return [{"code": s.code, "label": s.label, "key": s.key, "color": s.color,
+             **({"description": s.description} if s.description else {}),
+             **({"category": s.category} if s.category else {})} for s in states]
 
 
 def data_to_states(data):
     from ..scoring.tracks import State
-    return [State(int(x["code"]), x["label"], x.get("key", ""), x.get("color", "#808080")) for x in data]
+    return [State(int(x["code"]), x["label"], x.get("key", ""), x.get("color", "#808080"),
+                  x.get("description", ""), x.get("category", "")) for x in data]
