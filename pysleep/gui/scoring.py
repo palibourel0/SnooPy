@@ -46,12 +46,14 @@ class Scoring(QObject):
     """Contrôleur : piste active, état courant, édition, annulation."""
     changed = Signal()               # données de scorage modifiées
     activeChanged = Signal()
+    pendingChanged = Signal()        # début d'événement posé au clavier (ou annulé)
 
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
         self.active = None
         self.current_code = None         # état courant (pistes Event / Marker)
+        self.pending = None              # (piste, code, début) : événement commencé au clavier
         self.auto_advance = True          # toujours : un scorage passe à l'époque suivante
         self.undo_stack = []
         ctx.recordingOpened.connect(self._on_open)
@@ -111,14 +113,41 @@ class Scoring(QObject):
         return next((s for s in t.states if s.key and s.key.lower() == text), None)
 
     def press(self, text) -> bool:
+        """Touche d'un état :
+          piste d'époques    -> scorer l'époque puis avancer ;
+          piste de marqueurs -> marqueur de cet état au curseur ;
+          piste d'événements -> 1er appui = début au curseur, 2e appui = fin (événement créé)."""
         st = self.state_for_key(text)
         if st is None:
             return False
-        if isinstance(self.active, EpochTrack):
+        t = self.active
+        if isinstance(t, EpochTrack):
             self.score_epoch(st.code)
-        else:
-            self.current_code = st.code
-            self.activeChanged.emit()
+            return True
+        self.current_code = st.code
+        if isinstance(t, MarkerTrack):
+            self.add_marker(self.ctx.cursor)
+        elif isinstance(t, EventTrack):
+            p = self.pending
+            if p is None or p[0] is not t:
+                self.pending = (t, st.code, self.ctx.cursor)
+            else:
+                a, b = sorted((p[2], self.ctx.cursor))
+                self.pending = None
+                if b - a < 1e-3:
+                    self.ctx.status.emit(tr("Événement de durée nulle : déplacer le curseur avant le 2e appui"))
+                else:
+                    self.current_code = p[1]
+                    self.add_event(a, b)
+            self.pendingChanged.emit()
+        self.activeChanged.emit()
+        return True
+
+    def cancel_pending(self) -> bool:
+        if self.pending is None:
+            return False
+        self.pending = None
+        self.pendingChanged.emit()
         return True
 
     def target_time(self):
@@ -136,9 +165,10 @@ class Scoring(QObject):
         self.changed.emit()
         if self.auto_advance:
             c = self.ctx
-            # la vue défile d'une époque : l'époque suivante prend la place de celle qu'on vient de scorer
+            # la vue défile d'une époque : l'époque suivante prend la place de celle qu'on vient de scorer ;
+            # curseur (trait bleu) au MILIEU de l'époque à scorer = position de l'image vidéo affichée
             c.set_view(c.t0 + (b - a), c.t1 + (b - a))
-            c.set_cursor(b + 1e-6)
+            c.set_cursor(b + (b - a) / 2)
 
     def epoch_view(self):
         """Fenêtre = 1 époque, alignée sur la grille, curseur dedans."""
@@ -147,7 +177,7 @@ class Scoring(QObject):
             return
         a, b = tr_.epoch_bounds(self.target_time())
         self.ctx.set_view(a, b)
-        self.ctx.set_cursor(a + 1e-6)
+        self.ctx.set_cursor((a + b) / 2)                  # milieu de l'époque
 
     # --- événements / marqueurs
     def add_event(self, t0, t1):
@@ -699,11 +729,13 @@ class ScoringPanel(Panel):
             self.info.setText(f"{tr('Époque')} {t.epoch:g} s · {t.rate:g} Hz · {len(t.files)} {tr('fichier(s)')}")
             self.help.setToolTip(tr("Touche d'un état = scorer l'époque (cadre orange) puis avancer · Ctrl+Z annuler · Ctrl+S enregistrer"))
         elif isinstance(t, EventTrack):
-            self.info.setText(tr("Intervalles") + (" · " + tr("chevauchements autorisés") if t.allow_overlap else ""))
-            self.help.setToolTip(tr("Choisir l'état (clic ou touche) puis Maj+glisser sur les tracés · clic droit sur un événement = modifier / supprimer"))
+            self.info.setText(tr("Événements : touche d'un état = début au curseur, même touche = fin · ou Maj+glisser "
+                                 "sur les tracés · Échap = annuler · Maj+clic droit = supprimer"))
+            self.help.setToolTip(tr("Clic droit sur un événement : modifier l'état / supprimer"))
         else:
-            self.info.setText(tr("Instants"))
-            self.help.setToolTip(tr("Choisir l'état (clic ou touche) puis Maj+clic sur les tracés · clic droit = modifier / supprimer"))
+            self.info.setText(tr("Marqueurs : touche d'un état = marqueur au curseur · ou Maj+clic sur les tracés "
+                                 "· Maj+clic droit = supprimer"))
+            self.help.setToolTip(tr("Clic droit sur un marqueur : modifier l'état / supprimer"))
         self.events.setVisible(not isinstance(t, EpochTrack) and t is not None)
         self._fill_dynamic()
 

@@ -198,8 +198,8 @@ class RangeDialog(QDialog):
         h.addStretch()
         h.addWidget(bb)
         lay = QVBoxLayout(self)
-        from .display import acq_color
-        info = QLabel(", ".join(f"<span style='color:{acq_color(t.channel.group, ctx.rec)}'>■</span> "
+        from .display import spec_color
+        info = QLabel(", ".join(f"<span style='color:{spec_color(t.spec, ctx.factory, ctx.rec)}'>■</span> "
                                 f"{t.channel.name} ({t.channel.group.name}, {t.channel.fs:g} Hz)" for t in lane.traces))
         info.setStyleSheet("color: #565f89;")
         info.setWordWrap(True)

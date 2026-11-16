@@ -353,6 +353,8 @@ class TraceView(pg.PlotWidget):
         self.ev_region.hide()
         self.addItem(self.ev_region, ignoreBounds=True)
         self.vb.shiftDrag.connect(self._shift_drag)
+        self.sc.pendingChanged.connect(self._show_pending)
+        ctx.cursorMoved.connect(lambda *_: self._show_pending())
         ctx.viewChanged.connect(lambda *_: self.overlay.refresh())
         ctx.cursorMoved.connect(lambda *_: (self.overlay.update(), self.overlay.frame.update()))
         ctx.tracksChanged.connect(self.overlay.invalidate)
@@ -664,6 +666,16 @@ class TraceView(pg.PlotWidget):
             return
         m.exec(pos or QCursor.pos())
 
+    def _show_pending(self):
+        """Événement commencé au clavier : zone du début jusqu'au curseur."""
+        p = self.sc.pending
+        if p is None:
+            if not getattr(self, "_dragging_event", False):
+                self.ev_region.hide()
+            return
+        self.ev_region.setRegion(tuple(sorted((p[2], self.ctx.cursor))))
+        self.ev_region.show()
+
     def _shift_drag(self, x0, x, finished):
         from ..scoring.tracks import EventTrack
         if not isinstance(self.sc.active, EventTrack):
@@ -671,9 +683,11 @@ class TraceView(pg.PlotWidget):
                 self.ctx.status.emit(tr("Maj+glisser : choisir d'abord une piste d'événements (panneau Scoring)"))
             return
         if not finished:
+            self._dragging_event = True
             self.ev_region.setRegion((min(x0, x), max(x0, x)))
             self.ev_region.show()
             return
+        self._dragging_event = False
         self.ev_region.hide()
         self.sc.add_event(x0, x)
 

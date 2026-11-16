@@ -144,6 +144,9 @@ def _retarget(ctx, lane, fn):
             continue
         t.spec, t.channel = spec, ch
         ctx._ensure_pyramid(ch.group)
+    if len(lane.traces) == 1:
+        from .display import spec_color
+        lane.traces[0].color = spec_color(lane.traces[0].spec, ctx.factory, ctx.rec)   # groupe d'origine
     if len(lane.traces) == 1 and not lane.user_named:
         lane.name = spec_label(base_spec(lane.traces[0].spec))      # nom court : les filtres sont signalés par « ƒ »
     lane.amp, lane.gain = 0.0, 1.0          # nouvelle échelle auto
@@ -167,8 +170,11 @@ def clear_processing(ctx, lanes):
     ctx.channelsChanged.emit()
 
 
-def new_lane_from(ctx, spec, after, name=None, mode="line", height=1.0, color="#ff9e64"):
+def new_lane_from(ctx, spec, after, name=None, mode="line", height=1.0, color=None):
     ch = ctx.factory.channel(spec)
+    if color is None:
+        from .display import spec_color
+        color = spec_color(spec, ctx.factory, ctx.rec)        # couleur du groupe d'acquisition d'origine
     if ch is None:
         ctx.status.emit(tr("Combinaison impossible (voie introuvable)"))
         return None

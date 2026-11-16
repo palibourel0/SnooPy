@@ -26,7 +26,8 @@ def combine(ctx, lanes, op):
     if ch is None:
         ctx.status.emit(tr("Combinaison impossible (voie introuvable)"))
         return None
-    lane = Lane([Trace(ch, spec, DERIVED_COLOR)], spec_label(spec), user=True)
+    from .display import spec_color
+    lane = Lane([Trace(ch, spec, spec_color(spec, ctx.factory, ctx.rec))], spec_label(spec), user=True)
     ctx.insert_lane(lane, after=max(lanes, key=ctx.lanes.index))
     ctx.set_selected([lane])
     return lane

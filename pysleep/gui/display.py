@@ -14,7 +14,8 @@ import numpy as np
 
 from ..core.derived import channel_key
 
-GROUP_COLORS = ["#7aa2f7", "#9ece6a", "#e0af68", "#f7768e", "#bb9af7", "#2ac3de", "#ff9e64", "#c0caf5"]
+GROUP_COLORS = ["#7aa2f7", "#9ece6a", "#e0af68", "#f7768e", "#bb9af7", "#2ac3de", "#73daca", "#c0caf5"]
+DERIVED_COLOR = "#ff9e64"     # voie combinant PLUSIEURS groupes d'acquisition
 OVERLAY_COLORS = ["#7aa2f7", "#f7768e", "#9ece6a", "#e0af68", "#bb9af7", "#2ac3de", "#ff9e64", "#c0caf5"]
 _ids = count()
 
@@ -101,10 +102,39 @@ def set_group_color(ctx, group, color):
     group.color = color
     QSettings("PySleep", "PySleep").setValue(f"group_color/{group.name}", color)
     for l in ctx.lanes:
-        if l.kind == "raw" and l.traces[0].channel.group is group:
-            l.traces[0].color = color
+        if l.kind != "overlay" and len(l.traces) == 1:
+            l.traces[0].color = spec_color(l.traces[0].spec, ctx.factory, ctx.rec)
     ctx.channelsChanged.emit()
     ctx.settingsChanged.emit()                   # navigateur (lignes des groupes)
+
+
+def spec_sources(spec) -> list[str]:
+    """Clés des voies brutes utilisées par une spec (filtres et combinaisons compris)."""
+    if spec.get("op") == "ch":
+        return [spec["key"]]
+    out = []
+    for a in spec.get("args", []):
+        out += spec_sources(a)
+    return out
+
+
+def spec_groups(spec, factory) -> list:
+    groups = []
+    for k in spec_sources(spec):
+        ch = factory.raw_channel(k) if factory is not None else None
+        if ch is not None and all(ch.group is not g for g in groups):
+            groups.append(ch.group)
+    return groups
+
+
+def spec_color(spec, factory, rec=None) -> str:
+    """Couleur d'une voie : celle de son groupe d'acquisition d'ORIGINE, même filtrée ou
+    transformée (bande, TF, D1−D2 dans un même groupe...) ; « traitement » seulement si
+    elle combine plusieurs groupes d'acquisition."""
+    groups = spec_groups(spec, factory)
+    if len(groups) == 1:
+        return acq_color(groups[0], rec if rec is not None else getattr(factory, "rec", None))
+    return DERIVED_COLOR
 
 
 def acq_color(group, rec=None) -> str:
@@ -116,7 +146,7 @@ def acq_color(group, rec=None) -> str:
     if gi is None:
         gi = next((i for i, g in enumerate(groups) if g.name == getattr(group, "name", None)), None)
     if gi is None:
-        return "#ff9e64"                              # voie calculée (traitement / combinaison)
+        return DERIVED_COLOR                          # voie calculée (combinaison de groupes)
     return GROUP_COLORS[gi % len(GROUP_COLORS)]
 
 

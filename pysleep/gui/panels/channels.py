@@ -114,12 +114,16 @@ class ChannelsPanel(Panel):
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
             it.setCheckState(Qt.Checked if l.visible else Qt.Unchecked)
             it.setData(Qt.UserRole, l)
-            from ..display import acq_color
-            rec = self.ctx.rec
-            tr_ = "<br>".join(f"&nbsp;&nbsp;<span style='color:{acq_color(t.channel.group, rec)}'>■</span> "
-                              f"{t.channel.name} — "
-                              f"{(tr('acquisition') + ' ' + t.channel.group.name) if t.spec['op'] == 'ch' else tr('voie calculée')}, "
-                              f"{t.channel.fs:g} Hz" for t in l.traces)
+            from ..display import spec_color, spec_groups
+            rec, fac = self.ctx.rec, self.ctx.factory
+
+            def origin(t):
+                gs = spec_groups(t.spec, fac)
+                if len(gs) == 1:
+                    return f"{tr('acquisition')} {gs[0].name}" + ("" if t.spec["op"] == "ch" else f" ({tr('transformée')})")
+                return tr("voie calculée (plusieurs groupes)")
+            tr_ = "<br>".join(f"&nbsp;&nbsp;<span style='color:{spec_color(t.spec, fac, rec)}'>■</span> "
+                              f"{t.channel.name} — {origin(t)}, {t.channel.fs:g} Hz" for t in l.traces)
             grp = (f"<span style='color:{g.color}'>■</span> {tr('Groupe d affichage')} : {g.name}<br>") if g else ""
             it.setToolTip(f"<b>{l.name}</b><br>{grp}{tr_}<br><span style='color:#7f88b5'>"
                           f"{tr('Double-clic : plage · clic droit : menu')}</span>")

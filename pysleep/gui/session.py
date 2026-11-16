@@ -71,9 +71,9 @@ def lanes_from_json(saved: list[dict], default_lanes: list, factory, hide_rest: 
             if ch is not None:
                 col = t.get("color", "#c0caf5")
                 if len(s.get("traces", [])) == 1:
-                    from .display import acq_color
-                    # voie d'origine : couleur de son groupe d'acquisition ; voie calculée : « traitement »
-                    col = acq_color(ch.group, factory.rec) if t["spec"].get("op") == "ch" else "#ff9e64"
+                    from .display import spec_color
+                    # couleur du groupe d'acquisition d'origine (même filtrée) ; « traitement » si multi-groupes
+                    col = spec_color(t["spec"], factory, factory.rec)
                 traces.append(Trace(ch, t["spec"], col))
         if not traces:
             continue

@@ -167,7 +167,10 @@ class MainWindow(QMainWindow):
             self.win_combo.addItem(fmt_duration(w), w)
         self.win_combo.addItem(tr("Tout"), -1)
         self.win_combo.setToolTip(tr("Durée de la fenêtre (+ / -)"))
-        self.win_combo.activated.connect(self._combo_window)
+        # tout choix de l'utilisateur (clic, molette, flèches) ; les mises à jour par le
+        # programme (_on_view) bloquent les signaux
+        self.win_combo.currentIndexChanged.connect(self._combo_window)
+        self.win_combo.installEventFilter(self)
         tb.addWidget(self.win_combo)
         tb.addAction(self._act("▶", lambda: self.trace.scroll(1), "Ctrl+Right", tip=tr("Fenêtre suivante (Ctrl+→)")))
         tb.addAction(self._act("⏭", lambda: self.nav.jump_file(1), "PgDown", tip=tr("Fichier suivant (PgDn)")))
@@ -278,7 +281,7 @@ class MainWindow(QMainWindow):
         self._act("", self.quantification, "F6")
         self._act("", self.save_scoring, "Ctrl+S")
         self._act("", lambda: self.ctx.scoring.epoch_view(), "Alt+E")
-        self._act("", lambda: self.ctx.set_selected([]), "Escape")
+        self._act("", lambda: self.ctx.scoring.cancel_pending() or self.ctx.set_selected([]), "Escape")
         self._act("", lambda: self.ctx.set_selected(self.ctx.visible_lanes()), "Ctrl+A")
 
     def _fill_chan_menu(self):
@@ -362,7 +365,7 @@ class MainWindow(QMainWindow):
         cur = c.cursor if c.t0 <= c.cursor < c.t1 else c.t0 + 1e-6
         a, _b = tr_.epoch_bounds(cur)
         c.set_view(c.t0 + e, c.t1 + e)
-        c.set_cursor(a + e + 1e-6)
+        c.set_cursor(a + e + tr_.epoch / 2)            # milieu de l'époque (image vidéo affichée)
 
     def _rename_selected(self):
         if self.ctx.selected:
@@ -847,6 +850,8 @@ class MainWindow(QMainWindow):
         """Touches d'état (scorage) sans modificateur, sauf si on tape dans un champ."""
         from PySide6.QtCore import QEvent
         from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QTextEdit
+        if self._combo_keys(obj, ev):
+            return True
         t = ev.type()
         if t in (QEvent.ShortcutOverride, QEvent.KeyPress) and self.ctx.rec is not None and self._scoring_target(obj):
             fw = QApplication.focusWidget()
@@ -866,6 +871,15 @@ class MainWindow(QMainWindow):
                     self._last_score_t = _time.perf_counter()
                     return True
         return super().eventFilter(obj, ev)
+
+    def _combo_keys(self, obj, ev):
+        """Flèches / Début / Fin sur le menu de durée : pour le menu, pas pour les
+        raccourcis de la fenêtre (↑ / ↓ = zoom d'amplitude)."""
+        from PySide6.QtCore import QEvent
+        if obj is getattr(self, "win_combo", None) and ev.type() == QEvent.ShortcutOverride                 and ev.key() in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown):
+            ev.accept()
+            return True
+        return False
 
     def _scoring_target(self, obj):
         """La touche vise la fenêtre principale ou un de ses panneaux détachés
