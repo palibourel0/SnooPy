@@ -175,6 +175,8 @@ class Navigator(QWidget):
         from .hypnoplot import HypnoItem
         self.hyp_item = HypnoItem()
         self.plot.addItem(self.hyp_item)
+        self.hyp_items = [self.hyp_item]          # un hypnogramme chiffré par piste d'époques affichée
+        self.hidden_tracks = set()                # noms des pistes de scorage masquées (mémorisé avec la vue)
         self.region = pg.LinearRegionItem(brush=pg.mkBrush(255, 255, 255, 40),
                                           hoverBrush=pg.mkBrush(255, 255, 255, 70),
                                           pen=pg.mkPen("#ff9e64", width=1))
@@ -228,6 +230,7 @@ class Navigator(QWidget):
 
     # ------------------------------------------------------------------
     def _on_open(self, rec):
+        self.hidden_tracks = set()                # rétabli ensuite depuis la vue mémorisée
         for rr in self.rows:
             rr.stop()
             rr.clear()
@@ -272,13 +275,38 @@ class Navigator(QWidget):
         QSettings("PySleep", "PySleep").setValue(f"nav/{key}", bool(on))
         self._draw()
 
+    def set_track_shown(self, name, on):
+        (self.hidden_tracks.discard if on else self.hidden_tracks.add)(name)
+        self._draw()
+
     def fill_options_menu(self, m):
-        for key, label, _d in NAV_OPTIONS:
-            a = m.addAction(tr(label))
+        """Seulement ce qui existe dans l'enregistrement : une case par piste de scorage
+        (hypnogrammes, événements, marqueurs), le style d'hypnogramme s'il y a des pistes
+        d'époques, les fichiers, les vidéos s'il y en a."""
+        rec = self.ctx.rec
+        tracks = list(rec.tracks) if rec is not None else []
+        kinds = {"Epoch": tr("hypnogramme"), "Event": tr("événements"), "Marker": tr("marqueurs")}
+
+        def check(label, checked, slot):
+            a = m.addAction(label)
             a.setCheckable(True)
-            a.setChecked(self.opt(key))
+            a.setChecked(checked)
             # signal « toggled » explicite : addAction(texte, lambda on: …) ne transmet pas l'état coché
-            a.toggled.connect(lambda on, key=key: self.set_opt(key, on))
+            a.toggled.connect(slot)
+        if tracks:
+            m.addSection(tr("Pistes de scorage"))
+            for t in tracks:
+                check(f"{t.name}  ({kinds.get(t.kind, t.kind)})", t.name not in self.hidden_tracks,
+                      lambda on, n=t.name: self.set_track_shown(n, on))
+        avail = {"hyp_colors": any(t.kind == "Epoch" for t in tracks),
+                 "hyp_steps": any(t.kind == "Epoch" for t in tracks),
+                 "files": bool(rec is not None and rec.groups),
+                 "videos": bool(rec is not None and rec.videos)}
+        keys = [(k, lbl) for k, lbl, _d in NAV_OPTIONS if avail.get(k)]
+        if keys:
+            m.addSection(tr("Afficher"))
+            for key, label in keys:
+                check(tr(label), self.opt(key), lambda on, key=key: self.set_opt(key, on))
         return m
 
     def _menu(self, x=0.0, y=0.0):
@@ -524,29 +552,36 @@ class Navigator(QWidget):
             row += 1
             return y0, y0 + 0.76
 
-        act = self.ctx.scoring.active
-        ep = act if act is not None and act.kind == "Epoch" else next((t for t in rec.tracks if t.kind == "Epoch"), None)
         hyp_ticks = []
-        if ep is not None and self.opt("hyp_colors"):
-            y0, y1 = lane(ep.name[:12])
-            for a, b, code in ep.segments():
-                st = ep.state(code)
-                if code == ep.default and (st is None or st.label in ("ND", "")):
-                    continue                    # non scoré : on laisse le fond
-                rects.append((a, b, y0, y1, st.color if st else "#808080"))
-        if ep is not None and self.opt("hyp_steps"):
-            # hypnogramme chiffré (escalier) : ~0,8 rangée par état
-            from .hypnoplot import hypno_levels
-            nlev = max(2, len(hypno_levels(ep)))
-            h = max(2.0, 0.8 * nlev)
-            top, bot = -row - 0.05, -row - h + 0.05
-            self.hyp_item.set_track(ep, top, bot)
-            self.hyp_item.show()
-            hyp_ticks = self.hyp_item.ticks()
-            row += h
-        else:
-            self.hyp_item.set_track(None)
-            self.hyp_item.hide()
+        from .hypnoplot import HypnoItem, hypno_levels
+        epochs = [t for t in rec.tracks if t.kind == "Epoch" and t.name not in self.hidden_tracks]
+        n_steps = 0
+        for ep in epochs:
+            if self.opt("hyp_colors"):
+                y0, y1 = lane(ep.name[:12])
+                for a, b, code in ep.segments():
+                    st = ep.state(code)
+                    if code == ep.default and (st is None or st.label in ("ND", "")):
+                        continue                    # non scoré : on laisse le fond
+                    rects.append((a, b, y0, y1, st.color if st else "#808080"))
+            if self.opt("hyp_steps"):
+                # hypnogramme chiffré (escalier) : ~0,8 rangée par état
+                if n_steps >= len(self.hyp_items):
+                    it = HypnoItem()
+                    self.plot.addItem(it)
+                    self.hyp_items.append(it)
+                it = self.hyp_items[n_steps]
+                n_steps += 1
+                nlev = max(2, len(hypno_levels(ep)))
+                h = max(2.0, 0.8 * nlev)
+                top, bot = -row - 0.05, -row - h + 0.05
+                it.set_track(ep, top, bot)
+                it.show()
+                hyp_ticks += it.ticks()
+                row += h
+        for it in self.hyp_items[n_steps:]:
+            it.set_track(None)
+            it.hide()
         # lignes d'aperçu (temps-fréquence, courbes, codes couleur)
         a_x, b_x = self.vb.viewRange()[0]
         if b_x - a_x <= 0 or a_x >= rec.duration or b_x <= 0:
@@ -567,7 +602,7 @@ class Navigator(QWidget):
             row += hh
             ov_units += rr.row.height
         # pistes d'événements / marqueurs
-        for tr_ in (rec.tracks if self.opt("events") else []):
+        for tr_ in [t for t in rec.tracks if t.name not in self.hidden_tracks]:
             if tr_.kind == "Event":
                 y0, y1 = lane(tr_.name[:12])
                 for e in tr_.events:

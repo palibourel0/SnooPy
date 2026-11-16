@@ -548,6 +548,7 @@ class MainWindow(QMainWindow):
         self.ctx.open(rec, lanes, factory)
         self.ctx.groups = [DisplayGroup.from_json(g) for g in sess.get("groups", [])]
         self.ctx.set_cursor(float(sess.get("cursor", t0)))
+        self.nav.hidden_tracks = set(sess.get("nav_hidden_tracks", []))
         self.nav.set_rows(sess.get("nav_rows", []))
         if sess.get("state"):
             self.restoreState(QByteArray(base64.b64decode(sess["state"])))
@@ -577,6 +578,7 @@ class MainWindow(QMainWindow):
                 "window": self.ctx.t1 - self.ctx.t0, "t0": self.ctx.t0, "cursor": self.ctx.cursor,
                 "clip": self.trace.clip,
                 "time_mode": self.time_combo.currentData(),
+                "nav_hidden_tracks": sorted(self.nav.hidden_tracks),
                 "nav_rows": self.nav.rows_to_json(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),
                 "geometry": base64.b64encode(bytes(self.saveGeometry())).decode()}

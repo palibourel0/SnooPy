@@ -72,7 +72,6 @@ class SettingsDialog(QDialog):
         cur = {(True, True): "both", (True, False): "colors", (False, True): "steps", (False, False): "none"}[
             (s.value("nav/hyp_colors", True, type=bool), s.value("nav/hyp_steps", True, type=bool))]
         self.hyp.setCurrentIndex(self.hyp.findData(cur))
-        self.nav_events = QCheckBox(tr("Événements et marqueurs"), checked=s.value("nav/events", True, type=bool))
         self.nav_files = QCheckBox(tr("Fichiers de données (.bin)"), checked=s.value("nav/files", True, type=bool))
         self.nav_videos = QCheckBox(tr("Fichiers vidéo"), checked=s.value("nav/videos", True, type=bool))
 
@@ -91,7 +90,7 @@ class SettingsDialog(QDialog):
                                ("", self.rscale), ("", self.gl)]), tr("Affichage"))
         self.tabs.addTab(page([("Époques scorées", self.sstyle), ("Hauteur du bandeau", self.band_px),
                                ("Intensité de l'ombrage", self.shade)]), tr("Scorage"))
-        self.tabs.addTab(page([("Hypnogramme", self.hyp), ("", self.nav_events), ("", self.nav_files),
+        self.tabs.addTab(page([("Hypnogramme", self.hyp), ("", self.nav_files),
                                ("", self.nav_videos)]), tr("Navigateur"))
         if tab in self.TABS:
             self.tabs.setCurrentIndex(self.TABS.index(tab))
@@ -126,7 +125,6 @@ class SettingsDialog(QDialog):
         h = self.hyp.currentData()
         s.setValue("nav/hyp_colors", h in ("both", "colors"))
         s.setValue("nav/hyp_steps", h in ("both", "steps"))
-        s.setValue("nav/events", self.nav_events.isChecked())
         s.setValue("nav/files", self.nav_files.isChecked())
         s.setValue("nav/videos", self.nav_videos.isChecked())
         return self.lang.currentData() != self._lang0
