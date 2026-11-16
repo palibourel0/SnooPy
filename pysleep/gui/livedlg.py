@@ -7,7 +7,7 @@ immédiatement à l'affichage (Annuler rétablit l'état d'origine).
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
                                QHBoxLayout, QLabel, QVBoxLayout, QWidget)
 
@@ -20,6 +20,29 @@ LANE_CMAPS = ["inferno", "viridis", "magma", "plasma", "turbo", "cividis", "CET-
 def run_dialog(d):
     """Point d'entrée unique (remplaçable dans les tests hors écran)."""
     return d.exec()
+
+
+class _NoWheel(QObject):
+    """Molette ignorée sur un champ qui n'a pas le focus : on ne change plus une valeur
+    par accident en faisant défiler le dialogue (ex. f max passé à 0.6 Hz)."""
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Wheel and not obj.hasFocus():
+            ev.ignore()
+            return True
+        return False
+
+
+_NO_WHEEL = None
+
+
+def no_wheel(*widgets):
+    global _NO_WHEEL
+    if _NO_WHEEL is None:
+        _NO_WHEEL = _NoWheel()
+    for w in widgets:
+        w.setFocusPolicy(Qt.StrongFocus)
+        w.installEventFilter(_NO_WHEEL)
 
 
 def _hint():
@@ -117,8 +140,9 @@ class TFParamsEdit(QWidget):
         self.res = QLabel()
         self.res.setStyleSheet("color:#7f88b5;")
         self.form.addRow(tr("Résolution"), self.res)
-        for k_ in ("win", "nw", "welch_sub"):
+        for k_ in ("win", "nw", "welch_sub", "fmin", "fmax", "df"):
             self.w[k_].valueChanged.connect(lambda *_: self._res())
+        no_wheel(self.method, self.wavelet, *self.w.values())
         self.method.currentIndexChanged.connect(lambda *_: (self._vis(), self.changed.emit()))
         self.wavelet.currentIndexChanged.connect(lambda *_: (self._vis(), self.changed.emit()))
         self._vis()
@@ -138,20 +162,38 @@ class TFParamsEdit(QWidget):
         lbl = self.form.labelForField(self.w["cycles"])
         if lbl is not None:
             lbl.setText(tr("Cycles de base") if m == "superlet" else tr("Cycles"))
-        self.form.setRowVisible(self.res, m in ("multitaper", "welch"))
         self._res()
+
+    def n_freqs(self):
+        """Nombre de fréquences entre f min et f max avec ces réglages."""
+        m = self.method.currentData()
+        span = self.w["fmax"].value() - self.w["fmin"].value()
+        if m == "multitaper":
+            step = 1 / max(self.w["win"].value(), 1e-9)
+        elif m == "welch":
+            step = 1 / max(min(self.w["welch_sub"].value(), self.w["win"].value()), 1e-9)
+        else:
+            step = max(self.w["df"].value(), 1e-9)
+        return int(span / step) + 1 if span > 0 else 0
 
     def _res(self):
         from ..core.spectral import mt_tapers
         m = self.method.currentData()
         win = self.w["win"].value()
+        txt = ""
         if m == "multitaper":
             nw = self.w["nw"].value()
-            self.res.setText(f"± {nw / max(win, 1e-9):.3g} Hz · {mt_tapers(nw)} tapers")
+            txt = f"± {nw / max(win, 1e-9):.3g} Hz · {mt_tapers(nw)} tapers"
         elif m == "welch":
             sub = min(self.w["welch_sub"].value(), win)
-            self.res.setText(f"{1 / max(sub, 1e-9):.3g} Hz · {max(1, int(2 * win / max(sub, 1e-9)) - 1)} "
-                             f"{tr('sous-fenêtres')}")
+            txt = f"{1 / max(sub, 1e-9):.3g} Hz · {max(1, int(2 * win / max(sub, 1e-9)) - 1)} {tr('sous-fenêtres')}"
+        n = self.n_freqs()
+        bad = n < 2
+        if bad:
+            txt = f"⚠ {tr('moins de 2 fréquences entre f min et f max : rien à afficher')}"
+        self.res.setText(txt)
+        self.res.setStyleSheet("color:#f7768e;" if bad else "color:#7f88b5;")
+        self.form.setRowVisible(self.res, bool(txt))
 
     def visible_keys(self):
         return [k for k, sp in self.w.items() if self.form.isRowVisible(sp)]

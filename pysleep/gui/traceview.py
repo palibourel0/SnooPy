@@ -269,6 +269,7 @@ class TraceView(pg.PlotWidget):
         f = QFont(self.font())
         f.setPointSizeF(max(6.5, f.pointSizeF() - 1.5))
         self.raxis.setStyle(tickLength=4, tickFont=f)
+        self.laxis.setStyle(tickFont=f)                      # noms des voies : même petite police
         self.raxis.setWidth(64)
         self.raxis.setTextPen(pg.mkPen("#7f88b5"))
         self.sep_curve = FastCurve(pen=pg.mkPen((86, 95, 137, 70), width=1))
@@ -465,16 +466,15 @@ class TraceView(pg.PlotWidget):
         geo = self.geo
         sel = set(map(id, self.ctx.selected))
         fm = QFontMetrics(self.laxis.style.get("tickFont") or self.font())
-        labels = []
-        for l, *_r in geo:
-            mark = "▸ " if id(l) in sel else ""
-            pre = {"tf": "≋ ", "map": "▦ "}.get(l.mode) or ("≡ " if l.kind == "overlay" else "")
-            filt = " ƒ" if any(t.spec["op"] in PROCESS for t in l.traces) else ""
-            labels.append(f"{mark}{pre}{l.name}{filt}")
-        width = min(130, max(50, max((fm.horizontalAdvance(t) for t in labels), default=50) + 10))
+        # noms seuls (la sélection est surlignée ; filtre / type sont dans la liste des voies)
+        labels = [l.name for l, *_r in geo]
+        from .dialogs import settings
+        cap = int(settings().value("lane_label_px", 80, type=int))
+        width = min(cap, max(36, max((fm.horizontalAdvance(t) for t in labels), default=36) + 8))
         self.laxis.setWidth(width)
-        self.laxis.setTicks([[(g[3], fm.elidedText(t, Qt.ElideMiddle, width - 12))
+        self.laxis.setTicks([[(g[3], fm.elidedText(t, Qt.ElideRight, width - 6))
                               for g, t in zip(geo, labels)], []])
+        del sel
 
         # échelle Y à droite : max en haut / min en bas (ou ±x si bande basse) ; Hz pour le TF
         total_h = (0.5 - geo[-1][2]) if geo else 1
@@ -485,7 +485,14 @@ class TraceView(pg.PlotWidget):
             if l.mode == "tf":
                 p = l.tf or {}
                 a, b = p.get("fmin", 0), p.get("fmax", 0)
-                rt += [(top - 0.12 * h, f"{b:g} Hz"), (bot + 0.12 * h, f"{a:g} Hz")] if big else [(c, f"{a:g}–{b:g} Hz")]
+                res = 1 / max(float(p.get("win", 2.0)), 1e-9) if p.get("method", "multitaper") in ("multitaper", "welch") \
+                    else float(p.get("df", 0.25))
+                if b - a < res:                                # aucune fréquence à afficher : le signaler
+                    rt += ([(top - 0.12 * h, f"⚠ {b:g} Hz"), (bot + 0.12 * h, f"{a:g} Hz")] if big
+                           else [(c, "⚠ Hz")])
+                else:
+                    rt += ([(top - 0.12 * h, f"{b:g} Hz"), (bot + 0.12 * h, f"{a:g} Hz")] if big
+                           else [(c, f"{a:g}–{b:g} Hz")])
                 continue
             from .display import fmt_num, unit_prefix
             lo, hi = l.range

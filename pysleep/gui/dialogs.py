@@ -49,6 +49,9 @@ class SettingsDialog(QDialog):
         for k, lbl in (("auto", "Automatique (µV / mV / V selon l'amplitude)"), ("µ", "µV"), ("m", "mV"), ("", "V")):
             self.amp.addItem(tr(lbl), k)
         self.amp.setCurrentIndex(max(0, self.amp.findData(s.value("amp_unit", "µ"))))
+        self.label_px = QSpinBox(minimum=36, maximum=200, value=int(s.value("lane_label_px", 80, type=int)),
+                                 suffix=" px")
+        self.label_px.setToolTip(tr("Les noms plus longs sont abrégés à la fin"))
         self.rscale = QCheckBox(tr("Échelle Y à droite des tracés"))
         self.rscale.setChecked(s.value("right_scale", True, type=bool))
         self.gl = QCheckBox(tr("Accélération OpenGL (expérimental)"))
@@ -84,7 +87,8 @@ class SettingsDialog(QDialog):
             return w
         self.tabs = QTabWidget()
         self.tabs.addTab(page([("Langue (au prochain démarrage)", self.lang), ("", self.details)]), tr("Général"))
-        self.tabs.addTab(page([("Unité d'amplitude", self.amp), ("", self.rscale), ("", self.gl)]), tr("Affichage"))
+        self.tabs.addTab(page([("Unité d'amplitude", self.amp), ("Largeur max. des noms de voies", self.label_px),
+                               ("", self.rscale), ("", self.gl)]), tr("Affichage"))
         self.tabs.addTab(page([("Époques scorées", self.sstyle), ("Hauteur du bandeau", self.band_px),
                                ("Intensité de l'ombrage", self.shade)]), tr("Scorage"))
         self.tabs.addTab(page([("Hypnogramme", self.hyp), ("", self.nav_events), ("", self.nav_files),
@@ -113,6 +117,7 @@ class SettingsDialog(QDialog):
         s.setValue("right_scale", self.rscale.isChecked())
         s.setValue("opengl", self.gl.isChecked())
         s.setValue("amp_unit", self.amp.currentData())
+        s.setValue("lane_label_px", self.label_px.value())
         from .display import set_amp_prefix
         set_amp_prefix(self.amp.currentData())
         s.setValue("score/style", self.sstyle.currentData())

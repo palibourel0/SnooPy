@@ -32,9 +32,11 @@ def pump(n=20):
 w = MainWindow()
 w.resize(1700, 1050)
 w.show()
+w.save_view = lambda: None            # ne jamais toucher à la vue de l'utilisateur
 w.open_file(exp)
 pump(40)
 ctx, nav = w.ctx, w.nav
+nav.set_rows([])                      # partir d'un navigateur sans ligne (vue de l'utilisateur ignorée)
 ok("FullTFPanel" not in w.docks, "plus de panneau TF séparé")
 L = {l.name: l for l in ctx.lanes}
 print("     voies :", ", ".join(L))

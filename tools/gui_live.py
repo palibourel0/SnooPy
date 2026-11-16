@@ -202,7 +202,8 @@ nvis = len(ctx.visible_lanes())
 ok(len(ticks) >= nvis, f"échelle Y : {len(ticks)} étiquettes pour {nvis} voies visibles ; largeur {tv.raxis.width():.0f} px")
 from PySide6.QtGui import QFontMetrics  # noqa: E402
 fm = QFontMetrics(tv.raxis.style.get("tickFont") or tv.font())
-ok(all(fm.horizontalAdvance(t) + 8 <= tv.raxis.width() for _y, t in ticks), "toutes les étiquettes tiennent dans l'axe")
+too_wide = [t for _y, t in ticks if fm.horizontalAdvance(t) + 8 > tv.raxis.width()]
+ok(not too_wide, f"toutes les étiquettes tiennent dans l'axe {too_wide}")
 print("     ", [t for _y, t in ticks][:8])
 w.grab().save(os.path.join(out, "live_scales.png"))
 ctx.rec._tracks_meta_changed = False

@@ -23,7 +23,7 @@ os.makedirs(out, exist_ok=True)
 st = QSettings("PySleep", "PySleep")
 backup = {k: st.value(k) for k in ("nav/hyp_colors", "nav/hyp_steps", "nav/events", "nav/files", "nav/videos",
                                    "amp_unit", "score/style", "score/band_px", "score/shade_pct", "language",
-                                   "show_details", "right_scale", "opengl")}
+                                   "show_details", "right_scale", "opengl", "lane_label_px")}
 app = QApplication([])
 theme.apply(app)
 ok = lambda c, m: print(("OK   " if c else "ÉCHEC ") + m)  # noqa: E731

@@ -181,9 +181,22 @@ class MainWindow(QMainWindow):
                                   tip=tr("Signaux bornés à leur bande (Alt+C)"))
         self.clip_act.setChecked(True)
         tb.addAction(self.clip_act)
-        self.rel_act = self._act(tr("⏱ Relatif"), self._toggle_relative, "Alt+T", checkable=True,
-                                 tip=tr("Heure d'horloge / temps écoulé (Alt+T)"))
-        tb.addAction(self.rel_act)
+        from .timeaxis import MODES
+        self.time_combo = QComboBox()
+        for k, lbl in MODES:
+            self.time_combo.addItem("⏱ " + tr(lbl), k)
+        self.time_combo.setToolTip(tr("Affichage du temps (Alt+T : mode suivant)"))
+        self.time_combo.activated.connect(lambda i: self._set_time_mode(self.time_combo.itemData(i)))
+        tb.addWidget(self.time_combo)
+        from PySide6.QtWidgets import QLineEdit
+        self.goto = QLineEdit()
+        self.goto.setMaximumWidth(150)
+        self.goto.setClearButtonEnabled(True)
+        self.goto.returnPressed.connect(self._goto)
+        tb.addWidget(self.goto)
+        self._act("", lambda: self._set_time_mode(None), "Alt+T")          # mode suivant
+        self._act("", lambda: (self.goto.setFocus(), self.goto.selectAll()), "Ctrl+G")
+        self._goto_hint()
         # raccourcis sans bouton
         self._act("", lambda: self.step_epoch(-1), "Left")
         self._act("", lambda: self.step_epoch(1), "Right")
@@ -232,7 +245,8 @@ class MainWindow(QMainWindow):
                                                      lambda: self.open_settings("navigator"))))
         v.addSeparator()
         v.addAction(self.clip_act)
-        v.addAction(self.rel_act)
+        tm = v.addMenu(tr("Affichage du temps"))
+        tm.aboutToShow.connect(lambda: self._time_menu(tm))
         am = v.addMenu(tr("Unité d'amplitude"))
         am.aboutToShow.connect(lambda: self._amp_menu(am))
         v.addAction(self._act(tr("Échelle automatique (Alt+A)"), self.trace.autoscale_all))
@@ -538,9 +552,7 @@ class MainWindow(QMainWindow):
         if sess.get("geometry"):
             self.restoreGeometry(QByteArray(base64.b64decode(sess["geometry"])))
         QTimer.singleShot(0, self._check_layout)
-        rel = bool(sess.get("relative", False))
-        self.rel_act.setChecked(rel)
-        self._toggle_relative(rel)
+        self._set_time_mode(sess.get("time_mode") or ("hms" if sess.get("relative") else "clock"))
         self.setWindowTitle(f"PySleep — {os.path.basename(path)}")
         n = len(rec.channels)
         info = (f"{os.path.basename(path)} · {rec.meta.get('format', '')} · "
@@ -561,7 +573,7 @@ class MainWindow(QMainWindow):
                            [track_to_json(t) for t in rec.tracks]),
                 "window": self.ctx.t1 - self.ctx.t0, "t0": self.ctx.t0, "cursor": self.ctx.cursor,
                 "clip": self.trace.clip,
-                "relative": self.rel_act.isChecked(),
+                "time_mode": self.time_combo.currentData(),
                 "nav_rows": self.nav.rows_to_json(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),
                 "geometry": base64.b64encode(bytes(self.saveGeometry())).decode()}
@@ -587,8 +599,10 @@ class MainWindow(QMainWindow):
         day = fmt_day_range(st, t0, t1)
         self.lbl_view.setText(f"{day}  {fmt_clock(st, t0, ms=False)} → {fmt_clock(st, t1, ms=False)}  "
                               f"({fmt_duration(round(w, 3))})")
-        if st is not None:
-            self.trace.taxis.setLabel(day, color="#a9b1d6")
+        from .timeaxis import axis_label
+        lbl = day or axis_label()
+        if st is not None or lbl:
+            self.trace.taxis.setLabel(lbl, color="#a9b1d6")
         i = min(range(len(WINDOWS)), key=lambda k: abs(WINDOWS[k] - w))
         cb = self.win_combo
         cb.blockSignals(True)
@@ -627,22 +641,68 @@ class MainWindow(QMainWindow):
         day = ""
         if c.rec and c.rec.start and not timeaxis.RELATIVE:
             day = fmt_day(c.rec.start + __import__("datetime").timedelta(seconds=t), year=False) + " "
-        elif c.rec and c.rec.start:
+        elif c.rec and c.rec.start and timeaxis.MODE == "hms":
             day = f"{tr('Jour')} {int(t // 86400) + 1} "
         self.lbl_cursor.setText("⌖ " + day + fmt_clock(c.rec.start if c.rec else None, t))
 
-    def _toggle_relative(self, on):
-        """Temps écoulé depuis le début (« +10:05:23 », « Jour 2 ») au lieu de l'heure
-        d'horloge : axes, navigateur, barre d'état, position du curseur."""
+    def _set_time_mode(self, m=None):
+        """Affichage du temps (heure d'horloge, ou depuis le début en h:min:s / h / min / s)
+        pour tous les affichages : axes, navigateur, barre d'état, curseur, « Aller à ».
+        m=None : mode suivant (Alt+T)."""
         from . import timeaxis
-        timeaxis.set_relative(on)
+        keys = [k for k, _l in timeaxis.MODES]
+        if m is None:
+            m = keys[(keys.index(timeaxis.MODE) + 1) % len(keys)]
+        timeaxis.set_mode(m)
+        self.time_combo.blockSignals(True)
+        self.time_combo.setCurrentIndex(keys.index(timeaxis.MODE))
+        self.time_combo.blockSignals(False)
         for ax in (self.trace.taxis, self.nav.taxis):
-            ax.relative = bool(on)
+            ax.relative = timeaxis.RELATIVE
             ax.picture = None
             ax.update()
+        self._goto_hint()
         if self.ctx.rec is not None:
             self._on_view(self.ctx.t0, self.ctx.t1)
             self._show_cursor(self.ctx.cursor)
+
+    def _toggle_relative(self, on):          # compatibilité (ancien bouton)
+        self._set_time_mode("hms" if on else "clock")
+
+    def _time_menu(self, m):
+        from PySide6.QtGui import QActionGroup
+
+        from . import timeaxis
+        m.clear()
+        g = QActionGroup(m)
+        for k, lbl in timeaxis.MODES:
+            a = m.addAction(tr(lbl), lambda k=k: self._set_time_mode(k))
+            a.setCheckable(True)
+            a.setChecked(k == timeaxis.MODE)
+            g.addAction(a)
+
+    def _goto_hint(self):
+        from .timeaxis import goto_hint
+        self.goto.setPlaceholderText(f"{tr('Aller à')}…  {tr(goto_hint())}")
+        self.goto.setToolTip(f"{tr('Aller à un instant (Ctrl+G), au format de l affichage du temps')} : "
+                             f"{tr(goto_hint())}")
+        self.goto.setStyleSheet("")
+
+    def _goto(self):
+        from .timeaxis import parse_time
+        c = self.ctx
+        if c.rec is None:
+            return
+        t = parse_time(self.goto.text(), c.rec.start, near=(c.t0 + c.t1) / 2)
+        if t is None or not (0 <= t <= c.rec.duration):
+            self.goto.setStyleSheet("border: 1px solid #f7768e;")
+            self.statusBar().showMessage(tr("Valeur non reconnue ou hors de l'enregistrement"), 4000)
+            return
+        self.goto.setStyleSheet("")
+        w = c.t1 - c.t0
+        c.set_view(t - w / 2, t + w / 2)
+        c.set_cursor(t)
+        self.trace.setFocus()
 
     def _on_pyr_progress(self, name, f):
         self._pyr_prog[name] = f
