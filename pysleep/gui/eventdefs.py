@@ -316,19 +316,19 @@ class EventDefinitionsDialog(QDialog):
         if bad:
             QMessageBox.warning(self, self.windowTitle(), tr("À corriger avant d'appliquer") + " : " + ", ".join(bad))
             return False
-        # pistes armées au clavier : aucune touche en double entre elles (avec les nouvelles définitions)
-        armed = [t for t in self.sc.keyboard_tracks() if id(t) in self.work]
+        # pistes actives (clavier) : aucune touche en double entre elles (avec les nouvelles définitions)
+        actives = [t for t in self.sc.keyboard_tracks() if id(t) in self.work]
         clashes = []
-        for i, a in enumerate(armed):
+        for i, a in enumerate(actives):
             sa = [s for _o, s in self.work[id(a)] if s.key]
-            for b in armed[i + 1:]:
+            for b in actives[i + 1:]:
                 for s in sa:
                     for _o, so in self.work[id(b)]:
                         if so.key and so.key.lower() == s.key.lower():
                             clashes.append(f"« {s.key} » : {s.label} ({a.name}) / {so.label} ({b.name})")
         if clashes:
             QMessageBox.warning(self, self.windowTitle(),
-                                tr("Touche déjà utilisée par une piste armée") + " :\n" + "\n".join(clashes[:12]))
+                                tr("Touche déjà utilisée par une piste active") + " :\n" + "\n".join(clashes[:12]))
             return False
         changed = 0
         for t in self.tracks:

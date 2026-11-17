@@ -135,8 +135,31 @@ def ask(parent, title, fields, choices=None):
 
 # ---------------------------------------------------------------------------
 # application des traitements
-def _retarget(ctx, lane, fn):
-    """Remplace la spec de chaque trace par fn(spec) ; échelle recalculée."""
+# traitements qui gardent la nature du signal (même unité, même ordre de grandeur) :
+# la plage choisie par l'utilisateur est conservée
+SHAPE_OPS = {"filter", "movavg", "dcremove", "despike"}
+
+
+def _removes_dc(spec) -> bool:
+    """Le traitement retire la composante continue (passe-haut, passe-bande, retrait DC)."""
+    from ..core.derived import process_chain
+    for c in process_chain(spec):
+        if c["op"] == "dcremove" or (c["op"] == "filter" and (c.get("p") or {}).get("type") in ("hp", "bp")):
+            return True
+    return False
+
+
+def keeps_scale(old_spec, new_spec) -> bool:
+    from ..core.derived import process_chain
+    ops = {c["op"] for c in process_chain(old_spec) + process_chain(new_spec)}
+    return ops <= SHAPE_OPS
+
+
+def _retarget(ctx, lane, fn, keep_scale=False):
+    """Remplace la spec de chaque trace par fn(spec). Échelle recalculée, sauf keep_scale et
+    traitements de même nature (filtre, retrait de pics...) : la plage de la voie est gardée
+    (recentrée sur 0 si le traitement retire la composante continue)."""
+    old = lane.traces[0].spec if lane.traces else None
     for t in lane.traces:
         spec = fn(t.spec)
         ch = ctx.factory.channel(spec)
@@ -149,6 +172,10 @@ def _retarget(ctx, lane, fn):
         lane.traces[0].color = spec_color(lane.traces[0].spec, ctx.factory, ctx.rec)   # groupe d'origine
     if len(lane.traces) == 1 and not lane.user_named:
         lane.name = spec_label(base_spec(lane.traces[0].spec))      # nom court : les filtres sont signalés par « ƒ »
+    if keep_scale and old is not None and lane.amp > 0 and keeps_scale(old, lane.traces[0].spec):
+        if _removes_dc(lane.traces[0].spec):
+            lane.base = 0.0                 # même amplitude, centrée (plus de composante continue)
+        return
     lane.amp, lane.gain = 0.0, 1.0          # nouvelle échelle auto
 
 

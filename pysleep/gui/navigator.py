@@ -241,6 +241,7 @@ class Navigator(QWidget):
     shiftRequested = Signal(object, object, float)   # groupe / caméra, fichier (ou None), recalage (s)
     lockToggled = Signal(object)                     # groupe / caméra
     shiftReset = Signal(object)                      # groupe / caméra : retour à l'origine
+    videoRemoveRequested = Signal(object, object)    # caméra, fichier vidéo (None = toute la caméra)
 
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
@@ -531,6 +532,14 @@ class Navigator(QWidget):
             for a_, b_ in ov[:30]:
                 sub.addAction(f"{fmt_clock(self.ctx.rec.start, a_)}  ({b_ - a_:.3f} s)", lambda a_=a_: self.ctx.set_view(
                                   a_ - (self.ctx.t1 - self.ctx.t0) / 2, a_ + (self.ctx.t1 - self.ctx.t0) / 2))
+        # caméra déverrouillée : on peut retirer une vidéo (ou la caméra) de l'enregistrement
+        if is_video and not locked:
+            m.addSeparator()
+            if one is not None:
+                m.addAction(f"✕ {tr('Retirer la vidéo')} {os.path.basename(one.path)[:40]}…",
+                            lambda: self.videoRemoveRequested.emit(target, one))
+            m.addAction(f"✕ {tr('Retirer la caméra')} {target.name} ({len(files)} {tr('vidéo(s)')})…",
+                        lambda: self.videoRemoveRequested.emit(target, None))
 
     # ------------------------------------------------------------------ échelle (colonne de droite)
     def _scale_width(self, on):
@@ -784,6 +793,7 @@ class Navigator(QWidget):
             ha, hb = 0.0, rec.duration
         hspan = (max(0.0, ha), min(rec.duration, hb), self._px())
         self._hyp_span = hspan
+        px2 = 2.0 * (hspan[1] - hspan[0]) / max(1, hspan[2])    # 2 pixels, en secondes, au zoom actuel
         epochs = [t for t in rec.tracks if t.kind == "Epoch" and t.name not in self.hidden_tracks]
         n_steps = 0
         for ep in epochs:
@@ -835,18 +845,26 @@ class Navigator(QWidget):
         for tr_ in [t for t in rec.tracks if t.name not in self.hidden_tracks]:
             if tr_.kind == "Event":
                 y0, y1 = lane(tr_.name[:12])
-                # aperçu au pixel : des centaines de milliers d'événements restent instantanés
-                for a, b, code in tr_.overview(hspan[0], hspan[1], hspan[2]):
+                # aperçu au pixel (des centaines de milliers d'événements restent instantanés) ;
+                # un état par tranche de hauteur : deux états qui se chevauchent restent visibles
+                from .scoring import event_slots
+                slots = event_slots(tr_)
+                h = (y1 - y0) / max(1, len(slots))
+                for code, (k, _n) in slots.items():
                     st = tr_.state(code)
-                    rects.append((a, b, y0, y1, st.color if st else "#808080"))
+                    col = st.color if st else "#808080"
+                    s0 = y0 + k * h
+                    for a, b, _c in tr_.overview(hspan[0], hspan[1], hspan[2], codes=[code]):
+                        rects.append((a, b, s0, s0 + h, col))
             elif tr_.kind == "Marker":
+                # un marqueur est un instant : trait de 2 pixels quel que soit le zoom (pas une durée)
                 y0, y1 = lane(tr_.name[:12])
                 for m in tr_.markers:
                     st = tr_.state(m.code)
-                    rects.append((m.time, m.time + rec.duration / 2000, y0, y1, st.color if st else "#e0af68"))
+                    rects.append((m.time, m.time + px2, y0, y1, st.color if st else "#e0af68"))
         self._sync_rows = []
         self._grp_rows = []
-        min_w = rec.duration / 1500                     # une superposition brève reste visible
+        min_w = px2                                     # une superposition brève reste visible (2 px)
         if self.opt("files") and rec.groups:
             # une ligne par groupe d'acquisition (nom à gauche) : un groupe absent ou
             # incomplet se voit tout de suite (fond gris = pas de données) ; rouge = deux

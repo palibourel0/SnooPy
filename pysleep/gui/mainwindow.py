@@ -42,7 +42,7 @@ Ctrl+L / Ctrl+Maj+L : charger / enregistrer un layout
 Scorage : touche d'un état = scorer l'époque puis avancer · Alt+E : fenêtre = 1 époque
   (les touches de scorage sont prioritaires sur les raccourcis sans modificateur)
   Maj+glisser = nouvel événement · Maj+clic = marqueur · Maj+clic droit = supprimer
-  Ctrl+Z : annuler · Ctrl+S : enregistrer"""
+  Ctrl+Z : annuler · Ctrl+S : enregistrer · Ctrl+E : liste des événements"""
 
 WINDOWS = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800, 3600, 2 * 3600, 4 * 3600, 8 * 3600,
            12 * 3600, 24 * 3600, 48 * 3600]
@@ -73,6 +73,7 @@ class MainWindow(QMainWindow):
         self.nav.shiftRequested.connect(self.apply_time_shift)
         self.nav.lockToggled.connect(self.toggle_sync_lock)
         self.nav.shiftReset.connect(lambda t: self.apply_time_shift(t, None, None))
+        self.nav.videoRemoveRequested.connect(self.remove_video)
         self.ctx.sync.dialogRequested.connect(self.open_sync)
         self.setCorner(Qt.BottomLeftCorner, Qt.BottomDockWidgetArea)
         self.setCorner(Qt.BottomRightCorner, Qt.BottomDockWidgetArea)
@@ -231,7 +232,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu(tr("Fichier"))
         m.addAction(self._act(tr("Ouvrir…"), self.open_dialog, "Ctrl+O"))
         m.addAction(self._act(tr("Importer (Phynitty : .bin + .cfg)…"), self.import_dialog, "Ctrl+I"))
-        m.addAction(self._act(tr("Ajouter des vidéos…"), self.add_videos_dialog))
+        m.addAction(self._act(tr("Vidéos (ajouter / retirer)…"), self.add_videos_dialog))
         m.addAction(self._act(tr("Convertir d'anciens EXP (v1)…"), self.convert_dialog))
         self.recent_menu = m.addMenu(tr("Récents"))
         self._fill_recent()
@@ -280,6 +281,7 @@ class MainWindow(QMainWindow):
         self.m_score.aboutToShow.connect(self._fill_score_menu)
         an = mb.addMenu(tr("Analyse"))
         an.addAction(tr("Quantification des états…") + "\tF6", self.quantification)
+        an.addAction(tr("Spectres par état…"), self.state_spectra)
         # --- GPS : traces de position (CSV) et carte
         self.m_gps = mb.addMenu("GPS")
         self.m_gps.aboutToShow.connect(self._fill_gps_menu)
@@ -296,6 +298,7 @@ class MainWindow(QMainWindow):
         self._act("", self._rename_selected, "F2")
         self._act("", lambda: self.ctx.scoring.undo(), "Ctrl+Z")
         self._act("", self.track_manager, "Ctrl+T")
+        self._act("", self.event_list, "Ctrl+E")
         self._act("", self.quantification, "F6")
         self._act("", self.save_scoring, "Ctrl+S")
         self._act("", lambda: self.ctx.scoring.epoch_view(), "Alt+E")
@@ -374,20 +377,26 @@ class MainWindow(QMainWindow):
         m.clear()
         sc = self.ctx.scoring
         d = self.docks.get("ScoringPanel")
-        from .scoring import TrackManager
-        # pistes
-        am = m.addMenu(tr("Piste active"))
+        from .scoring import TrackManager, show_event_list, toggle_active
+        # pistes actives = scorées au clavier (plusieurs, sans touche en double)
+        am = m.addMenu(tr("Pistes actives (clavier)"))
         am.setEnabled(bool(sc.tracks))
+        am.setToolTipsVisible(True)
         for t in sc.tracks:
-            a = am.addAction(t.name, lambda t=t: sc.set_active(t))
+            a = am.addAction(t.name, lambda t=t: toggle_active(sc, t, not sc.is_active(t), self))
             a.setCheckable(True)
-            a.setChecked(t is sc.active)
+            a.setChecked(sc.is_active(t))
+            a.setToolTip(tr("Ses touches scorent au clavier ; plusieurs pistes possibles, sans touche en double"))
+        a = m.addAction(tr("Liste des événements…") + "\tCtrl+E", lambda: show_event_list(sc, self))
+        a.setEnabled(any(t.kind in ("Event", "Marker") for t in sc.tracks))
         im = m.addMenu(tr("Importer"))
         im.setEnabled(self.ctx.rec is not None)
         im.addAction(tr("Hypnogramme (.exp)…"), lambda: sc.import_hypnogram(self))
         im.addAction(tr("Événements (.mat)…"), lambda: sc.import_events(self))
         im.addAction(tr("Piste PySleep (.events.tsv / .markers.tsv)…"), lambda: sc.import_track_files(self))
         im.addAction(tr("Projet BORIS (.boris)…"), lambda: self._import_boris())
+        im.addAction(tr("Événements BORIS (.csv)…"), lambda: __import__("pysleep.gui.boriscsvdlg", fromlist=["x"])
+                     .import_boris_csv_dialog(sc, self))
         # nouvelle piste, renommer, époque, propriétés, décalage, dupliquer, supprimer
         m.addAction(tr("Gestionnaire des pistes d'événements…") + "\tCtrl+T", lambda: TrackManager(sc, self).exec())
         a = m.addAction(tr("Définitions des événements…"), self.event_definitions)
@@ -415,6 +424,8 @@ class MainWindow(QMainWindow):
         m = self.m_tools
         m.clear()
         a = m.addAction(tr("Générer une vidéo…"), self.video_generation)
+        a.setEnabled(self.ctx.rec is not None)
+        a = m.addAction(tr("Détection d'artefacts…"), self.artefact_detection)
         a.setEnabled(self.ctx.rec is not None)
 
     def _fill_gps_menu(self):
@@ -463,6 +474,12 @@ class MainWindow(QMainWindow):
         if d is not None:
             d.widget().refresh_tracks()
 
+    def artefact_detection(self):
+        if self.ctx.rec is None:
+            return
+        from .artefactdlg import ArtefactDialog
+        ArtefactDialog(self.ctx, self).exec()
+
     def video_generation(self):
         if self.ctx.rec is None:
             return
@@ -474,6 +491,26 @@ class MainWindow(QMainWindow):
         self._quant = QuantWindow(self.ctx, self)
         self._quant.show()
         self._quant.raise_()
+
+    def state_spectra(self):
+        """Analyse ▸ Spectres par état (fenêtre non modale, une par enregistrement ouvert)."""
+        if self.ctx.rec is None:
+            return
+        if not any(t.kind == "Epoch" for t in self.ctx.rec.tracks):
+            QMessageBox.information(self, tr("Spectres par état"), tr("Il faut un hypnogramme (piste d'époques)."))
+            return
+        from .statespectrumdlg import StateSpectrumDialog
+        d = getattr(self, "_statespec", None)
+        if d is None or d.rec is not self.ctx.rec:
+            d = self._statespec = StateSpectrumDialog(self.ctx, self)
+        d.show()
+        d.raise_()
+
+    def event_list(self):
+        """Scorage > Liste des événements (Ctrl+E)."""
+        if self.ctx.rec is not None:
+            from .scoring import show_event_list
+            show_event_list(self.ctx.scoring, self)
 
     def track_manager(self):
         if self.ctx.rec is not None:
@@ -487,7 +524,7 @@ class MainWindow(QMainWindow):
         c = self.ctx
         if c.rec is None:
             return
-        tr_ = c.scoring.active if isinstance(c.scoring.active, EpochTrack) else             next((t for t in c.rec.tracks if isinstance(t, EpochTrack)), None)
+        tr_ = c.scoring.active_epoch() or next((t for t in c.rec.tracks if isinstance(t, EpochTrack)), None)
         if tr_ is None:
             self.trace.scroll(n)
             return
@@ -1186,12 +1223,26 @@ class MainWindow(QMainWindow):
         d = AddVideosDialog(self.ctx.rec, self)
         if not d.exec():
             return
-        cam_name, files = d.chosen()
-        if not files:
+        cam_name, files, removed = d.chosen()
+        if not files and not removed:
+            return
+        if removed and QMessageBox.question(
+                self, tr("Vidéos de l'enregistrement"),
+                f"{tr('Retirer')} {len(removed)} {tr('vidéo(s)')} {tr('de l enregistrement ?')}\n\n"
+                + "\n".join(os.path.basename(f.path) for _c, f in removed[:12])
+                + "\n\n" + tr("Le .exp ne la référencera plus ; le fichier vidéo reste sur le disque "
+                              "(Fichier > Ajouter des vidéos pour la remettre)."),
+                QMessageBox.Yes | QMessageBox.Cancel) != QMessageBox.Yes:
             return
         from ..io.exp import save_exp
         rec = self.ctx.rec
-        add_videos(rec, cam_name, files)
+        for cam, f in removed:                       # retirées de l'enregistrement (fichiers gardés)
+            if f in cam.files:
+                cam.files.remove(f)
+            if not cam.files and cam in rec.videos:
+                rec.videos.remove(cam)
+        if files:
+            add_videos(rec, cam_name, files)
         try:
             save_exp(rec, save_tracks=False)
         except OSError as e:
@@ -1202,7 +1253,40 @@ class MainWindow(QMainWindow):
             dv.widget()._on_open(rec)
         self.nav._draw()
         self.ctx.cursorMoved.emit(self.ctx.cursor)
-        self.statusBar().showMessage(f"{len(files)} {tr('vidéo(s) ajoutée(s) à')} {cam_name}", 8000)
+        self.ctx.sync.changed.emit()
+        msg = []
+        if files:
+            msg.append(f"{len(files)} {tr('vidéo(s) ajoutée(s) à')} {cam_name}")
+        if removed:
+            msg.append(f"{len(removed)} {tr('vidéo(s)')} {tr('retirée de l enregistrement')}")
+        self.statusBar().showMessage(" · ".join(msg), 8000)
+
+    def remove_video(self, cam, f=None):
+        """Retire une vidéo (ou toute la caméra) de l'enregistrement : le .exp ne la référence
+        plus ; le fichier vidéo n'est PAS supprimé du disque. Caméra déverrouillée seulement."""
+        if not self._sync_writable() or getattr(cam, "locked", True):
+            return
+        rec = self.ctx.rec
+        what = (f"{tr('la vidéo')} « {os.path.basename(f.path)} »" if f is not None
+                else f"{tr('la caméra')} « {cam.name} » ({len(cam.files)} {tr('vidéo(s)')})")
+        if QMessageBox.question(self, tr("Retirer"),
+                                f"{tr('Retirer')} {what} {tr('de l enregistrement ?')}\n\n"
+                                + tr("Le .exp ne la référencera plus ; le fichier vidéo reste sur le disque "
+                                     "(Fichier > Ajouter des vidéos pour la remettre)."),
+                                QMessageBox.Yes | QMessageBox.Cancel) != QMessageBox.Yes:
+            return
+        from ..io.exp import save_exp
+        if f is not None and f in cam.files:
+            cam.files.remove(f)
+        if f is None or not cam.files:
+            rec.videos.remove(cam)
+        save_exp(rec, save_tracks=False)
+        d = self.docks.get("VideoPanel")
+        if d is not None:
+            d.widget()._on_open(rec)
+        self.nav._draw()
+        self.ctx.sync.changed.emit()
+        self.statusBar().showMessage(f"{what} {tr('retirée de l enregistrement')}", 8000)
 
     def open_sync(self):
         """Signals ▸ Synchronisation (non modale : on continue à marquer pendant qu'elle est ouverte)."""

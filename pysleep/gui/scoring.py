@@ -18,7 +18,7 @@ import os
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QObject, QRectF, Qt, Signal
+from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPicture
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView,
@@ -44,7 +44,8 @@ DEFAULT_STATES = {
 
 # ---------------------------------------------------------------------------
 class Scoring(QObject):
-    """Contrôleur : piste active, état courant, édition, annulation."""
+    """Contrôleur : pistes actives (scorées au clavier), piste courante, état courant,
+    édition, annulation."""
     changed = Signal()               # données de scorage modifiées
     activeChanged = Signal()
     pendingChanged = Signal()        # début d'événement posé au clavier (ou annulé)
@@ -52,8 +53,8 @@ class Scoring(QObject):
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
-        self.active = None
-        self.armed = []                  # pistes armées au clavier EN PLUS de la piste active
+        self.active = None               # piste courante (affichée dans le panneau Scoring), toujours active
+        self.actives = []                # pistes actives = scorées au clavier (plusieurs, sans touche en double)
         self.current_code = None         # état courant (pistes Event / Marker)
         self.pending = None              # (piste, code, début) : dernier événement ouvert au clavier (affichage)
         self.open_events = {}            # (id piste, code) -> début : événements ouverts (comme BORIS)
@@ -67,16 +68,17 @@ class Scoring(QObject):
 
     def _on_open(self, rec):
         self.undo_stack.clear()
-        self.armed = []
+        self.actives = []
         self.open_events = {}
         self.pending = None
         self.set_active(next((t for t in rec.tracks if t.kind == "Epoch"), rec.tracks[0] if rec.tracks else None))
 
-    # --- pistes armées au clavier (plusieurs à la fois, sans touche en double)
+    # --- pistes actives (scorées au clavier : plusieurs à la fois, sans touche en double)
     def keyboard_tracks(self):
-        """Pistes que les touches scorent : la piste active d'abord, puis les pistes armées."""
-        out = [self.active] if self.active is not None else []
-        return out + [t for t in self.armed if t is not self.active and t in self.tracks]
+        """Pistes que les touches scorent : la piste courante d'abord, puis les autres pistes actives."""
+        tracks = self.tracks
+        out = [self.active] if self.active is not None and self.active in tracks else []
+        return out + [t for t in self.actives if t is not self.active and t in tracks]
 
     @staticmethod
     def key_conflicts(track, others, states=None):
@@ -93,33 +95,72 @@ class Scoring(QObject):
                         out.append((s.key, s.label, o.name, so.label))
         return out
 
-    def is_armed(self, track):
-        return track is self.active or track in self.armed
+    def is_active(self, track):
+        return track is not None and (track is self.active or track in self.actives)
 
-    def set_armed(self, track, on) -> list:
-        """Arme / désarme une piste au clavier. Refus (renvoie les conflits) si une de ses
-        touches est déjà utilisée par une piste armée."""
-        if not on:
-            if track in self.armed:
-                self.armed.remove(track)
-                self.activeChanged.emit()
+    def active_epoch(self):
+        """L'hypnogramme actif — un seul à la fois : celui du cadre orange, des touches
+        d'époque et de l'avance automatique (même si la piste courante est une autre)."""
+        return next((t for t in self.keyboard_tracks() if isinstance(t, EpochTrack)), None)
+
+    def _drop_other_epochs(self, keep):
+        """Un seul hypnogramme actif : les autres sont désactivés (événements / marqueurs inchangés)."""
+        others = [t for t in self.actives if isinstance(t, EpochTrack) and t is not keep]
+        for t in others:
+            self.actives.remove(t)
+        if isinstance(self.active, EpochTrack) and self.active is not keep:
+            others.append(self.active)
+            self._set_current(keep)                       # la piste courante ne reste pas sur l'ancien
+        if others:
+            self.ctx.status.emit(f"{tr('Hypnogramme actif')} : {keep.name} — "
+                                 f"{tr('un seul à la fois (cadre orange)')}")
+        return others
+
+    def set_track_active(self, track, on) -> list:
+        """Active / désactive une piste (sans changer la piste courante, sauf si on la désactive).
+        Activation refusée (renvoie les conflits) si une de ses touches est déjà utilisée par une
+        piste active. La dernière piste active ne se désactive pas (renvoie [None])."""
+        if track is None:
             return []
-        conflicts = self.key_conflicts(track, self.keyboard_tracks())
-        if conflicts:
-            return conflicts
-        if track not in self.armed and track is not self.active:
-            self.armed.append(track)
+        if not on:
+            if not self.is_active(track):
+                return []
+            rest = [t for t in self.keyboard_tracks() if t is not track]
+            if not rest:
+                return [None]
+            if track in self.actives:
+                self.actives.remove(track)
+            if track is self.active:
+                self._set_current(rest[0])
+            self._drop_open(track)
+            self.activeChanged.emit()
+            self.changed.emit()
+            return []
+        if self.is_active(track):
+            return []
+        if isinstance(track, EpochTrack):                 # hypnogramme : remplace l'hypnogramme actif
+            others = [t for t in self.keyboard_tracks() if not isinstance(t, EpochTrack)]
+            conflicts = self.key_conflicts(track, others)
+            if conflicts:
+                return conflicts
+            self._drop_other_epochs(track)
+        else:
+            conflicts = self.key_conflicts(track, self.keyboard_tracks())
+            if conflicts:
+                return conflicts
+        self.actives.append(track)
+        if self.active is None:
+            self._set_current(track)
         self.activeChanged.emit()
+        self.changed.emit()
         return []
 
-    def set_active(self, track):
-        if track is not None:                   # la nouvelle piste active prime : on désarme ce qui entre en conflit
-            clash = [t for t in self.armed if t is not track and self.key_conflicts(track, [t])]
-            for t in clash:
-                self.armed.remove(t)
-            if clash:
-                self.ctx.status.emit(f"{tr('Désarmées (mêmes touches que la piste active)')} : "
-                                     + ", ".join(t.name for t in clash))
+    def _drop_open(self, track):
+        if any(k[0] == id(track) for k in self.open_events):
+            self.open_events = {k: v for k, v in self.open_events.items() if k[0] != id(track)}
+            self._pending_changed(track)
+
+    def _set_current(self, track):
         self.active = track
         if isinstance(track, EpochTrack) and self.ctx.rec is not None:
             track.ensure_covers(self.ctx.rec.duration)
@@ -127,6 +168,24 @@ class Scoring(QObject):
             codes = [s.code for s in track.states]
             if self.current_code not in codes:
                 self.current_code = codes[1] if len(codes) > 1 and track.kind == "Epoch" else codes[0]
+
+    def set_active(self, track):
+        """Rend la piste active ET courante (panneau Scoring) ; les pistes actives dont une
+        touche est la même sont désactivées (la nouvelle prime)."""
+        self.actives = [t for t in self.actives if t in self.tracks]
+        if isinstance(track, EpochTrack):
+            self._drop_other_epochs(track)
+        if track is not None:
+            clash = [t for t in self.actives if t is not track and self.key_conflicts(track, [t])]
+            for t in clash:
+                self.actives.remove(t)
+                self._drop_open(t)
+            if clash:
+                self.ctx.status.emit(f"{tr('Désactivées (mêmes touches que la piste choisie)')} : "
+                                     + ", ".join(t.name for t in clash))
+            if track not in self.actives:
+                self.actives.insert(0, track)
+        self._set_current(track)
         self.activeChanged.emit()
         self.changed.emit()
 
@@ -135,19 +194,29 @@ class Scoring(QObject):
         return any(t.dirty for t in self.tracks) or bool(rec is not None and getattr(rec, "_tracks_meta_changed", False))
 
     # --- annulation
-    def _snapshot(self, track):
+    @staticmethod
+    def _state_of(track):
         if isinstance(track, EpochTrack):
-            self.undo_stack.append((track, track.values.copy()))
-        elif isinstance(track, EventTrack):
-            self.undo_stack.append((track, list(track.events)))
-        elif isinstance(track, MarkerTrack):
-            self.undo_stack.append((track, list(track.markers)))
+            return track, track.values.copy()
+        if isinstance(track, EventTrack):
+            return track, list(track.events)
+        return track, list(track.markers)
+
+    def _snapshot(self, track):
+        self.undo_stack.append(self._state_of(track))
         del self.undo_stack[:-200]
 
-    def undo(self):
-        if not self.undo_stack:
-            return
-        track, data = self.undo_stack.pop()
+    def _snapshot_many(self, tracks):
+        """Une seule étape d'annulation pour plusieurs pistes (Ctrl+Z les restaure ensemble)."""
+        tracks = list(dict.fromkeys(tracks))
+        if len(tracks) == 1:
+            return self._snapshot(tracks[0])
+        if tracks:
+            self.undo_stack.append(("group", [self._state_of(t) for t in tracks]))
+            del self.undo_stack[:-200]
+
+    @staticmethod
+    def _restore(track, data):
         if isinstance(track, EpochTrack):
             track.values = data
         elif isinstance(track, EventTrack):
@@ -156,11 +225,18 @@ class Scoring(QObject):
         else:
             track.markers = data
         track.dirty = True
+
+    def undo(self):
+        if not self.undo_stack:
+            return
+        track, data = self.undo_stack.pop()
+        for t, d in (data if isinstance(track, str) else [(track, data)]):
+            self._restore(t, d)
         self.changed.emit()
 
     # --- clavier
     def state_for_key(self, text):
-        """(piste, état) de la touche, cherché dans la piste active puis les pistes armées."""
+        """(piste, état) de la touche, cherché dans la piste courante puis les autres pistes actives."""
         if not text:
             return None
         k = text.lower()
@@ -234,7 +310,7 @@ class Scoring(QObject):
         return c.cursor if c.t0 <= c.cursor < c.t1 else c.t0 + 1e-6
 
     def score_epoch(self, code, t=None, track=None):
-        tr_ = track if track is not None else self.active
+        tr_ = track if track is not None else self.active_epoch()
         if not isinstance(tr_, EpochTrack):
             return
         t = self.target_time() if t is None else t
@@ -250,8 +326,8 @@ class Scoring(QObject):
             c.set_cursor(b + (b - a) / 2)
 
     def epoch_view(self):
-        """Fenêtre = 1 époque, alignée sur la grille, curseur dedans."""
-        tr_ = self.active
+        """Fenêtre = 1 époque (de l'hypnogramme actif), alignée sur la grille, curseur dedans."""
+        tr_ = self.active_epoch()
         if not isinstance(tr_, EpochTrack):
             return
         a, b = tr_.epoch_bounds(self.target_time())
@@ -280,19 +356,85 @@ class Scoring(QObject):
         return m
 
     def remove_item(self, track, item):
-        self._snapshot(track)
-        track.remove(item)
+        self.remove_items([(track, item)], notify_tracks=False)
+
+    def remove_items(self, pairs, notify_tracks=True) -> int:
+        """Supprime des événements / marqueurs [(piste, élément)] : une seule étape d'annulation,
+        une seule passe par piste (rapide même pour des milliers d'éléments)."""
+        by_track = {}
+        for t, it in pairs:
+            by_track.setdefault(id(t), (t, set()))[1].add(id(it))
+        if not by_track:
+            return 0
+        self._snapshot_many([t for t, _ids in by_track.values()])
+        n = 0
+        for t, ids in by_track.values():
+            if isinstance(t, EventTrack):
+                before = len(t.events)
+                t.events = [e for e in t.events if id(e) not in ids]
+                t._reindex()
+                n += before - len(t.events)
+            elif isinstance(t, MarkerTrack):
+                before = len(t.markers)
+                t.markers = [m for m in t.markers if id(m) not in ids]
+                n += before - len(t.markers)
+            t.dirty = True
         self.changed.emit()
+        if notify_tracks:                         # liste des événements, panneaux (pas au clavier : rapide)
+            self.ctx.tracksChanged.emit()
+        return n
+
+    def edit_item(self, track, item, notify_tracks=True, **changes):
+        """Modifie un événement / marqueur (code, start, end, time, channel, comment) : l'élément
+        est REMPLACÉ par une copie modifiée, pour que Ctrl+Z restaure l'ancien. Début et fin sont
+        remis dans l'ordre. Renvoie le nouvel élément (ou None si rien n'a changé)."""
+        from dataclasses import replace
+        allowed = ("code", "start", "end", "channel", "comment") if isinstance(track, EventTrack) \
+            else ("code", "time", "comment")
+        changes = {k: v for k, v in changes.items() if k in allowed and getattr(item, k) != v}
+        if not changes:
+            return None
+        new = replace(item, **changes)
+        if isinstance(track, EventTrack):
+            if new.end < new.start:
+                new.start, new.end = new.end, new.start
+            if new.end - new.start < 1e-3:
+                return None
+        lst = track.events if isinstance(track, EventTrack) else track.markers
+        i = next((k for k, x in enumerate(lst) if x is item), None)
+        if i is None:
+            return None
+        self._snapshot(track)
+        lst = list(lst)                       # nouvelle liste : l'instantané garde l'ancienne intacte
+        lst[i] = new
+        if isinstance(track, EventTrack):
+            track.events = lst
+            if "start" in changes or "end" in changes:
+                track._reindex()
+            else:
+                track._ver += 1
+                track._arr = None
+        else:
+            track.markers = lst
+            if "time" in changes:
+                track.markers.sort(key=lambda m: m.time)
+        track.dirty = True
+        self.changed.emit()
+        if notify_tracks:
+            self.ctx.tracksChanged.emit()
+        return new
 
     def items_at(self, t, tol):
-        """(piste, élément) sous le temps t pour la piste active."""
-        tr_ = self.active
-        if isinstance(tr_, EventTrack):
-            return [(tr_, e) for e in tr_.at(t)]
-        if isinstance(tr_, MarkerTrack):
-            m = tr_.nearest(t)
-            return [(tr_, m)] if m is not None and abs(m.time - t) <= tol else []
-        return []
+        """(piste, élément) sous le temps t, dans les pistes actives (la courante d'abord)."""
+        out = []
+        for tr_ in self.keyboard_tracks():
+            if isinstance(tr_, EventTrack):
+                out += [(tr_, e) for e in tr_.at(t)]
+            elif isinstance(tr_, MarkerTrack):
+                m = tr_.nearest(t)
+                if m is not None and abs(m.time - t) <= tol:
+                    out.append((tr_, m))
+        return out
 
     def item_menu(self, menu: QMenu, t, tol, parent=None):
         items = self.items_at(t, tol)
@@ -309,19 +451,14 @@ class Scoring(QObject):
             def comment(track=track, it=it):
                 txt, ok = QInputDialog.getText(parent, tr("Commentaire"), tr("Commentaire :"), text=it.comment)
                 if ok:
-                    self._snapshot(track)
-                    it.comment = txt
-                    track.dirty = True
-                    self.changed.emit()
+                    self.edit_item(track, it, notify_tracks=False, comment=txt)
             sub.addAction(tr("Commentaire…"), comment)
+        menu.addAction(tr("Liste des événements…"), lambda: show_event_list(self, parent))
         menu.addSeparator()
         return True
 
     def _set_code(self, track, it, code):
-        self._snapshot(track)
-        it.code = code
-        track.dirty = True
-        self.changed.emit()
+        self.edit_item(track, it, notify_tracks=False, code=code)
 
     # --- création de piste
     def new_track(self, kind, name, states, epoch=30.0, rate=1.0):
@@ -601,12 +738,76 @@ class Scoring(QObject):
                 dm.addAction(name, lambda n=name: delete_preset("states", n))
         return m
 
+    def event_list(self, parent=None):
+        show_event_list(self, parent)
+
     def save_tracks(self):
         from ..io.exp import save_tracks
         return save_tracks(self.ctx.rec) if self.ctx.rec is not None else 0
 
 
+def toggle_active(scoring, track, on, parent=None) -> bool:
+    """Active / désactive une piste depuis l'interface (panneau Voies, menu Scorage).
+    Touche déjà prise par une autre piste active : proposer de désactiver celle-ci.
+    Renvoie True si l'état a changé comme demandé."""
+    res = scoring.set_track_active(track, on)
+    if not res:
+        return True
+    if res == [None]:
+        scoring.ctx.status.emit(tr("Il faut au moins une piste active"))
+        return False
+    r = QMessageBox.question(
+        parent, tr("Pistes actives"),
+        f"{track.name} : {tr('touches déjà utilisées par une piste active')}\n\n"
+        + "\n".join(f"« {k} » {lab} — {tr('déjà')} « {ol} » ({on_})" for k, lab, on_, ol in res[:12])
+        + f"\n\n{tr('Activer cette piste et désactiver les pistes en conflit ?')}")
+    if r != QMessageBox.Yes:
+        return False
+    cur = scoring.active
+    scoring.set_active(track)                       # désactive les pistes en conflit
+    if cur is not None and scoring.is_active(cur) and cur is not track:
+        scoring._set_current(cur)                   # la piste courante ne change pas
+        scoring.activeChanged.emit()
+    return True
+
+
+def show_event_list(scoring, parent=None):
+    """Scorage > Liste des événements : le panneau ancrable de la fenêtre principale
+    (sinon une fenêtre non modale, réutilisée)."""
+    main = parent.window() if parent is not None else None
+    dock = getattr(main, "docks", {}).get("EventListPanel") if main is not None else None
+    if dock is not None:
+        dock.show()
+        dock.raise_()
+        dock.widget().body.view.setFocus()
+        return dock.widget().body
+    from .eventlist import EventListDialog
+    w = getattr(scoring, "_event_list", None)
+    if w is None:
+        w = scoring._event_list = EventListDialog(scoring, parent.window() if parent is not None else None)
+    w.show()
+    w.raise_()
+    w.activateWindow()
+    return w
+
+
 # ---------------------------------------------------------------------------
+def event_slots(track) -> dict:
+    """{code: (rang, nombre)} des états PRÉSENTS dans une piste d'événements, dans l'ordre de
+    la liste d'états : chaque état a sa tranche de hauteur, deux états qui se chevauchent
+    restent visibles. Mis en cache (recalculé quand la piste change)."""
+    ver = getattr(track, "_ver", None)
+    cache = getattr(track, "_slots_cache", None)
+    if cache is not None and cache[0] == ver and ver is not None:
+        return cache[1]
+    import numpy as np
+    present = set(np.unique(track.arrays()[2]).tolist()) if track.events else set()
+    order = [s.code for s in track.states if s.code in present] + sorted(present - {s.code for s in track.states})
+    slots = {c: (k, len(order)) for k, c in enumerate(order)}
+    track._slots_cache = (ver, slots)
+    return slots
+
+
 def base_channel_names(ch) -> set:
     """Voies d'origine d'une voie (dérivée = filtrée, combinée… : ses opérandes)."""
     ops = getattr(getattr(ch, "group", None), "operands", None)
@@ -675,8 +876,9 @@ class ScoringOverlay(pg.GraphicsObject):
         p.setPen(Qt.NoPen)
         tracks = [t for t in ctx.rec.tracks if t.name not in hidden]     # cases du panneau Voies
         act = self.sc.active
-        # fond : piste Epoch active (sinon la 1re affichée)
-        ep = act if isinstance(act, EpochTrack) and act in tracks else \
+        # fond : l'hypnogramme ACTIF (celui du cadre orange), sinon le 1er affiché
+        ae = self.sc.active_epoch()
+        ep = ae if ae is not None and ae in tracks else \
             next((t for t in tracks if isinstance(t, EpochTrack)), None)
         if ep is not None:
             for a, b, code in ep.segments(lo, hi):
@@ -703,7 +905,7 @@ class ScoringOverlay(pg.GraphicsObject):
                     x = ep.origin + kk * ep.epoch
                     p.drawLine(pg.QtCore.QPointF(x, bottom), pg.QtCore.QPointF(x, top))
                 p.setPen(Qt.NoPen)
-        # événements (toutes pistes Event ; l'active plus marquée) : sur toute la
+        # événements (toutes pistes Event ; les actives plus marquées) : sur toute la
         # hauteur, sur la voie de l'événement, ou en bandeau en haut des voies
         rows = None
         band_rows = {}                                   # piste -> [(code, bas, haut)] : une ligne par type
@@ -715,7 +917,7 @@ class ScoringOverlay(pg.GraphicsObject):
             mode = tr_.display
             if mode == "channel" and rows is None:
                 rows = lane_rows(self.view.geo)
-            alpha = {"channel": (110, 70), "band": (220, 160)}.get(mode, (70, 35))[0 if tr_ is act else 1]
+            alpha = {"channel": (110, 70), "band": (220, 160)}.get(mode, (70, 35))[0 if self.sc.is_active(tr_) else 1]
             brushes = {}
 
             def brush(code, tr_=tr_, alpha=alpha, brushes=brushes):
@@ -727,15 +929,26 @@ class ScoringOverlay(pg.GraphicsObject):
                     b = brushes[code] = QBrush(c)
                 return b
             many = tr_.count_in(lo, hi) > 4000          # vue très large : aperçu réduit (rapide)
+            # plusieurs états dans la piste : chacun sa tranche de hauteur (pas de chevauchement)
+            slot = event_slots(tr_)
+
+            def sub(y0, y1, code, slot=slot):
+                k, n = slot.get(code, (0, 1))
+                h = (y1 - y0) / n
+                return y0 + k * h, y0 + (k + 1) * h
             if mode == "channel":
                 for name, spans in rows.items():
-                    items = tr_.overview(lo, hi, 3000, channels=[name]) if many else \
-                        [(e.start, e.end, e.code) for e in tr_.in_window(lo, hi)
-                         if not e.channel or name in e.channel.split(",")]
+                    if many:                              # aperçu par état (sinon un état masque l'autre)
+                        items = [(a, b, c) for c in slot for a, b, _c in
+                                 tr_.overview(lo, hi, 3000, channels=[name], codes=[c])]
+                    else:
+                        items = [(e.start, e.end, e.code) for e in tr_.in_window(lo, hi)
+                                 if not e.channel or name in e.channel.split(",")]
                     for y0, y1 in spans:
                         for a, b, code in items:
+                            s0, s1 = sub(y0, y1, code)
                             p.setBrush(brush(code))
-                            p.drawRect(QRectF(a, y0, b - a, y1 - y0))
+                            p.drawRect(QRectF(a, s0, b - a, s1 - s0))
                 continue
             items = tr_.overview(lo, hi, 3000) if many else [(e.start, e.end, e.code) for e in tr_.in_window(lo, hi)]
             if mode == "band":
@@ -750,9 +963,12 @@ class ScoringOverlay(pg.GraphicsObject):
                         p.setBrush(brush(code))
                         p.drawRect(QRectF(a, y0, b - a, y1 - y0))
                 continue
+            if many and len(slot) > 1:
+                items = [(a, b, c) for c in slot for a, b, _c in tr_.overview(lo, hi, 3000, codes=[c])]
             for a, b, code in items:
+                s0, s1 = sub(bottom, top, code)
                 p.setBrush(brush(code))
-                p.drawRect(QRectF(a, bottom, b - a, top - bottom))
+                p.drawRect(QRectF(a, s0, b - a, s1 - s0))
         # marqueurs : un repère plein dans leur ligne du bandeau (au-dessus des voies,
         # toujours visible) + un trait fin sur toute la hauteur des voies
         mk_rows = {id(t_): (y0, y1) for t_, y0, y1 in lay.get("markers", [])}
@@ -764,11 +980,11 @@ class ScoringOverlay(pg.GraphicsObject):
                     col = QColor(st.color if st else "#e0af68")
                     pen = QPen(col)
                     pen.setCosmetic(True)
-                    pen.setWidth(2 if tr_ is act else 1)
+                    pen.setWidth(2 if self.sc.is_active(tr_) else 1)
                     p.setPen(pen)
                     p.drawLine(pg.QtCore.QPointF(m.time, bottom), pg.QtCore.QPointF(m.time, top))
                     if band is not None:
-                        pen.setWidth(4 if tr_ is act else 3)
+                        pen.setWidth(4 if self.sc.is_active(tr_) else 3)
                         p.setPen(pen)
                         p.drawLine(pg.QtCore.QPointF(m.time, band[0]), pg.QtCore.QPointF(m.time, band[1]))
                 p.setPen(Qt.NoPen)
@@ -801,7 +1017,7 @@ class EpochFrame(pg.GraphicsObject):
         self.setAcceptedMouseButtons(Qt.NoButton)
 
     def _bounds(self):
-        ep, view = self.ov.sc.active, self.ov.view
+        ep, view = self.ov.sc.active_epoch(), self.ov.view         # cadre = hypnogramme actif
         if not isinstance(ep, EpochTrack) or not view.geo:
             return None
         a, b = ep.epoch_bounds(self.ov.sc.target_time())
@@ -1265,7 +1481,7 @@ class ScoringPanel(Panel):
         super().__init__(ctx, parent)
         self.sc = ctx.scoring
         self.track = QComboBox()
-        self.track.setToolTip(tr("Piste active"))
+        self.track.setToolTip(tr("Piste montrée ici (choisir une piste l'active) ; icône clavier = pistes actives"))
         b_new = QPushButton("+")
         b_new.setToolTip(tr("Nouvelle piste…"))
         b_new.setFixedWidth(28)
@@ -1357,8 +1573,16 @@ class ScoringPanel(Panel):
     def _fill(self):
         self._busy = True
         self.track.clear()
-        for t in self.sc.tracks:
-            self.track.addItem(f"{t.name}  ·  {tr({'Epoch': 'époques', 'Event': 'événements', 'Marker': 'marqueurs'}[t.kind])}", t)
+        from ..scoring.eventlist import is_read_only
+        from .icons import track_icon
+        self.track.setIconSize(QSize(30, 14))
+        for i, t in enumerate(self.sc.tracks):
+            self.track.addItem(track_icon(self.sc.is_active(t), False),     # clavier seul (pas de cadenas)
+                               f"{t.name}  ·  {tr({'Epoch': 'époques', 'Event': 'événements', 'Marker': 'marqueurs'}[t.kind])}", t)
+            tip = tr("Piste active : scorée au clavier") if self.sc.is_active(t) else tr("Choisir = activer cette piste")
+            if is_read_only(t):
+                tip += "\n" + tr("Source en lecture seule : les modifications sont enregistrées dans un fichier TSV")
+            self.track.setItemData(i, tip, Qt.ToolTipRole)
         if self.sc.active is not None:
             self.track.setCurrentIndex(self.sc.tracks.index(self.sc.active))
         self._busy = False
