@@ -345,7 +345,33 @@ EN = {
     "Gestionnaire des pistes d'événements…": "Event track manager…",
     "Gestionnaire des pistes d'événements": "Event track manager",
     "Synchronisation": "Synchronisation", "Synchronisation vidéo ↔ signaux…": "Video ↔ signals synchronisation…",
-    "Synchro : marquer ici": "Sync: mark here", "impossible : fichier timer (décalage seul)": "not possible: timer file (shift only)", "Synchro : marquer cette image": "Sync: mark this frame",
+    "Déjà au format PySleep": "Already in PySleep format", "Ancien fichier .exp (v1)": "Old .exp file (v1)",
+    "C'est un ancien .exp (SlipAnalysis, v1). Il doit d'abord être converti au format PySleep (l'original n'est pas modifié). Le convertir maintenant ?":
+        "This is an old .exp (SlipAnalysis, v1). It must first be converted to the PySleep format (the original is not modified). Convert it now?",
+    "Synchro : marquer ici": "Sync: mark here",
+    "Ajouter des vidéos…": "Add videos…", "Ajouter des vidéos": "Add videos",
+    "Ouvrez d'abord un enregistrement.": "Open a recording first.",
+    "vidéo(s) ajoutée(s) à": "video(s) added to", "fichier timer": "timer file", "nom du fichier": "file name",
+    "introuvable : début de l'enregistrement": "not found: recording start",
+    "Caméra existante (les fichiers s'y ajoutent) ou nom d'une nouvelle caméra":
+        "Existing camera (files are added to it) or name of a new camera",
+    "Ajouter des fichiers…": "Add files…", "Même fréquence pour tous": "Same frame rate for all",
+    "Appliquer à tous": "Apply to all", "Fichier": "File", "Début": "Start", "Début d'après": "Start from",
+    "Images/s": "Frames/s", "Durée": "Duration", "État": "Status",
+    "Début : fichier timer (_Timers.txt) s'il existe, sinon la date du nom de fichier. Avec un fichier timer, le début et la cadence sont fixés par le timer. Rien n'est copié : le .exp mémorise le chemin. Recaler ensuite : Signals > Synchronisation.":
+        "Start: timer file (_Timers.txt) if any, otherwise the date in the file name. With a timer file, start and rate are set by the timer. Nothing is copied: the .exp keeps the path. Resync afterwards: Signals > Synchronisation.",
+    "Ajouter à l'enregistrement": "Add to the recording", "Fréquence du fichier vidéo": "Video file frame rate",
+    "hors de l'enregistrement": "outside the recording", "étirée": "stretched",
+    "Vidéos (*.avi *.mp4 *.mkv *.mov *.m4v *.wmv *.mpg *.mpeg *.h264);;Tous (*.*)":
+        "Videos (*.avi *.mp4 *.mkv *.mov *.m4v *.wmv *.mpg *.mpeg *.h264);;All (*.*)",
+    "Désarmées (mêmes touches que la piste active)": "Unarmed (same keys as the active track)",
+    "Touches actives : les touches de cette piste scorent aussi, en plus de la piste active (refusé si une touche est déjà prise par une piste armée)":
+        "Keys on: this track's keys also score, in addition to the active track (refused if a key is already used by an armed track)",
+    "Touches actives": "Keys on", "touches déjà utilisées par une piste armée": "keys already used by an armed track",
+    "déjà": "already", "Changez les touches dans Scoring > Définitions des événements.":
+        "Change the keys in Scoring > Event definitions.",
+    "Touche déjà utilisée par une piste armée": "Key already used by an armed track", "En cours": "Open",
+    "même touche pour fermer, Échap pour annuler": "same key to close, Esc to cancel", "impossible : fichier timer (décalage seul)": "not possible: timer file (shift only)", "Synchro : marquer cette image": "Sync: mark this frame",
     "Paire": "Pair", "en retard de": "late by", "en avance de": "early by",
     "Signals > Synchronisation… pour recaler": "Signals > Synchronisation… to resync",
     "marquez maintenant": "now mark",

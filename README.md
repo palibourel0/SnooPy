@@ -49,6 +49,23 @@ conda env update -f environment.yml --prune
 Le cache des index multi-échelles (`%LOCALAPPDATA%\PySleep\cache`) est recréé
 automatiquement sur chaque PC à la première ouverture d'un enregistrement.
 
+## Version autonome (sans Python sur le poste)
+
+`Build_PySleep.bat` construit `dist\PySleep-<version>\PySleep.exe` et l'archive
+`dist\PySleep-<version>-win64.zip` (à décompresser sur un autre PC). Il faut PyInstaller dans
+l'environnement :
+
+```bash
+conda install -n pysleep -c conda-forge pyinstaller
+```
+
+La version est dans `pysleep/__init__.py` (`__version__`). Vérifier une version construite
+(sans fenêtre, écrit un rapport OK / ERREUR) :
+
+```bash
+dist\PySleep-0.9\PySleep.exe --selftest chemin\vers\enregistrement.exp rapport.txt
+```
+
 ## Tests
 
 ```bash

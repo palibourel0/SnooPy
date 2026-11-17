@@ -53,8 +53,10 @@ class Scoring(QObject):
         super().__init__()
         self.ctx = ctx
         self.active = None
+        self.armed = []                  # pistes armées au clavier EN PLUS de la piste active
         self.current_code = None         # état courant (pistes Event / Marker)
-        self.pending = None              # (piste, code, début) : événement commencé au clavier
+        self.pending = None              # (piste, code, début) : dernier événement ouvert au clavier (affichage)
+        self.open_events = {}            # (id piste, code) -> début : événements ouverts (comme BORIS)
         self.auto_advance = True          # toujours : un scorage passe à l'époque suivante
         self.undo_stack = []
         ctx.recordingOpened.connect(self._on_open)
@@ -65,9 +67,59 @@ class Scoring(QObject):
 
     def _on_open(self, rec):
         self.undo_stack.clear()
+        self.armed = []
+        self.open_events = {}
+        self.pending = None
         self.set_active(next((t for t in rec.tracks if t.kind == "Epoch"), rec.tracks[0] if rec.tracks else None))
 
+    # --- pistes armées au clavier (plusieurs à la fois, sans touche en double)
+    def keyboard_tracks(self):
+        """Pistes que les touches scorent : la piste active d'abord, puis les pistes armées."""
+        out = [self.active] if self.active is not None else []
+        return out + [t for t in self.armed if t is not self.active and t in self.tracks]
+
+    @staticmethod
+    def key_conflicts(track, others, states=None):
+        """[(touche, état, autre piste, état de l'autre piste)] : touches déjà prises ailleurs."""
+        out = []
+        for s in (states if states is not None else track.states):
+            if not s.key:
+                continue
+            for o in others:
+                if o is track:
+                    continue
+                for so in o.states:
+                    if so.key and so.key.lower() == s.key.lower():
+                        out.append((s.key, s.label, o.name, so.label))
+        return out
+
+    def is_armed(self, track):
+        return track is self.active or track in self.armed
+
+    def set_armed(self, track, on) -> list:
+        """Arme / désarme une piste au clavier. Refus (renvoie les conflits) si une de ses
+        touches est déjà utilisée par une piste armée."""
+        if not on:
+            if track in self.armed:
+                self.armed.remove(track)
+                self.activeChanged.emit()
+            return []
+        conflicts = self.key_conflicts(track, self.keyboard_tracks())
+        if conflicts:
+            return conflicts
+        if track not in self.armed and track is not self.active:
+            self.armed.append(track)
+        self.activeChanged.emit()
+        return []
+
     def set_active(self, track):
+        if track is not None:                   # la nouvelle piste active prime : on désarme ce qui entre en conflit
+            clash = [t for t in self.armed if t is not track and self.key_conflicts(track, [t])]
+            for t in clash:
+                self.armed.remove(t)
+            if clash:
+                self.ctx.status.emit(f"{tr('Désarmées (mêmes touches que la piste active)')} : "
+                                     + ", ".join(t.name for t in clash))
         self.active = track
         if isinstance(track, EpochTrack) and self.ctx.rec is not None:
             track.ensure_covers(self.ctx.rec.duration)
@@ -108,47 +160,72 @@ class Scoring(QObject):
 
     # --- clavier
     def state_for_key(self, text):
-        t = self.active
-        if t is None or not text:
+        """(piste, état) de la touche, cherché dans la piste active puis les pistes armées."""
+        if not text:
             return None
-        text = text.lower()
-        return next((s for s in t.states if s.key and s.key.lower() == text), None)
+        k = text.lower()
+        for t in self.keyboard_tracks():
+            s = next((s for s in t.states if s.key and s.key.lower() == k), None)
+            if s is not None:
+                return t, s
+        return None
 
     def press(self, text) -> bool:
-        """Touche d'un état :
-          piste d'époques    -> scorer l'époque puis avancer ;
+        """Touche d'un état (au curseur, donc aussi pendant la lecture) :
+          piste d'époques    -> scorer l'époque puis avancer (pas pendant la lecture) ;
           piste de marqueurs -> marqueur de cet état au curseur ;
-          piste d'événements -> 1er appui = début au curseur, 2e appui = fin (événement créé)."""
-        st = self.state_for_key(text)
-        if st is None:
+          piste d'événements -> comme BORIS : la touche d'un état l'ouvre au curseur, la même
+                                touche le ferme (événement créé). Plusieurs états peuvent être
+                                ouverts ensemble si la piste permet les chevauchements ; sinon
+                                ouvrir un état ferme le précédent."""
+        hit = self.state_for_key(text)
+        if hit is None:
             return False
-        t = self.active
+        t, st = hit
+        if t is not self.active:
+            self.ctx.status.emit(f"{text} → {st.label} ({t.name})")
         if isinstance(t, EpochTrack):
-            self.score_epoch(st.code)
+            self.score_epoch(st.code, track=t)
             return True
-        self.current_code = st.code
+        if t is self.active:
+            self.current_code = st.code
         if isinstance(t, MarkerTrack):
-            self.add_marker(self.ctx.cursor)
+            self.add_marker(self.ctx.cursor, track=t, code=st.code)
         elif isinstance(t, EventTrack):
-            p = self.pending
-            if p is None or p[0] is not t:
-                self.pending = (t, st.code, self.ctx.cursor)
+            now, key = self.ctx.cursor, (id(t), st.code)
+            if key in self.open_events:
+                self._close_event(t, st.code, self.open_events.pop(key), now)
             else:
-                a, b = sorted((p[2], self.ctx.cursor))
-                self.pending = None
-                if b - a < 1e-3:
-                    self.ctx.status.emit(tr("Événement de durée nulle : déplacer le curseur avant le 2e appui"))
-                else:
-                    self.current_code = p[1]
-                    self.add_event(a, b)
-            self.pendingChanged.emit()
+                if not t.allow_overlap:                 # états exclusifs : le précédent se ferme ici
+                    for k in [k for k in self.open_events if k[0] == id(t)]:
+                        self._close_event(t, k[1], self.open_events.pop(k), now)
+                self.open_events[key] = now
+            self._pending_changed(t)
         self.activeChanged.emit()
         return True
 
+    def _close_event(self, t, code, start, end):
+        a, b = sorted((start, end))
+        if b - a < 1e-3:
+            self.ctx.status.emit(tr("Événement de durée nulle : déplacer le curseur avant le 2e appui"))
+            return
+        self.add_event(a, b, track=t, code=code)
+
+    def _pending_changed(self, t):
+        """Dernier événement ouvert (zone affichée) + liste des états ouverts (toutes pistes)."""
+        by_id = {id(x): x for x in self.tracks}
+        opened = [(by_id.get(k[0]), k[1], s) for k, s in self.open_events.items() if k[0] in by_id]
+        self.pending = opened[-1] if opened else None
+        if opened:
+            self.ctx.status.emit(f"{tr('En cours')} : " + ", ".join(f"{tk.label(c)} ({tk.name})" for tk, c, _s in opened)
+                                 + f"  — {tr('même touche pour fermer, Échap pour annuler')}")
+        self.pendingChanged.emit()
+
     def cancel_pending(self) -> bool:
-        if self.pending is None:
+        if self.pending is None and not self.open_events:
             return False
         self.pending = None
+        self.open_events = {}
         self.pendingChanged.emit()
         return True
 
@@ -156,8 +233,8 @@ class Scoring(QObject):
         c = self.ctx
         return c.cursor if c.t0 <= c.cursor < c.t1 else c.t0 + 1e-6
 
-    def score_epoch(self, code, t=None):
-        tr_ = self.active
+    def score_epoch(self, code, t=None, track=None):
+        tr_ = track if track is not None else self.active
         if not isinstance(tr_, EpochTrack):
             return
         t = self.target_time() if t is None else t
@@ -165,7 +242,7 @@ class Scoring(QObject):
         self._snapshot(tr_)
         tr_.set_range(a, b, code)
         self.changed.emit()
-        if self.auto_advance:
+        if self.auto_advance and not getattr(self.ctx, "playing", False):   # pendant la lecture : on ne saute pas
             c = self.ctx
             # la vue défile d'une époque : l'époque suivante prend la place de celle qu'on vient de scorer ;
             # curseur (trait bleu) au MILIEU de l'époque à scorer = position de l'image vidéo affichée
@@ -182,21 +259,23 @@ class Scoring(QObject):
         self.ctx.set_cursor((a + b) / 2)                  # milieu de l'époque
 
     # --- événements / marqueurs
-    def add_event(self, t0, t1):
-        tr_ = self.active
-        if not isinstance(tr_, EventTrack) or self.current_code is None or abs(t1 - t0) < 1e-3:
+    def add_event(self, t0, t1, track=None, code=None):
+        tr_ = track if track is not None else self.active
+        code = self.current_code if code is None else code
+        if not isinstance(tr_, EventTrack) or code is None or abs(t1 - t0) < 1e-3:
             return None
         self._snapshot(tr_)
-        e = tr_.add(min(t0, t1), max(t0, t1), self.current_code)
+        e = tr_.add(min(t0, t1), max(t0, t1), code)
         self.changed.emit()
         return e
 
-    def add_marker(self, t):
-        tr_ = self.active
-        if not isinstance(tr_, MarkerTrack) or self.current_code is None:
+    def add_marker(self, t, track=None, code=None):
+        tr_ = track if track is not None else self.active
+        code = self.current_code if code is None else code
+        if not isinstance(tr_, MarkerTrack) or code is None:
             return None
         self._snapshot(tr_)
-        m = tr_.add(t, self.current_code)
+        m = tr_.add(t, code)
         self.changed.emit()
         return m
 
@@ -337,6 +416,32 @@ class Scoring(QObject):
                                   labels=d.labels())
             made.append(t)
             self.ctx.status.emit(f"{t.name} : {len(t.events)} {tr('événement(s) importé(s)')}")
+        if made:
+            self.ctx.tracksChanged.emit()
+            self.set_active(made[-1])
+        return made
+
+    def import_track_files(self, parent=None):
+        """Scorage > Importer > Piste PySleep (.events.tsv / .markers.tsv) : piste écrite
+        ailleurs (autre PC, script MATLAB / Python...), copiée dans Events/."""
+        rec = self.ctx.rec
+        if rec is None:
+            return []
+        from PySide6.QtWidgets import QFileDialog
+        from ..io.exp import import_track_file
+        paths, _ = QFileDialog.getOpenFileNames(parent, tr("Importer une piste PySleep"),
+                                                os.path.dirname(rec.path) if rec.path else "",
+                                                tr("Pistes PySleep (*.events.tsv *.markers.tsv *.tsv);;Tous (*.*)"))
+        made = []
+        for path in paths:
+            try:
+                t = import_track_file(rec, path)
+            except Exception as e:                  # noqa: BLE001
+                QMessageBox.warning(parent, tr("Importer une piste PySleep"), f"{os.path.basename(path)} :\n{e}")
+                continue
+            made.append(t)
+            n = len(t.events) if t.kind == "Event" else len(t.markers)
+            self.ctx.status.emit(f"{t.name} : {n} {tr('élément(s) importé(s)')}")
         if made:
             self.ctx.tracksChanged.emit()
             self.set_active(made[-1])

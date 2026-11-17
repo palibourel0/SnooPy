@@ -41,6 +41,12 @@ class SyncPairs(QObject):
         super().__init__()
         self.ctx = ctx
         self.pairs: list[dict] = []          # {"video": {...} | None, "signal": {...} | None}
+        self.visible = False                 # repères dessinés : en cours de marquage / fenêtre ouverte
+
+    def set_visible(self, on):
+        if bool(on) != self.visible:
+            self.visible = bool(on)
+            self.changed.emit()
 
     # --- repères
     def _target(self, half):
@@ -62,6 +68,7 @@ class SyncPairs(QObject):
         self._done(p)
 
     def _done(self, p):
+        self.visible = True                  # on marque : les repères se montrent
         n = self.pairs.index(p) + 1
         if p["video"] and p["signal"]:
             tv, ts = self.video_time(p), self.signal_time(p)
@@ -286,6 +293,14 @@ class SyncDialog(QDialog):
         self.drift.toggled.connect(lambda *_: self._refresh())
         self.sync.changed.connect(self._refresh)
         self._refresh()
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self.sync.set_visible(True)
+
+    def hideEvent(self, ev):
+        super().hideEvent(ev)
+        self.sync.set_visible(False)         # fenêtre fermée : repères masqués (gardés dans le .pysleep)
 
     def mode(self):
         b = self.modes.checkedButton()

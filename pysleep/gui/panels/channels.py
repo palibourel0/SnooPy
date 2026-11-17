@@ -189,16 +189,21 @@ class ChannelsPanel(Panel):
             lab = QLabel(f"{t.name}  <span style='color:#7f88b5'>({kinds.get(t.kind, t.kind)})</span>")
             tag = QLabel("⌨ " + tr("actif"))
             tag.setToolTip(tr("Les touches du clavier scorent dans cette piste"))
+            arm = QCheckBox("⌨")
+            arm.setToolTip(tr("Touches actives : les touches de cette piste scorent aussi, en plus de la piste "
+                              "active (refusé si une touche est déjà prise par une piste armée)"))
+            arm.toggled.connect(lambda on, t=t, cb=arm: self._arm(t, on, cb))
             for w in (vis, act, sw):
                 h.addWidget(w)
             h.addWidget(lab, 1)
+            h.addWidget(arm)
             h.addWidget(tag)
             it = QListWidgetItem()
             it.setData(Qt.UserRole, t.name)
             it.setSizeHint(QSize(10, max(row.sizeHint().height(), 22)))
             self.tracks.addItem(it)
             self.tracks.setItemWidget(it, row)
-            self._rows.append((t, row, vis, act, lab, tag))
+            self._rows.append((t, row, vis, act, lab, tag, arm))
         self.lbl_tracks.setVisible(bool(tracks))
         self.lbl_chans.setVisible(bool(tracks))
         self.tracks.setVisible(bool(tracks))
@@ -210,19 +215,38 @@ class ChannelsPanel(Panel):
 
     def _show_active(self):
         """Ligne de la piste active : bouton coché, nom en gras, fond surligné, « ⌨ actif »."""
-        active = self.ctx.scoring.active
+        sc = self.ctx.scoring
+        active = sc.active
         self._busy = True
-        for t, row, _vis, act, lab, tag in getattr(self, "_rows", []):
+        for t, row, _vis, act, lab, tag, arm in getattr(self, "_rows", []):
             on = t is active
             act.setChecked(on)
+            arm.setChecked(sc.is_armed(t))
+            arm.setEnabled(not on)                  # la piste active est toujours armée
             f = lab.font()
-            f.setBold(on)
+            f.setBold(sc.is_armed(t))
             lab.setFont(f)
             tag.setVisible(on)
             row.setStyleSheet(css("QWidget { background: rgba(122,162,247,48); border-radius: 3px; }"
                                   "QLabel { color: #c0caf5; }") if on else "")
             tag.setStyleSheet(css("color:#7aa2f7; font-weight:bold; background: transparent;"))
         self._busy = False
+
+    def _arm(self, t, on, cb):
+        if self._busy:
+            return
+        conflicts = self.ctx.scoring.set_armed(t, on)
+        if conflicts:
+            from PySide6.QtWidgets import QMessageBox
+            self._busy = True
+            cb.setChecked(False)
+            self._busy = False
+            QMessageBox.warning(self, tr("Touches actives"),
+                                f"{t.name} : {tr('touches déjà utilisées par une piste armée')}\n\n"
+                                + "\n".join(f"« {k} » {lab} — {tr('déjà')} « {ol} » ({on_})"
+                                            for k, lab, on_, ol in conflicts[:12])
+                                + f"\n\n{tr('Changez les touches dans Scoring > Définitions des événements.')}")
+        self._show_active()
 
     def _make_active(self, t):
         if self._busy or t is self.ctx.scoring.active:

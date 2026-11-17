@@ -1,0 +1,71 @@
+"""Point d'entrée de la version autonome (PyInstaller) : PySleep.exe [fichier.exp|.edf].
+
+Vérification d'une version construite (sans fenêtre) :
+    PySleep.exe --selftest <fichier.exp> <rapport.txt>
+ouvre l'enregistrement hors écran, lit des signaux, décode une image vidéo, vérifie HDF5,
+et écrit le rapport (OK / ERREUR par point)."""
+import multiprocessing
+import os
+import sys
+import traceback
+
+
+def selftest(path, out):
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    lines = []
+
+    def check(name, fn):
+        try:
+            lines.append(f"OK      {name} : {fn()}")
+        except Exception as e:      # noqa: BLE001
+            lines.append(f"ERREUR  {name} : {e!r}\n{traceback.format_exc()}")
+    import pysleep
+    lines.append(f"PySleep {pysleep.__version__}  (frozen={getattr(sys, 'frozen', False)})")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication([sys.argv[0]])
+    from pysleep.gui import theme
+    theme.apply(app, "dark")
+    from pysleep.io import open_recording
+    rec = None
+
+    def _open():
+        nonlocal rec
+        rec = open_recording(path)
+        return f"{rec.meta.get('format')} · {len(rec.groups)} groupes · {len(rec.tracks)} pistes · {len(rec.videos)} caméras"
+    check("ouverture", _open)
+    if rec is not None:
+        check("lecture des signaux", lambda: f"{rec.channels[0].name} : {rec.channels[0].read(0, 1000).shape}")
+
+    def _win():
+        from pysleep.gui.mainwindow import MainWindow
+        w = MainWindow()
+        w.save_view = lambda: None
+        w.show()
+        w.open_file(path, save_current=False)
+        for _ in range(50):
+            app.processEvents()
+        return f"fenêtre : {len(w.ctx.lanes)} voies"
+    check("fenêtre principale", _win)
+
+    def _video():
+        import av
+        vf = next((f for v in rec.videos for f in v.files if os.path.isfile(f.path)), None)
+        if vf is None:
+            return f"PyAV {av.__version__} (aucune vidéo à décoder)"
+        with av.open(vf.path) as c:
+            fr = next(c.decode(video=0))
+            return f"{os.path.basename(vf.path)} : image {fr.width}×{fr.height}"
+    check("décodage vidéo (FFmpeg)", _video)
+    check("HDF5 (.mat v7.3)", lambda: __import__("h5py").version.hdf5_version)
+    check("scipy.signal", lambda: __import__("scipy.signal", fromlist=["x"]).butter(2, 0.1)[0].shape)
+    with open(out, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return 0 if not any(ln.startswith("ERREUR") for ln in lines) else 1
+
+
+if __name__ == "__main__":
+    multiprocessing.freeze_support()
+    if len(sys.argv) >= 4 and sys.argv[1] == "--selftest":
+        sys.exit(selftest(sys.argv[2], sys.argv[3]))
+    from pysleep.gui.app import main
+    sys.exit(main())
