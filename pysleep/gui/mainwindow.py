@@ -291,6 +291,7 @@ class MainWindow(QMainWindow):
 
         # --- Help
         h = mb.addMenu(tr("Aide"))
+        h.addAction(tr("Manuel d'utilisation (PDF)…"), self._show_manual)
         h.addAction(self._act(tr("Raccourcis clavier"), self._show_shortcuts, "F1"))
         h.addSeparator()
         h.addAction(tr("À propos de PySleep…"), self._show_about)
@@ -547,6 +548,16 @@ class MainWindow(QMainWindow):
         from .about import AboutDialog
         AboutDialog(self).exec()
 
+    def _show_manual(self):
+        """Aide ▸ Manuel : docs/MANUAL.pdf (généré par tools/build_manual.py, inclus dans la
+        version autonome) dans le lecteur PDF du système."""
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from .about import MANUAL_FILE
+        if not os.path.exists(MANUAL_FILE) or not QDesktopServices.openUrl(QUrl.fromLocalFile(MANUAL_FILE)):
+            QMessageBox.information(self, tr("Manuel d'utilisation"),
+                                    f"{tr('Manuel introuvable ou aucun lecteur PDF')} :\n{MANUAL_FILE}")
+
     def _show_shortcuts(self):
         QMessageBox.information(self, tr("Raccourcis clavier"), tr(SHORTCUTS))
 
@@ -589,6 +600,7 @@ class MainWindow(QMainWindow):
         lanes = lanes_from_json(data.get("lanes", []), base, self.ctx.factory, hide_rest=True)
         self.ctx.groups = [DisplayGroup.from_json(g) for g in data.get("groups", [])]
         self.ctx.lanes = lanes
+        self._restore_missing_groups()
         for l in lanes:
             for t in l.traces:
                 self.ctx._ensure_pyramid(t.channel.group)
@@ -726,6 +738,7 @@ class MainWindow(QMainWindow):
         self._pyr_done, self._pyr_prog = set(), {}
         self.ctx.open(rec, lanes, factory)
         self.ctx.groups = [DisplayGroup.from_json(g) for g in sess.get("groups", [])]
+        self._restore_missing_groups()
         self.ctx.set_cursor(float(sess.get("cursor", t0)))
         self.nav.hidden_tracks = set(sess.get("nav_hidden_tracks", []))
         self.ctx.trace_hidden_tracks = set(sess.get("trace_hidden_tracks", []))
@@ -757,6 +770,16 @@ class MainWindow(QMainWindow):
             return os.path.relpath(p, os.path.dirname(rec.path)).replace(os.sep, "/")
         except ValueError:
             return p
+
+    def _restore_missing_groups(self):
+        """Une voie rattachée à un groupe d'affichage absent de la liste (vue d'une version
+        antérieure, layout…) : le groupe est recréé, la voie reste dans son groupe."""
+        from .groups import GROUP_PALETTE
+        names = {g.name for g in self.ctx.groups}
+        for l in self.ctx.lanes:
+            if l.group and l.group not in names:
+                self.ctx.groups.append(DisplayGroup(l.group, GROUP_PALETTE[len(self.ctx.groups) % len(GROUP_PALETTE)]))
+                names.add(l.group)
 
     def save_view(self):
         rec = self.ctx.rec

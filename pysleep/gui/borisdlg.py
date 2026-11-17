@@ -77,7 +77,7 @@ class ImportBorisDialog(QDialog):
         l1.addWidget(et)
         self.save_presets = QCheckBox(tr("Enregistrer aussi l’éthogramme comme préréglage d’états "
                                          "(réutilisable pour de nouvelles pistes)"))
-        self.save_presets.setChecked(True)
+        self.save_presets.setChecked(False)          # l'éthogramme reste dans les pistes importées
         l1.addWidget(self.save_presets)
         lay.addWidget(g1)
 

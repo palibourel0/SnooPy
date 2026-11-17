@@ -1,0 +1,477 @@
+# PySleep — Manuel d'utilisation
+
+*Version 0.9. Ce manuel suit le code : il est mis à jour à chaque changement de
+fonctionnalité (voir « Mettre à jour ce manuel » à la fin). Les captures d'écran sont
+prises sur un vrai enregistrement (manchot, 26ses04 : EEG, EMG, ECG, accéléromètre,
+gyroscope, vidéo).*
+
+PySleep sert à **visualiser**, **scorer** et **analyser** des enregistrements longs
+(plusieurs jours) d'électrophysiologie et de capteurs (EEG, EMG, accéléromètre,
+température, GPS…) avec leurs **vidéos**. Il remplace SlipAnalysis (MATLAB) et relit ses
+fichiers. Les données ne sont jamais chargées entièrement en mémoire : on passe de la
+seconde à la semaine sans attente.
+
+L'interface est en anglais ou en français (**Fichier ▸ Options… ▸ Général ▸ Langue**,
+appliqué au prochain démarrage). Ce manuel nomme les menus en français, avec le nom
+anglais entre parenthèses la première fois.
+
+---
+
+## 1. Installer et lancer
+
+**Avec Python (poste de développement).** Une fois l'environnement conda `pysleep` créé
+(voir le README) : double-clic sur **`PySleep.bat`**, ou glisser un `.exp` / `.edf` sur
+ce fichier pour l'ouvrir directement.
+
+**Version autonome (sans Python).** Décompresser `PySleep-<version>-win64.zip` et lancer
+`PySleep.exe`. Pour construire cette version : `Build_PySleep.bat` (PyInstaller). **Fermer
+PySleep.exe avant de reconstruire**, sinon ses fichiers sont verrouillés et la
+construction s'arrête.
+
+## 2. Les fichiers
+
+| Fichier | Contenu | Qui l'écrit |
+|---|---|---|
+| `*.bin` + `*.cfg` | données brutes du logger (Phynitty) | l'enregistreur — **jamais modifiés** |
+| vidéos (`.avi`, `.mp4`…) + `_Timers.txt` | images et horodatage | la caméra — **jamais modifiées** |
+| `<nom>.exp` | description de l'enregistrement : groupes d'acquisition, voies, vidéos, fuseau horaire, recalages | import, Informations, Synchronisation |
+| `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | le scorage : une piste par fichier, avec ses états | Ctrl+S |
+| `<nom>.pysleep` | l'analyse : ordre et réglages des voies, prétraitements, groupes d'affichage, lignes du navigateur, paires de synchronisation | automatique |
+
+Les données ne sont **jamais copiées ni déplacées** : le `.exp` mémorise leur chemin.
+Le dossier `Events/` et le `.pysleep` sont à côté du `.exp` et voyagent avec lui. La
+disposition des fenêtres et la position dans l'enregistrement sont propres à chaque PC
+(`%LOCALAPPDATA%\PySleep\views`). Détail des formats : [FORMAT.md](FORMAT.md).
+
+## 3. La fenêtre principale
+
+![Fenêtre principale : voies à gauche, signaux au centre, vidéo et scorage à droite, navigateur en bas](manual/img/main.png)
+
+- **Barre d'outils** (en haut) : début / époque précédente / durée de fenêtre / époque
+  suivante / fin, lecture ▶ et vitesse, son, **Auto** (échelle automatique), − / +
+  (amplitude), **Clip**, mode d'heure, champ **Aller à…** (`hh:mm[:ss]` ou date).
+- **Voies** (*Channels*, à gauche) : pistes de scorage et liste des voies.
+- **Signaux** (au centre) : les voies empilées, l'hypnogramme en bandeau au-dessus,
+  l'époque courante encadrée en orange, l'échelle de chaque voie à droite.
+- **Vidéo** et **Scorage** (*Scoring*, à droite).
+- **Navigateur** (en bas) : tout l'enregistrement.
+- **Barre d'état** (en bas) : fichier, nombre de groupes et de voies, durée, heure du
+  curseur, plage affichée.
+
+Chaque panneau se déplace, se détache ou se ferme ; le haut du menu **Vue** les
+réaffiche (Navigateur, Scorage, Voies, GPS, Power spectrum, Vidéo, Liste des événements)
+et **Vue ▸ Position des panneaux** les place. **Vue ▸ Espaces de travail** enregistre une
+disposition et la recharge ; *Réinitialiser la disposition* revient à celle par défaut.
+
+![Menu Vue](manual/img/menu_vue.png)
+
+## 4. Ouvrir ou importer un enregistrement
+
+### 4.1 Ouvrir
+**Fichier ▸ Ouvrir…** (Ctrl+O) : un `.exp` (v2) ou un `.edf`. **Fichier ▸ Récents**
+rouvre les derniers fichiers. À la réouverture, PySleep retrouve la vue, les réglages des
+voies, les groupes d'affichage et les pistes de scorage.
+
+### 4.2 Importer des données Phynitty (.bin + .cfg)
+**Fichier ▸ Importer (Phynitty : .bin + .cfg)…** (Ctrl+I) crée un `.exp` v2 :
+
+![Import Phynitty](manual/img/import_phynitty.png)
+
+1. **Dossier des fichiers .bin** et **fichier de configuration** (`.cfg`) : le tableau
+   montre les groupes d'acquisition trouvés (fréquence, voies, nombre de fichiers,
+   durée).
+2. **Vidéos (optionnel)** : *Ajouter…* les fichiers. La colonne **Groupe vidéo** (une
+   caméra) est proposée d'après le nom (`cam1` → `Cam1`) et se modifie dans la liste ;
+   *Groupe par défaut* sert quand le nom ne dit rien.
+3. **Fichier .exp v2 créé** : proposé à la racine commune des fichiers. Option : créer un
+   hypnogramme vide (durée d'époque), ouvrir après l'import.
+
+### 4.3 Convertir un ancien .exp (SlipAnalysis v1)
+**Fichier ▸ Convertir un ancien EXP (v1)…** : choisir ce que l'on reprend (vidéos,
+hypnogramme, liste d'états) et le nom du nouveau `.exp`. L'ancien fichier n'est pas
+modifié.
+
+### 4.4 Informations sur l'enregistrement
+**Fichier ▸ Informations sur l'enregistrement…** (Ctrl+Maj+I) : ce que décrit le `.exp`,
+et ce qu'on peut y corriger : fuseau horaire / horloge, nom, noms et fréquences des
+groupes, noms et unités des voies. Seul le `.exp` est réécrit.
+
+![Informations sur l'enregistrement](manual/img/recinfo.png)
+
+### 4.5 Ajouter ou retirer des vidéos
+**Fichier ▸ Vidéos (ajouter / retirer)…** :
+
+![Gestionnaire de vidéos](manual/img/videos.png)
+
+- **Ajouter des fichiers…** : pour chaque vidéo, le début vient du fichier
+  `_Timers.txt` s'il existe (il fait alors foi : début et cadence grisés), sinon de la
+  date dans le nom de fichier. La cadence (images/s) se corrige ligne par ligne ou
+  *Appliquer à tous*.
+- **Groupe vidéo** : chaque nouvelle vidéo va dans le groupe (caméra) choisi ; taper un
+  nouveau nom crée le groupe. Une caméra = une ligne dans le navigateur et une image
+  dans le panneau Vidéo.
+- **Retirer** : enlève les vidéos sélectionnées de l'enregistrement (les fichiers restent
+  sur le disque).
+- Rien n'est copié. Recaler ensuite : voir § 9.
+
+### 4.6 GPS
+**GPS ▸ Importer une trace GPS (CSV)…** : choix des colonnes (temps, latitude,
+longitude…) et du fuseau horaire. Chaque trace a ensuite son sous-menu : *Référence
+horaire du fichier…* (décalage UTC) et *Retirer…*. Le panneau **GPS** affiche la position
+à l'instant du curseur.
+
+## 5. Naviguer
+
+### 5.1 Dans les signaux
+| Action | Effet |
+|---|---|
+| Molette | défiler dans le temps |
+| Ctrl + molette | zoom temporel |
+| Maj + molette | amplitude |
+| Glisser dans les tracés | se déplacer |
+| Clic | placer le curseur |
+| ← / → | époque précédente / suivante |
+| Ctrl + ← / → | fenêtre précédente / suivante |
+| Maj + ← / → | petit pas |
+| + / − | durée de fenêtre |
+| ↑ / ↓ | amplitude × 2 / ÷ 2 |
+| PgUp / PgDn | fichier précédent / suivant |
+| Début / Fin | début / fin de l'enregistrement |
+| Alt + E | fenêtre = une époque |
+| Alt + A | échelle automatique |
+| Alt + C | clip (écrête les tracés à leur bande) |
+| Alt + T | heure d'horloge / temps écoulé |
+| Espace | lecture / pause |
+
+**Vue ▸ Affichage du temps** : heure d'horloge, ou temps depuis le début (h:min:s,
+heures, minutes, secondes). **Vue ▸ Unité d'amplitude** : automatique, µV, mV, V.
+
+### 5.2 Le navigateur
+
+![Navigateur : hypnogramme, fichiers de données, vidéos](manual/img/panel_navigator.png)
+
+Le navigateur montre tout l'enregistrement : en haut l'hypnogramme (bandeau de couleur
+et marches), puis les pistes d'événements, les fichiers de données de chaque groupe
+d'acquisition (les trous sont visibles) et une ligne par caméra.
+
+- **Zone claire** = fenêtre affichée : la glisser déplace la vue ; tirer un bord l'étire
+  (Ctrl + glisser si la zone est étroite).
+- **Clic** : centrer la vue ; **molette** : zoom de la frise ; **double-clic** : tout voir.
+- **Clic droit ▸ Ajouter une ligne…** (ou **Vue ▸ Navigateur**) : ajouter une ligne
+  d'aperçu (temps-fréquence de toute une voie, ou une voie en courbe / en code couleur :
+  température, lumière…), choisir quelles pistes y figurent, *Options du navigateur…*.
+- Les zones non scorées de l'hypnogramme sont vides : c'est normal tant qu'on n'a pas
+  scoré cette partie.
+
+## 6. Les voies et leur affichage
+
+### 6.1 Le panneau Voies
+
+![Panneau Voies : pistes de scorage en haut, voies en dessous](manual/img/panel_channels.png)
+
+- **Case à cocher** : afficher / masquer la voie. Champ *Filtrer…* : par nom ;
+  *Tout* / *Aucune*.
+- **Glisser-déposer** : ordre des voies (aussi dans les noms à gauche des tracés).
+- **Clic** : sélectionner ; **Ctrl + clic** : sélection multiple (le menu de combinaison
+  s'ouvre au relâchement de Ctrl) ; **Ctrl + A** / **Échap** : tout / rien.
+- **Double-clic** ou **F2** : renommer ; **clic droit** : menu de la voie.
+- **Double-clic sur l'échelle de droite** : plage d'affichage (min / max, unité).
+- *Vue ▸ Afficher toutes les voies* réaffiche les voies masquées.
+
+### 6.2 Le menu Signaux
+Les traitements s'appliquent aux **voies sélectionnées** :
+
+![Menu Signaux, deux voies EEG sélectionnées](manual/img/menu_signaux.png)
+
+**Chaîne de prétraitement…** — filtres appliqués à la voie à l'affichage (les données ne
+changent pas) : passe-haut, passe-bas, passe-bande, coupe-bande, notch, retrait de la
+composante continue, moyenne ou RMS glissante, redressement, amplitude de Hilbert. Les
+filtres viennent de la **banque de prétraitements** (filtres nommés, réutilisables) ;
+↑ ↓ règlent l'ordre.
+
+![Chaîne de prétraitement](manual/img/preproc.png)
+
+**Puissance / amplitude de bande…** — crée une voie calculée : puissance ou amplitude
+d'une bande (delta, thêta… ou bornes libres), méthode (Hilbert, RMS) et fenêtre
+glissante. Les réglages s'appliquent en direct ; *Annuler* retire la voie.
+
+![Puissance / amplitude de bande](manual/img/band.png)
+
+**Spectrogramme…** — voie temps-fréquence : multitaper (MTT), STFT, Welch, ondelettes
+(Morlet, Paul…), superlets ; fréquences, fenêtre, pas, palette de couleurs. Le calcul se
+fait en tâche de fond.
+
+![Spectrogramme](manual/img/spectrogram.png)
+
+**Définition des bandes de fréquence…** — les bandes nommées (delta 0,5–4 Hz…) utilisées
+partout (puissance de bande, spectres, power spectrum).
+
+**Combiner** (≥ 2 voies) — différence A − B (l'ordre est celui de la sélection : la
+1re cliquée = A), **superposer sur un même axe**, norme √(Σx²) (ex. accéléromètre X Y Z),
+moyenne, somme. Le résultat est une nouvelle voie ; la voie d'origine reste.
+
+### 6.3 Groupes d'affichage
+Un **groupe d'affichage** (EEG, EMG, Accéléro…) réunit des voies qui partagent couleur,
+plage d'affichage et chaîne de prétraitement : régler le groupe règle toutes ses voies,
+et une voie ajoutée au groupe reçoit aussitôt ses réglages.
+
+- **Signaux ▸ Nouveau groupe avec la sélection…**, *Ajouter au groupe*, *Retirer du
+  groupe*.
+- **Signaux ▸ Gestionnaire des groupes d'affichage…** : créer, renommer, colorer,
+  régler.
+
+![Gestionnaire des groupes d'affichage](manual/img/groups.png)
+
+Les groupes sont enregistrés dans le `.pysleep` et retrouvés à la réouverture.
+
+### 6.4 Power spectrum
+Le panneau **Power spectrum** (menu **Vue**) montre la densité spectrale de la voie
+sélectionnée sur la fenêtre affichée, avec la puissance par bande (absolue / relative).
+
+### 6.5 Layouts (montages)
+**Fichier ▸ Layout (montage)** — *Enregistrer le layout sous…* (Ctrl+Maj+L) /
+*Charger un layout…* (Ctrl+L) : réutiliser l'ordre, la visibilité, les échelles et les
+traitements des voies sur un autre enregistrement du même type.
+
+## 7. Scorer
+
+### 7.1 Pistes et états
+Le scorage est rangé en **pistes**, chacune dans son fichier du dossier `Events/` :
+
+| Type | Contenu | Exemple |
+|---|---|---|
+| **Époques** (hypnogramme) | un état par époque (30 s…) | AW, QW, LV-SWS, HV-SWS, REM |
+| **Événements** | intervalles début–fin, éventuellement sur une voie, avec commentaire | mouvement, artefact, plongée |
+| **Marqueurs** | instants | stimulus, repère |
+
+Chaque piste a sa **liste d'états** (code, nom, **touche**, couleur, description,
+catégorie). Le panneau **Scorage** montre les états de la piste active et leur
+pourcentage :
+
+![Panneau Scorage : états de l'hypnogramme, touches et pourcentages](manual/img/panel_scoring.png)
+
+*+ état* / *− état* modifient la liste ; le menu ▾ de la piste donne accès à ses
+réglages.
+
+### 7.2 Pistes actives
+- **Un seul hypnogramme actif** à la fois : celui que les touches scorent, dont l'époque
+  courante est encadrée en orange.
+- En plus, des **pistes d'événements / marqueurs armées** : leurs touches créent des
+  événements en même temps.
+- Choisir : **Scorage ▸ Pistes actives (clavier)**, ou les cases en haut du panneau
+  Voies.
+
+### 7.3 Scorer un hypnogramme
+- **Touche d'un état** : score l'époque sous le curseur, puis avance à la suivante.
+  Maintenir la touche score les époques suivantes en continu.
+- Les touches de scorage passent avant les raccourcis sans modificateur (ex. « + »).
+- **Alt + E** : fenêtre d'une époque.
+- On peut scorer **pendant la lecture** (Espace) : la touche score l'époque en cours.
+- **Ctrl + Z** : annuler ; **Ctrl + S** : enregistrer.
+
+### 7.4 Événements et marqueurs
+- **Maj + glisser** sur les tracés : nouvel événement de l'état courant (une touche
+  d'état change l'état courant). Sur une voie, l'événement est rattaché à cette voie.
+- **Maj + clic** : marqueur.
+- **Maj + clic droit** (ou clic droit ▸ Supprimer) : supprimer.
+- Les événements qui se chevauchent sont affichés chacun dans sa tranche de hauteur
+  (un état = une tranche).
+
+### 7.5 Liste des événements
+**Scorage ▸ Liste des événements…** (Ctrl+E), panneau ancrable :
+
+![Liste des événements](manual/img/panel_eventlist.png)
+
+Tous les événements et marqueurs, triables, filtrés par piste et par état. **Clic** :
+aller à l'événement ; **double-clic** sur une cellule : modifier (état, début, fin,
+durée, voie, commentaire) ; **Suppr** : supprimer ; Ctrl+Z annule. Rapide même avec
+des dizaines de milliers d'événements.
+
+### 7.6 Gestionnaire des pistes
+**Scorage ▸ Gestionnaire des pistes d'événements…** (Ctrl+T) :
+
+![Gestionnaire des pistes](manual/img/tracks.png)
+
+*Nouvelle…*, *Rendre active*, *Renommer…*, *Durée d'époque…*, *Propriétés…*,
+**Décaler les temps…** (corriger un décalage horaire d'une piste importée), *Dupliquer*,
+*Supprimer…*.
+
+### 7.7 Définitions des événements et préréglages
+**Scorage ▸ Définitions des événements…** : les états de toutes les pistes dans une seule
+fenêtre, modifiables directement (code, nom, touche, couleur, description, catégorie).
+Un code modifié l'est aussi dans les données déjà scorées. Rien n'est appliqué avant
+*OK* / *Appliquer*.
+
+![Définitions des événements](manual/img/eventdefs.png)
+
+**Définition de piste ≠ préréglage.** Les états d'une piste sont enregistrés **dans son
+fichier** (local à l'enregistrement). Un **préréglage** est une liste d'états mise dans
+la bibliothèque de PySleep pour créer d'autres pistes sur d'autres enregistrements :
+on l'enregistre **volontairement** (*Enregistrer…* dans cette fenêtre, ou la case
+« Enregistrer aussi ces états comme définition » à l'import). Importer un hypnogramme ne
+remplit plus la bibliothèque. Préréglages exportables (`.psstates`) pour les
+transporter sur un autre PC.
+
+### 7.8 Importer du scorage
+**Scorage ▸ Importer** :
+- **Hypnogramme (.exp)…** : hypnogrammes d'un autre `.exp` (SlipAnalysis). Option :
+  enregistrer aussi ses états comme définition réutilisable (non cochée par défaut).
+- **Événements (.mat)…** : événements SlipAnalysis.
+- **Piste PySleep (.events.tsv / .markers.tsv)…** : piste d'un autre enregistrement.
+- **Projet BORIS (.boris)…** : éthogramme → états ; comportements « State » →
+  événements, « Point » → marqueurs ; « time offset » lu dans le fuseau choisi, décalage
+  par observation. Les observations hors de l'enregistrement sont signalées.
+- **Événements BORIS (.csv)…** : export « aggregated events » de BORIS avec heures
+  absolues ; vers une piste nouvelle ou existante.
+
+### 7.9 Enregistrer
+**Ctrl + S** (*Scorage ▸ Enregistrer le scorage*) écrit les pistes modifiées dans
+`Events/`. PySleep demande à la fermeture s'il reste du scorage non enregistré.
+
+## 8. Lecture et vidéo
+
+![Panneau Vidéo](manual/img/panel_video.png)
+
+- Le panneau **Vidéo** montre l'image de chaque caméra à l'instant du curseur (pendant le
+  scorage : au milieu de l'époque). Les boutons ⏮ ⏭ passent à la vidéo précédente /
+  suivante ; « Pas de vidéo à cet instant » indique la prochaine.
+- **▶ / Espace** : lecture continue ; vitesse ×1, ×2… dans la barre d'outils.
+  *Fichier ▸ Options ▸ Général ▸ Lecture* : le curseur avance (la page tourne au bord)
+  ou la page défile.
+- Le décodage ne ralentit jamais le scorage : la vidéo saute au dernier instant demandé.
+
+## 9. Synchroniser vidéo et signaux
+
+Quand une vidéo est décalée par rapport aux signaux :
+
+1. **Repères** : clic droit dans l'image vidéo ▸ *Synchro : marquer cette image*, puis
+   clic droit sur une voie au même instant ▸ *Synchro : marquer ici* (l'ordre n'importe
+   pas). Une **paire** relie ainsi une image à un instant des signaux.
+2. **Signaux ▸ Synchronisation vidéo ↔ signaux…** : la liste des paires et ce qu'il faut
+   déplacer.
+
+![Synchronisation vidéo ↔ signaux](manual/img/sync.png)
+
+- *La vidéo : chaque fichier repéré* : 1 paire = décalage ; ≥ 2 paires éloignées (sans
+  fichier timer) = décalage + correction de la dérive (cadence effective).
+- *La vidéo : toute la caméra* : un décalage commun.
+- *Les signaux* : tous les groupes d'acquisition du logger (décalage commun).
+- **Recaler** applique ; double-clic sur une paire : y aller.
+
+Les paires sont gardées dans le `.pysleep` : elles restent attachées à leur image et à
+leur échantillon après recalage. Les recalages sont écrits dans le `.exp` ; les fichiers
+de données ne changent pas.
+
+## 10. Analyser
+
+### 10.1 Quantification des états
+**Analyse ▸ Quantification des états…** (F6) :
+
+![Quantification des états, calculée sur 26ses04](manual/img/quantif.png)
+
+- **Sujets** : l'enregistrement ouvert et d'autres fichiers, avec leur groupe et la
+  piste à quantifier.
+- **États → catégories** : regrouper (ex. AW + QW → « Wake ») ; vide = exclu.
+- **Temps** : allumage (ZT0) / extinction, tranches, période limitée.
+- **Épisodes et latences** : durée minimale d'un épisode, épisodes courts, latence
+  depuis…
+- Onglets : *Paramètres* (un point par sujet), *Durée des épisodes*, *Dynamique*,
+  *Circadien* (profil 24 h + cosinor), *Transitions*, *Hypnogrammes*, *Tableau*.
+- **Export** : tables CSV « tidy » (et table large, réglages JSON) pour R / Python /
+  SPSS.
+
+![Onglet Hypnogrammes](manual/img/quantif_hypnos.png)
+
+### 10.2 Spectres par état
+**Analyse ▸ Spectres par état…** : power spectrum moyen (ou médian) par état de
+l'hypnogramme, pour chaque voie choisie (brute, prétraitée, différentielle…).
+
+![Spectres par état](manual/img/statespectra.png)
+
+- **Période** : tout l'enregistrement ou une plage, éventuellement certaines heures de
+  la journée.
+- **Fenêtres** : durée d'analyse, retrait des transitions, piste d'**artefacts** et types
+  exclus.
+- **Paramètres spectraux** : méthode (Welch…), f min / f max, sous-fenêtre.
+- Vues : états par voie, voies par état, **puissance par bande** (barres) ; statistique
+  moyenne / médiane, ± SEM, échelle log.
+- *Enregistrer l'analyse…* / *Ouvrir une analyse…* ; **Exporter (Excel)…** ; CSV long
+  pour R.
+
+### 10.3 Détection d'artefacts
+**Outils ▸ Détection d'artefacts…** : fenêtres de 5 s rejetées sur le mouvement (VeDBA de
+l'accéléromètre), l'amplitude EEG et la corrélation entre voies EEG, avec les mêmes
+seuils pour tout l'enregistrement. Pas besoin d'hypnogramme. Le résultat est une piste
+d'événements (un état par raison de rejet, sur la voie concernée), utilisable pour
+exclure ces fenêtres des spectres ; option : CSV avec l'heure de chaque fenêtre.
+
+![Détection d'artefacts](manual/img/artefacts.png)
+
+## 11. Générer une vidéo
+**Outils ▸ Générer une vidéo…** (équivalent de VideoGeneration de SlipAnalysis) :
+
+- **Source** : les morceaux (*bouts*) des états d'un hypnogramme ou des types d'une piste
+  d'événements (durée minimale), ou toute une plage début → fin.
+- **Contenu de l'image** : caméras, voies (avec les échelles et filtres de l'affichage)
+  et durée de leur fenêtre, horloge, bandeau d'hypnogramme, marqueurs (traits
+  verticaux), événements superposés.
+- **Sortie** : paysage / portrait / personnalisé, un fichier par morceau ou un seul
+  fichier (*AllBouts*), son de la 1re caméra, dossier, préfixe, format, images/s.
+
+La génération tourne en tâche de fond, avec progression et annulation.
+
+![Générer une vidéo](manual/img/videogen.png)
+
+## 12. Options
+**Fichier ▸ Options…** : *Général* (langue, thème, mode de lecture, fréquence et plage
+dans la liste des voies), *Affichage*, *Scorage*, *Navigateur*.
+
+![Options](manual/img/options.png)
+
+Les réglages (préréglages de filtres et d'états, espaces de travail, couleurs, unités)
+sont propres à chaque PC ; pour les transporter, exporter / importer les préréglages
+(`.psfilters`, `.psstates`, `.psworkspace`).
+
+## 13. Problèmes fréquents
+
+| Problème | Solution |
+|---|---|
+| L'hypnogramme du haut est vide par endroits | partie pas encore scorée (ou piste vide) |
+| Une vidéo n'apparaît pas au bon moment | § 9 Synchronisation ; vérifier le fuseau (*Informations sur l'enregistrement*) |
+| Des événements BORIS tombent hors de l'enregistrement | fuseau du « time offset » ou *Décalage* à l'import ; après coup : *Gestionnaire des pistes ▸ Décaler les temps…* |
+| Des états importés apparaissent dans toutes les sessions | ne cocher « Enregistrer aussi comme définition » que pour une liste à réutiliser ; supprimer un préréglage dans *Définitions des événements* |
+| `Build_PySleep.bat` échoue (PermissionError) | fermer `PySleep.exe` (et l'explorateur ouvert dans `dist`) puis relancer |
+| Ouverture lente la première fois | création du cache d'index (`%LOCALAPPDATA%\PySleep\cache`), une seule fois par PC |
+
+## 14. Raccourcis clavier (résumé)
+
+*Aide ▸ Raccourcis clavier* (F1) affiche aussi cette liste.
+
+| Touches | Action |
+|---|---|
+| Ctrl+O / Ctrl+I | ouvrir / importer Phynitty |
+| Ctrl+Maj+I | informations sur l'enregistrement |
+| Ctrl+Maj+S | enregistrer la vue |
+| Ctrl+L / Ctrl+Maj+L | charger / enregistrer un layout |
+| ← → · Ctrl+← → · Maj+← → | époque · fenêtre · petit pas |
+| + − · ↑ ↓ | durée de fenêtre · amplitude |
+| PgUp PgDn · Début Fin | fichier · début / fin |
+| Alt+A · Alt+C · Alt+T · Alt+E | échelle auto · clip · mode d'heure · fenêtre = 1 époque |
+| Espace | lecture / pause |
+| touche d'état | scorer l'époque puis avancer |
+| Maj+glisser · Maj+clic · Maj+clic droit | événement · marqueur · supprimer |
+| Ctrl+Z · Ctrl+S | annuler · enregistrer le scorage |
+| Ctrl+E · Ctrl+T · F6 | liste des événements · pistes · quantification |
+| Ctrl+A · Échap · F2 | tout sélectionner · désélectionner · renommer |
+
+---
+
+## Mettre à jour ce manuel
+
+Ce fichier (`docs/MANUAL.md`) est la source ; `docs/MANUAL.pdf` en est généré.
+
+1. Modifier `docs/MANUAL.md` en même temps que le code (même commit).
+2. Si l'interface a changé, refaire les captures :
+   `python tools/manual_shots.py <enregistrement.exp>` (rien n'est écrit dans les
+   données).
+3. Régénérer le PDF : `python tools/build_manual.py`.

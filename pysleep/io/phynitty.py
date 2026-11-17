@@ -284,14 +284,22 @@ def write_import(plan: ImportPlan, exp_path, video_files=(), video_group="Camera
     write_exp_v2(exp_path, groups, name=name or plan.prefix, config_file=cfg_path)
     rec = load_exp(exp_path)
     if video_files:
-        vg = VideoGroup(video_group or "Camera", 25.0)
+        # chaque vidéo : un chemin, ou (chemin, groupe vidéo) ; un groupe par nom (caméra)
+        groups = {}
         for v in video_files:
-            ts, dur, fps = video_info(v)
+            path, gname = (v if isinstance(v, (tuple, list)) else (v, None))
+            gname = gname or video_group or "Camera"
+            ts, dur, fps = video_info(path)
+            if ts is not None and ts.tzinfo is None and rec.start is not None:
+                ts = ts.replace(tzinfo=rec.start.tzinfo)
             ts = ts or rec.start
-            p = os.path.abspath(v)
-            vg.fps = fps
-            vg.files.append(VideoFile(p, (ts - rec.start).total_seconds(), dur, ts))
-        rec.videos.append(vg)
+            vg = groups.get(gname)
+            if vg is None:
+                vg = groups[gname] = VideoGroup(gname, fps)
+                rec.videos.append(vg)
+            vg.files.append(VideoFile(os.path.abspath(path), (ts - rec.start).total_seconds(), dur, ts))
+        for vg in groups.values():
+            vg.files.sort(key=lambda f: f.start)
     if hypnogram_epoch:
         from ..scoring.tracks import State
         states = [State(0, "ND", "0", "#808080"), State(1, "Wake", "1", "#f7768e"), State(2, "N1", "2", "#7dcfff"),

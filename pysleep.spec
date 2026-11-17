@@ -29,7 +29,8 @@ hidden = (collect_submodules("pysleep")
 
 datas = (collect_data_files("pyqtgraph", excludes=["**/examples/**", "**/tests/**"])   # palettes, icônes
          + [(os.path.join("pysleep", "gui", "resources"), os.path.join("pysleep", "gui", "resources")),
-            ("LICENSE", "."), ("README.md", "."), (os.path.join("docs", "FORMAT.md"), "docs")])
+            ("LICENSE", "."), ("README.md", "."), (os.path.join("docs", "FORMAT.md"), "docs"),
+            (os.path.join("docs", "MANUAL.pdf"), "docs")])                  # Aide ▸ Manuel
 
 a = Analysis(
     ["run_pysleep.py"],

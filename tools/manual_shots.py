@@ -1,0 +1,212 @@
+"""Captures d'écran du manuel (docs/manual/img/*.png), prises hors écran sur un vrai
+enregistrement. Rien n'est enregistré dans les fichiers de données : vue non sauvegardée,
+dialogues capturés à l'ouverture puis annulés, sélecteurs de fichiers court-circuités.
+
+Usage : python tools/manual_shots.py <enregistrement.exp> [dossier sortie]
+À relancer après une modification de l'interface, puis : python tools/build_manual.py"""
+import os
+import sys
+import time
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("PYQTGRAPH_QT_LIB", "PySide6")
+if os.name == "nt":                         # hors écran, Qt ne trouve pas seul les polices Windows
+    os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, ROOT)
+sys.stdout.reconfigure(encoding="utf-8")
+
+from PySide6.QtGui import QAction  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # noqa: E402
+
+from pysleep.gui import i18n  # noqa: E402
+
+i18n.set_language("fr")                     # manuel en français : interface en français
+from pysleep.gui import livedlg, theme  # noqa: E402
+from pysleep.gui.mainwindow import MainWindow  # noqa: E402
+
+exp = sys.argv[1]
+out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "docs", "manual", "img")
+os.makedirs(out, exist_ok=True)
+app = QApplication([])
+theme.apply(app)
+MainWindow._toggle_gl = lambda self, on: None       # pas d'OpenGL hors écran
+done = []
+
+
+def pump(n=20, sleep=0.0):
+    for _ in range(n):
+        app.processEvents()
+        if sleep:
+            time.sleep(sleep)
+
+
+def save(widget, name):
+    pump(30, 0.01)
+    widget.grab().save(os.path.join(out, name + ".png"))
+    done.append(name)
+    print("  ", name)
+
+
+# ---- dialogues : capturés à l'ouverture, puis annulés (rien n'est appliqué)
+_current = [None]
+
+
+def _fake_exec(self, *_a):
+    self.show()
+    self.raise_()
+    if _current[0]:
+        save(self, _current[0])
+        _current[0] = None
+    self.reject()
+    return 0
+
+
+QDialog.exec = _fake_exec
+QDialog.exec_ = _fake_exec
+livedlg.run_dialog = lambda d: _fake_exec(d)
+QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: ("", ""))
+QFileDialog.getOpenFileNames = staticmethod(lambda *a, **k: ([], ""))
+QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: ("", ""))
+QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: "")
+for f in ("information", "warning", "critical"):
+    setattr(QMessageBox, f, staticmethod(lambda *a, **k: QMessageBox.Ok))
+QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.No)
+
+w = MainWindow()
+w.resize(1600, 980)
+w.show()
+w.save_view = lambda: None                  # ne pas toucher à la session de l'utilisateur
+w.open_file(exp)
+pump(60, 0.02)
+w._reset_layout()                           # disposition par défaut (pas celle de l'utilisateur)
+for n in ("EventListPanel", "GpsPanel"):
+    if n in w.docks:
+        w.docks[n].hide()
+ctx, rec = w.ctx, w.ctx.rec
+t0 = rec.duration * 0.4
+if os.environ.get("SHOT_T0"):
+    t0 = float(os.environ["SHOT_T0"])
+elif rec.videos and rec.videos[0].files:
+    t0 = rec.videos[0].files[0].start + 120  # un instant avec vidéo
+w.trace.set_window(30)
+ctx.set_view(t0, t0 + 30)
+pump(80, 0.03)
+
+
+def refresh_menus():
+    for a in w.menuBar().actions():
+        if a.menu():
+            a.menu().aboutToShow.emit()
+
+
+def action(text):
+    """Action de menu dont le texte (sans & ni …) commence par `text`."""
+    refresh_menus()
+    for a in w.findChildren(QAction):
+        t = a.text().replace("&", "").replace("…", "").strip()
+        if t.startswith(text) and not a.menu() and a.isEnabled():
+            return a
+    raise KeyError(text)
+
+
+def shot_call(fn, name):
+    _current[0] = name
+    try:
+        fn()
+    except Exception as e:                  # noqa: BLE001
+        print("   (échec)", name, ":", repr(e))
+    pump(10)
+    if _current[0]:                         # pas de exec() : fenêtre ouverte autrement
+        tops = [x for x in app.topLevelWidgets() if x.isVisible() and x is not w and x.windowTitle()
+                and not x.inherits("QMenu")]
+        if tops:
+            save(tops[-1], name)
+            tops[-1].close()
+        else:
+            print("   (rien à capturer)", name)
+        _current[0] = None
+    pump(10)
+
+
+def shot_action(text, name):
+    shot_call(lambda: action(text).trigger(), name)
+
+
+print("fenêtre principale et panneaux")
+save(w, "main")
+for dock, name in (("ChannelsPanel", "panel_channels"), ("ScoringPanel", "panel_scoring"),
+                   ("navigator", "panel_navigator"), ("VideoPanel", "panel_video")):
+    if dock in w.docks and w.docks[dock].isVisible():
+        save(w.docks[dock], name)
+
+# voies sélectionnées : menu Signaux complet, dialogues de traitement
+eeg = [l for l in ctx.lanes if l.name.lower().startswith("eeg")][:2] or ctx.lanes[:2]
+ctx.set_selected(eeg)
+pump(20)
+
+print("menus")
+refresh_menus()
+for a in w.menuBar().actions():
+    m = a.menu()
+    if m is None:
+        continue
+    name = "menu_" + a.text().replace("&", "").lower()
+    m.popup(w.mapToGlobal(w.menuBar().geometry().bottomLeft()))
+    save(m, name)
+    m.hide()
+
+print("dialogues")
+from pysleep.gui import process as proc  # noqa: E402
+from pysleep.gui.filterbank import FilterChainDialog  # noqa: E402
+
+shot_call(lambda: FilterChainDialog(ctx, eeg, w).exec(), "preproc")
+shot_call(lambda: proc.band_power(ctx, eeg[:1], w), "band")
+shot_call(lambda: proc.add_tf(ctx, eeg[:1], w), "spectrogram")
+shot_call(lambda: proc.BandsDialog(w).exec(), "bands")
+for text, name in (("Importer (Phynitty", "import_phynitty"),
+                   ("Informations sur l'enregistrement", "recinfo"),
+                   ("Vidéos (ajouter / retirer)", "videos"),
+                   ("Convertir", "convert_v1"),
+                   ("Options", "options"),
+                   ("Synchronisation vidéo", "sync"),
+                   ("Gestionnaire des groupes", "groups"),
+                   ("Gestionnaire des pistes", "tracks"),
+                   ("Définitions des événements", "eventdefs"),
+                   ("Spectres par état", "statespectra"),
+                   ("Générer une vidéo", "videogen"),
+                   ("Détection d'artefacts", "artefacts"),
+                   ("À propos", "about")):
+    shot_action(text, name)
+
+print("quantification (calculée)")
+try:
+    w.quantification()
+    q = w._quant
+    q.resize(1500, 900)
+    pump(20)
+    q.compute()
+    pump(60, 0.02)
+    save(q, "quantif")
+    tabs = q.findChildren(__import__("PySide6.QtWidgets", fromlist=["QTabWidget"]).QTabWidget)
+    for tw in tabs:
+        for i in range(tw.count()):
+            if tw.tabText(i).replace("&", "") == "Hypnogrammes":
+                tw.setCurrentIndex(i)
+                save(q, "quantif_hypnos")
+    q.close()
+except Exception as e:                      # noqa: BLE001
+    print("   (échec) quantif :", repr(e))
+
+print("liste des événements")
+w.event_list()
+pump(40, 0.02)
+if "EventListPanel" in w.docks and w.docks["EventListPanel"].isVisible():
+    d = w.docks["EventListPanel"]
+    d.setFloating(True)
+    d.resize(1000, 420)
+    save(d, "panel_eventlist")
+
+print(len(done), "images dans", out)
+sys.stdout.flush()
+os._exit(0)

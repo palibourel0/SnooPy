@@ -13,6 +13,7 @@ from .theme import css, is_light
 
 RES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources")
 LICENSE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "LICENSE")
+MANUAL_FILE = os.path.join(os.path.dirname(LICENSE_FILE), "docs", "MANUAL.pdf")
 
 AUTHOR = "Paul-Antoine Libourel"
 EMAIL = "pa.libourel@cnrs.fr"

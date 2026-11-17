@@ -20,7 +20,15 @@ from .i18n import tr
 from .theme import css
 
 VIDEO_FILTER = "Vidéos (*.avi *.mp4 *.mkv *.mov *.m4v *.wmv *.mpg *.mpeg *.h264);;Tous (*.*)"
-COLS = ("Fichier", "Début", "Début d'après", "Images/s", "Durée", "État")
+COLS = ("Fichier", "Début", "Début d'après", "Images/s", "Durée", "État", "Groupe vidéo")
+C_GROUP = 6
+
+
+def guess_group(path, default="Camera"):
+    """Nom de groupe (caméra) d'après le nom du fichier : …_cam1… -> Cam1 ; sinon `default`."""
+    import re
+    m = re.search(r"cam(?:era)?[ _-]?(\d+)", os.path.basename(path), re.I)
+    return f"Cam{int(m.group(1))}" if m else default
 
 
 def detect(path, rec):
@@ -143,6 +151,7 @@ class AddVideosDialog(QDialog):
                     continue
                 it = detect(p, self.rec)
                 it["path"] = p
+                it["group"] = guess_group(p, self.cam.currentText().strip() or "Camera")
                 self.items.append(it)
         finally:
             QApplication.restoreOverrideCursor()
@@ -175,7 +184,8 @@ class AddVideosDialog(QDialog):
                 st = it["start"]
                 vals = (f"{st:%d/%m/%Y %H:%M:%S}.{st.microsecond // 1000:03d}" if st else "", it["source"],
                         f"{it['fps_file']:g} i/s" + (" (timer)" if it["timer"] else ""),
-                        self._dur(it["duration"]), tr("importée"))
+                        self._dur(it["duration"]), tr("importée"), it["cam"].name)
+                self.table.removeCellWidget(r, C_GROUP)
                 for c, v in enumerate(vals, 1):
                     cell = QTableWidgetItem(v)
                     cell.setForeground(Qt.gray)
@@ -202,6 +212,16 @@ class AddVideosDialog(QDialog):
             it["fps_w"] = fps
             self.table.setItem(r, 4, QTableWidgetItem(self._dur(it["duration"])))
             self.table.setItem(r, 5, QTableWidgetItem(""))
+            # groupe vidéo (caméra) de ce fichier : existant ou nouveau nom, modifiable
+            gc = QComboBox()
+            gc.setEditable(True)
+            names = sorted({v.name for v in self.rec.videos} | {x.get("group") for x in self.items if x.get("group")})
+            gc.addItems(names)
+            gc.setCurrentText(it.get("group") or self.cam.currentText().strip() or "Camera")
+            gc.setToolTip(tr("Groupe vidéo (caméra) : un nom existant pour l'y ajouter, ou un nouveau nom"))
+            gc.currentTextChanged.connect(lambda txt, it=it: it.__setitem__("group", txt.strip()))
+            self.table.setCellWidget(r, C_GROUP, gc)
+            it["group_w"] = gc
         self._refresh_ok()
 
     @staticmethod
@@ -253,19 +273,26 @@ class AddVideosDialog(QDialog):
             if it.get("existing") is not None:
                 continue
             out.append((it["path"], self.start_of(it), float(it["duration"] or 0), it["timer"], self.scale_of(it),
-                        it["fps_w"].value()))
+                        it["fps_w"].value(), (it.get("group") or self.cam.currentText()).strip() or "Camera"))
         return self.cam.currentText().strip(), out, list(self.removed)
 
 
 def add_videos(rec, cam_name, files):
-    """Ajoute les fichiers à la caméra `cam_name` (créée si besoin)."""
+    """Ajoute les fichiers à leur groupe vidéo (7e valeur de chaque fichier, sinon `cam_name`) ;
+    un groupe absent est créé. Renvoie les groupes touchés."""
     from ..io.exp import VideoFile, VideoGroup
-    cam = next((v for v in rec.videos if v.name == cam_name), None)
-    if cam is None:
-        cam = VideoGroup(cam_name, files[0][5] if files else 25.0)
-        rec.videos.append(cam)
-    for path, start, dur, timer, scale, _fps in files:
+    touched = []
+    for item in files:
+        path, start, dur, timer, scale, fps = item[:6]
+        name = (item[6] if len(item) > 6 and item[6] else cam_name) or "Camera"
+        cam = next((v for v in rec.videos if v.name == name), None)
+        if cam is None:
+            cam = VideoGroup(name, fps or 25.0)
+            rec.videos.append(cam)
         f = VideoFile(path, (start - rec.start).total_seconds() + cam.shift, dur, start, timer, 0.0, scale)
         cam.files.append(f)
-    cam.files.sort(key=lambda f: f.start)
-    return cam
+        if cam not in touched:
+            touched.append(cam)
+    for cam in touched:
+        cam.files.sort(key=lambda f: f.start)
+    return touched
