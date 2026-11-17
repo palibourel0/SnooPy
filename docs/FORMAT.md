@@ -87,8 +87,16 @@ change le fuseau sans changer les heures affichées ; données, vidéos et piste
 les heures d'origine ; la position utilisée est `heure d'origine + TimeShift du groupe +
 TimeShift du fichier`. Dans le navigateur : clic droit sur la ligne d'un groupe ou d'une
 caméra > *Déverrouiller*, puis glisser la ligne (Maj : un seul fichier), ou saisir le
-recalage ; *Revenir à la position d'origine* remet les recalages à 0. Pour une caméra,
-*Repère* puis *Caler le repère sur le curseur* aligne une image sur un instant des signaux.
+recalage ; *Revenir à la position d'origine* remet les recalages (et étirements) à 0.
+
+**Synchronisation par paires de repères.** Clic droit dans l'image vidéo > *Synchro :
+marquer cette image*, puis clic droit sur une voie au même instant > *Synchro : marquer ici*
+(dans n'importe quel ordre). *Signals > Synchronisation vidéo ↔ signaux…* liste les paires
+(écart, écart restant) et recale au choix chaque fichier vidéo repéré, toute la caméra, ou
+les signaux (tous les groupes d'acquisition ensemble). Avec 2 paires ou plus dans un fichier
+vidéo sans fichier d'horodatage, la dérive est aussi corrigée : `<TimeScale>` du fichier
+(t signal = début + t vidéo × TimeScale) ; avec un fichier d'horodatage, décalage seul.
+Les paires sont mémorisées dans le `.pysleep` (attachées à l'image et à l'échantillon).
 Les pistes de scorage suivent le groupe de référence (le premier groupe d'acquisition) ;
 recaler un autre groupe ou une caméra ne les déplace pas. En rouge dans le navigateur :
 deux fichiers d'un même groupe (ou d'une même caméra) qui se superposent.

@@ -72,7 +72,7 @@ class MainWindow(QMainWindow):
         self.nav.shiftRequested.connect(self.apply_time_shift)
         self.nav.lockToggled.connect(self.toggle_sync_lock)
         self.nav.shiftReset.connect(lambda t: self.apply_time_shift(t, None, None))
-        self.nav.calibRequested.connect(self.apply_video_calibration)
+        self.ctx.sync.dialogRequested.connect(self.open_sync)
         self.setCorner(Qt.BottomLeftCorner, Qt.BottomDockWidgetArea)
         self.setCorner(Qt.BottomRightCorner, Qt.BottomDockWidgetArea)
         self._add_dock("navigator", tr("Navigateur"), self.nav, "bottom")
@@ -322,6 +322,9 @@ class MainWindow(QMainWindow):
         if len(sel) >= 2:
             m.addSection(tr("Combiner"))
             proc.fill_combine_menu(m, self.ctx, sel)
+        m.addSection(tr("Synchronisation"))
+        a = m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.open_sync)
+        a.setEnabled(bool(self.ctx.rec is not None and self.ctx.rec.videos))
         m.addSection(tr("Groupes d'affichage"))
         fill_group_menu(m, self.ctx, sel, self)
 
@@ -675,6 +678,7 @@ class MainWindow(QMainWindow):
         self.ctx.trace_hidden_tracks = set(sess.get("trace_hidden_tracks", []))
         self.ctx.tracksChanged.emit()
         self.nav.set_rows(sess.get("nav_rows", []))
+        self.ctx.sync.load(sess.get("sync_pairs", []))
         if sess.get("state"):
             self.restoreState(QByteArray(base64.b64decode(sess["state"])))
             QTimer.singleShot(0, self.nav.apply_height)
@@ -714,6 +718,7 @@ class MainWindow(QMainWindow):
                 "nav_hidden_tracks": sorted(self.nav.hidden_tracks),
                 "trace_hidden_tracks": sorted(self.ctx.trace_hidden_tracks),
                 "nav_rows": self.nav.rows_to_json(),
+                "sync_pairs": self.ctx.sync.to_json(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),
                 "geometry": base64.b64encode(bytes(self.saveGeometry())).decode()}
         p = save_session(rec.path, data)
@@ -1150,23 +1155,60 @@ class MainWindow(QMainWindow):
             self.open_file(rec.path, save_current=False)  # fichiers replacés au chargement
         self.statusBar().showMessage(msg, 8000)
 
-    def apply_video_calibration(self, cam, f, shift, scale):
-        """Calage d'un fichier vidéo (recalage + étirement) ; « Revenir à la position
-        d'origine » remet tout à 0 / ×1."""
+    def open_sync(self):
+        """Signals ▸ Synchronisation (non modale : on continue à marquer pendant qu'elle est ouverte)."""
+        if self.ctx.rec is None:
+            return
+        from .sync import SyncDialog
+        if getattr(self, "_sync_dlg", None) is None:
+            self._sync_dlg = SyncDialog(self.ctx, self.apply_sync, self)
+        self._sync_dlg.show()
+        self._sync_dlg.raise_()
+
+    def apply_sync(self, actions):
+        """Applique un plan de la fenêtre Synchronisation (recalages enregistrés dans le .exp,
+        heures d'origine gardées ; « Revenir à la position d'origine » dans le navigateur)."""
         if not self._sync_writable():
             return
-        from ..io.exp import calibrate_video_file, save_exp
-        calibrate_video_file(self.ctx.rec, cam, f, shift, scale)
-        save_exp(self.ctx.rec, save_tracks=False)
+        from ..io.exp import calibrate_video_file, save_exp, set_time_shift
+        rec = self.ctx.rec
+        logger = [a for a in actions if a[0] == "logger"]
+        if logger:
+            if self.ctx.scoring.dirty() and QMessageBox.question(
+                    self, tr("Recalage"),
+                    tr("Le recalage d'un groupe d'acquisition enregistre aussi le scorage "
+                       "(les pistes suivent le groupe de référence). Continuer ?"),
+                    QMessageBox.Yes | QMessageBox.Cancel) != QMessageBox.Yes:
+                return
+            d = logger[0][3]
+            for g in rec.groups:                    # le logger : tous ses groupes bougent ensemble
+                set_time_shift(rec, g, g.shift + d)
+            try:
+                save_exp(rec)
+            except OSError as e:
+                QMessageBox.critical(self, tr("Recalage"), str(e))
+                return
+            self.save_view()
+            self.open_file(rec.path, save_current=False)
+            self.statusBar().showMessage(f"{tr('Signaux recalés de')} {d:+.3f} s", 10000)
+            return
+        msgs = []
+        for kind, cam, f, shift, scale in actions:
+            if kind == "file":
+                calibrate_video_file(rec, cam, f, shift, scale)
+                msgs.append(os.path.basename(f.path))
+            else:
+                set_time_shift(rec, cam, shift)
+                msgs.append(cam.name)
+        save_exp(rec, save_tracks=False)
         d = self.docks.get("VideoPanel")
         if d is not None:
-            d.widget()._on_open(self.ctx.rec)
+            d.widget()._on_open(rec)
         self.nav._draw()
+        self.ctx.sync.changed.emit()
         self.ctx.cursorMoved.emit(self.ctx.cursor)
-        drift = (scale - 1.0) * 3600
-        self.statusBar().showMessage(
-            f"{os.path.basename(f.path)} : {tr('recalage')} {shift:+.3f} s"
-            + (f", {tr('dérive corrigée')} {drift:+.2f} s/h" if scale != 1.0 else ""), 10000)
+        self.save_view()                             # paires mémorisées
+        self.statusBar().showMessage(f"{tr('Recalé')} : " + ", ".join(msgs), 10000)
 
     def _maybe_save_scoring(self) -> bool:
         if self.ctx.rec is None or not self.ctx.scoring.dirty():

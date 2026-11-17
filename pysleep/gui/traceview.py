@@ -361,6 +361,9 @@ class TraceView(pg.PlotWidget):
         self.sc.pendingChanged.connect(self._show_pending)
         ctx.cursorMoved.connect(lambda *_: self._show_pending())
         ctx.viewChanged.connect(lambda *_: self.overlay.refresh())
+        self._sync_lines = []
+        ctx.sync.changed.connect(self._draw_sync)
+        ctx.recordingOpened.connect(lambda _r: self._draw_sync())
         ctx.cursorMoved.connect(lambda *_: (self.overlay.update(), self.overlay.frame.update()))
         ctx.tracksChanged.connect(self.overlay.invalidate)
         self.sc.changed.connect(self.overlay.invalidate)
@@ -688,7 +691,7 @@ class TraceView(pg.PlotWidget):
         if button == Qt.RightButton:
             if lane is not None and lane not in self.ctx.selected:
                 self.ctx.set_selected([lane])
-            self.show_menu(t=x)
+            self.show_menu(t=x, lane=lane)
         elif button == Qt.LeftButton and mods & Qt.ControlModifier and lane is not None:
             self._ctrl_selecting = True
             self.ctx.toggle_selected(lane)
@@ -702,17 +705,44 @@ class TraceView(pg.PlotWidget):
                 self.show_menu()
         super().keyReleaseEvent(ev)
 
-    def show_menu(self, pos=None, t=None):
+    def show_menu(self, pos=None, t=None, lane=None):
         from PySide6.QtWidgets import QMenu
         m = QMenu(self)
         if t is not None:
             self.sc.item_menu(m, t, self._tol(), self)
+        if t is not None and lane is not None and self.ctx.rec is not None and self.ctx.rec.videos:
+            from .sync import signal_point
+            sp = signal_point(self.ctx, lane, t)
+            a = m.addAction(f"⟷ {tr('Synchro : marquer ici')}" + (f"  ({sp[0].name})" if sp else ""),
+                            lambda: self.ctx.sync.add_signal(*sp))
+            a.setEnabled(sp is not None)
+            m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.ctx.sync.dialogRequested.emit)
+            m.addSeparator()
         sub = lane_actions.build_menu(self.ctx, list(self.ctx.selected), self, view=self)
         for a in sub.actions():
             m.addAction(a)
         if not m.actions():
             return
         m.exec(pos or QCursor.pos())
+
+    def _draw_sync(self):
+        """Repères de synchro : trait plein = instant marqué dans les signaux, pointillé =
+        image marquée dans la vidéo (là où elle est actuellement) ; même numéro = même paire."""
+        for ln in self._sync_lines:
+            self.removeItem(ln)
+        self._sync_lines = []
+        from .sync import SYNC_COLOR
+        sync = self.ctx.sync
+        for n, p in enumerate(sync.pairs, 1):
+            for t, style, lab in ((sync.signal_time(p), Qt.SolidLine, f"{n}"),
+                                  (sync.video_time(p), Qt.DashLine, f"{n}▶")):
+                if t is None:
+                    continue
+                ln = pg.InfiniteLine(t, angle=90, movable=False, pen=pg.mkPen(SYNC_COLOR, width=2, style=style),
+                                     label=lab, labelOpts={"position": 0.97, "color": SYNC_COLOR})
+                ln.setZValue(30)
+                self.addItem(ln, ignoreBounds=True)
+                self._sync_lines.append(ln)
 
     def _show_pending(self):
         """Événement commencé au clavier : zone du début jusqu'au curseur."""
