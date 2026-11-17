@@ -504,7 +504,8 @@ class Scoring(QObject):
             QMessageBox.warning(parent, tr("Importer un hypnogramme"), tr("Aucun fichier .H trouvé."))
             return None
         list_name, track_name = dlg.list_name.text().strip(), dlg.track_name.text().strip()
-        if list_name in library("states") and QMessageBox.question(
+        save_def = dlg.save_def.isChecked()
+        if save_def and list_name in library("states") and QMessageBox.question(
                 parent, tr("Importer un hypnogramme"),
                 f"{tr('La liste de codes')} « {list_name} » {tr('existe déjà. La remplacer ?')}") != QMessageBox.Yes:
             return None
@@ -514,11 +515,14 @@ class Scoring(QObject):
         except Exception as e:
             QMessageBox.critical(parent, tr("Importer un hypnogramme"), str(e))
             return None
-        save_preset("states", list_name, states_to_data(t.states))
+        if save_def:                                  # seulement si demandé (sinon : états dans la piste)
+            save_preset("states", list_name, states_to_data(t.states))
         rec._tracks_meta_changed = True
         self.ctx.tracksChanged.emit()
         self.set_active(t)
-        msg = f"{track_name} : {n} s {tr('importées')} ; {tr('liste de codes')} « {list_name} » {tr('enregistrée')}"
+        msg = f"{track_name} : {n} s {tr('importées')}"
+        if save_def:
+            msg += f" ; {tr('liste de codes')} « {list_name} » {tr('enregistrée')}"
         if added:
             msg += f" ({tr('codes ajoutés')} : {', '.join(map(str, added))})"
         if n == 0:
@@ -1107,7 +1111,13 @@ class ImportHypnoDialog(QDialog):
         for s in sources:
             self.src.addItem(s.name, s)
         stem = os.path.splitext(os.path.basename(exp_path))[0]
+        # les états restent dans la piste importée ; les enregistrer aussi comme définition
+        # (bibliothèque de PySleep, pour d'autres enregistrements) est une option
+        self.save_def = QCheckBox(tr("Enregistrer aussi ces états comme définition (pour d'autres enregistrements)"))
+        self.save_def.setChecked(False)
         self.list_name = QLineEdit(stem)
+        self.list_name.setEnabled(False)
+        self.save_def.toggled.connect(self.list_name.setEnabled)
         self.track_name = QLineEdit(f"Hypno {stem}")
         self.epoch = QDoubleSpinBox(decimals=2, minimum=1, maximum=3600, suffix=" s")
         self.info = QLabel()
@@ -1116,9 +1126,10 @@ class ImportHypnoDialog(QDialog):
         form.addRow(tr("Fichier"), QLabel(os.path.basename(exp_path)))
         if len(sources) > 1:
             form.addRow(tr("Hypnogramme"), self.src)
-        form.addRow(tr("Nom de la liste de codes"), self.list_name)
         form.addRow(tr("Nom de l'hypnogramme"), self.track_name)
         form.addRow(tr("Durée d'époque"), self.epoch)
+        form.addRow(self.save_def)
+        form.addRow(tr("Nom de la définition"), self.list_name)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._ok)
         bb.rejected.connect(self.reject)
@@ -1144,7 +1155,7 @@ class ImportHypnoDialog(QDialog):
         self.info.setText(txt)
 
     def _ok(self):
-        if not self.list_name.text().strip() or not self.track_name.text().strip():
+        if not self.track_name.text().strip() or (self.save_def.isChecked() and not self.list_name.text().strip()):
             QMessageBox.warning(self, self.windowTitle(), tr("Donnez un nom à la liste de codes et à l'hypnogramme."))
             return
         self.accept()

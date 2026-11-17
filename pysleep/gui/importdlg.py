@@ -52,16 +52,24 @@ class ImportDialog(QDialog):
         self.warn.setStyleSheet(css("color:#e0af68;"))
 
         gv = QGroupBox(tr("Vidéos (optionnel)"))
-        self.videos = QListWidget()
-        self.videos.setMaximumHeight(80)
+        # une ligne par vidéo : fichier + groupe vidéo (caméra), deviné du nom (…_cam1…) et modifiable
+        self.videos = QTableWidget(0, 2)
+        self.videos.setHorizontalHeaderLabels([tr("Fichier"), tr("Groupe vidéo")])
+        self.videos.verticalHeader().hide()
+        self.videos.setSelectionBehavior(QTableWidget.SelectRows)
+        self.videos.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.videos.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.videos.setMaximumHeight(130)
         self.vgroup = QLineEdit("Camera")
+        self.vgroup.setToolTip(tr("Groupe des vidéos dont le nom n'indique pas la caméra (…_cam1… -> Cam1)"))
         b_vadd, b_vrem = QPushButton(tr("Ajouter…")), QPushButton(tr("Retirer"))
         b_vadd.clicked.connect(self._add_videos)
-        b_vrem.clicked.connect(lambda: [self.videos.takeItem(self.videos.row(i)) for i in self.videos.selectedItems()])
+        b_vrem.clicked.connect(lambda: [self.videos.removeRow(r) for r in
+                                        sorted({i.row() for i in self.videos.selectedIndexes()}, reverse=True)])
         lv = QVBoxLayout(gv)
         lv.addWidget(self.videos)
         hv = QHBoxLayout()
-        hv.addWidget(QLabel(tr("Nom du groupe vidéo")))
+        hv.addWidget(QLabel(tr("Groupe par défaut")))
         hv.addWidget(self.vgroup, 1)
         hv.addWidget(b_vadd)
         hv.addWidget(b_vrem)
@@ -135,9 +143,34 @@ class ImportDialog(QDialog):
     def _add_videos(self):
         ps, _ = QFileDialog.getOpenFileNames(self, tr("Vidéos"), self.folder.text(),
                                              tr("Vidéos (*.avi *.mp4 *.mkv *.mov *.mpg *.wmv);;Tous (*.*)"))
+        from PySide6.QtWidgets import QComboBox
+        from .videoimport import guess_group
         for p in ps:
-            self.videos.addItem(p)
+            r = self.videos.rowCount()
+            self.videos.insertRow(r)
+            it = QTableWidgetItem(os.path.basename(p))
+            it.setData(Qt.UserRole, p)
+            it.setToolTip(p)
+            self.videos.setItem(r, 0, it)
+            cb = QComboBox()
+            cb.setEditable(True)
+            cb.addItems(sorted(set(self._video_groups()) | {self.vgroup.text().strip() or "Camera"}))
+            cb.setCurrentText(guess_group(p, self.vgroup.text().strip() or "Camera"))
+            self.videos.setCellWidget(r, 1, cb)
         self._propose_out()
+
+    def _video_groups(self):
+        return [self.videos.cellWidget(r, 1).currentText().strip() for r in range(self.videos.rowCount())
+                if self.videos.cellWidget(r, 1) is not None]
+
+    def _video_items(self):
+        """[(chemin, groupe vidéo)]."""
+        out = []
+        for r in range(self.videos.rowCount()):
+            cb = self.videos.cellWidget(r, 1)
+            g = (cb.currentText().strip() if cb is not None else "") or self.vgroup.text().strip() or "Camera"
+            out.append((self.videos.item(r, 0).data(Qt.UserRole), g))
+        return out
 
     def _refresh(self):
         self.plan = None
@@ -172,7 +205,7 @@ class ImportDialog(QDialog):
             return
         from ..io.exp import data_root
         files = [b.path for _gc, fl in self.plan.groups for b in fl]
-        files += [self.videos.item(i).text() for i in range(self.videos.count())]
+        files += [p for p, _g in self._video_items()]
         files.append(self.cfg.text().strip())
         root = data_root(files) or self.folder.text().strip()
         self.out.setText(os.path.join(root, f"{self.plan.prefix}_{self.plan.start:%Y-%m-%d_%H-%M-%S}.exp"))
@@ -185,7 +218,7 @@ class ImportDialog(QDialog):
         if os.path.exists(out) and QMessageBox.question(
                 self, tr("Importer"), f"{out}\n\n{tr('existe déjà. Le remplacer ?')}") != QMessageBox.Yes:
             return
-        vids = [self.videos.item(i).text() for i in range(self.videos.count())]
+        vids = self._video_items()                       # [(chemin, groupe vidéo)]
         try:
             self.result_path = write_import(self.plan, out, vids, self.vgroup.text().strip(),
                                             cfg_path=self.cfg.text().strip(),

@@ -6,6 +6,9 @@ temps-fréquence (MTT, Welch, ondelettes, superlets), scorage multi-pistes,
 navigateur avec lignes d'aperçu, quantification des états avec export pour R.
 Réécriture Python de SlipAnalysis (MATLAB).
 
+**Manuel d'utilisation : [docs/MANUAL.pdf](docs/MANUAL.pdf)** (source :
+[docs/MANUAL.md](docs/MANUAL.md) ; aussi dans PySleep : Aide ▸ Manuel d'utilisation).
+
 ## Installation sur un nouveau PC
 
 1. **Miniforge** (Python + conda) : <https://conda-forge.org/download/> — installation

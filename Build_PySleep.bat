@@ -42,8 +42,36 @@ if not defined VER (
 )
 echo === PySleep %VER% : construction de la version autonome ===
 
+rem la version precedente ne doit pas etre ouverte (ses fichiers seraient verrouilles)
+tasklist /fi "imagename eq PySleep.exe" 2>nul | find /i "PySleep.exe" >nul
+if not errorlevel 1 (
+    echo.
+    echo PySleep.exe ^(version autonome^) est ouvert : fermez-le ^(apres Ctrl+S si besoin^),
+    echo puis relancez Build_PySleep.bat.
+    pause
+    exit /b 1
+)
+if exist "dist\PySleep-%VER%" (
+    rmdir /s /q "dist\PySleep-%VER%" 2>nul
+    if exist "dist\PySleep-%VER%" (
+        echo.
+        echo Impossible de remplacer dist\PySleep-%VER% : un fichier y est utilise
+        echo ^(PySleep ouvert, explorateur ou antivirus dans ce dossier^). Fermez-le puis relancez.
+        pause
+        exit /b 1
+    )
+)
+
 rem icone de l'application (a partir du logo), si absente
 if not exist "pysleep\gui\resources\pysleep.ico" "%PY%" -c "import sys; from PySide6.QtGui import QGuiApplication, QImage; app = QGuiApplication(sys.argv); img = QImage(r'pysleep\gui\resources\logo_sleeep.png'); img.scaled(256, 256).save(r'pysleep\gui\resources\pysleep.ico')"
+
+rem manuel PDF a jour (docs\MANUAL.md -> docs\MANUAL.pdf), inclus dans la version autonome
+"%PY%" tools\build_manual.py
+if errorlevel 1 (
+    echo Echec de la generation du manuel ^(docs\MANUAL.pdf^).
+    pause
+    exit /b 1
+)
 
 "%PY%" -m PyInstaller --noconfirm --clean pysleep.spec
 if errorlevel 1 (
