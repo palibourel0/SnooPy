@@ -84,9 +84,9 @@ sp.widget().update_psd()
 pump(10)
 
 # menus du haut : ne doivent pas planter
-for m in (w.m_chan, w.m_proc, w.m_score):
+for m in (w.m_sig, w.m_score):
     m.aboutToShow.emit()
-print("menus OK :", [a.text() for a in w.m_proc.actions()][:6])
+print("menus OK :", [a.text() for a in w.m_sig.actions()][:6])
 
 vis = [l.name for l in ctx.visible_lanes()]
 print("voies :", vis)

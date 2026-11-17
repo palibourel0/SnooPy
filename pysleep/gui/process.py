@@ -284,17 +284,6 @@ def original_range(ctx, lanes):
     ctx.channelsChanged.emit()
 
 
-def fill_preprocess_menu(m: QMenu, ctx, lanes, parent=None):
-    """Preprocessing ▸ (barre du haut) : chaîne des voies sélectionnées + banque."""
-    from .filterbank import FilterChainDialog
-    a = m.addAction(tr("Chaîne de prétraitement…"), lambda: FilterChainDialog(ctx, lanes, parent).exec())
-    a.setEnabled(bool(lanes))
-    m.addAction(tr("Banque de prétraitements…"), lambda: FilterChainDialog(ctx, [], parent).exec())
-    if not lanes:
-        _none(m)
-    return m
-
-
 def fill_process_menu(m: QMenu, ctx, lanes, parent=None):
     """Spectral ▸ : Band power / amplitude… (puissance / amplitude dans une bande) et
     Spectrogram… (temps-fréquence de la voie), chacune ouvre ses réglages (appliqués en

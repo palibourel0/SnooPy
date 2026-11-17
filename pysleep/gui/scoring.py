@@ -413,7 +413,9 @@ class Scoring(QObject):
     def fill_track_menu(self, m: QMenu, parent=None):
         """Pistes : tout se règle dans le gestionnaire (renommer, durée d'époque,
         dupliquer, supprimer) ; ici seulement l'accès et les préréglages d'états."""
-        m.addAction(tr("Gestionnaire de pistes…") + "\tCtrl+T", lambda: TrackManager(self, parent).exec())
+        m.addAction(tr("Gestionnaire des pistes d'événements…") + "\tCtrl+T", lambda: TrackManager(self, parent).exec())
+        from .eventdefs import EventDefinitionsDialog
+        m.addAction(tr("Définitions des événements…"), lambda: EventDefinitionsDialog(self, parent).exec())
         self.fill_event_tracks_menu(m.addMenu(tr("Pistes d'événements et de marqueurs")), parent)
         self.fill_states_presets_menu(m.addMenu(tr("Préréglages d'états")), parent)
         return m
@@ -475,20 +477,23 @@ class Scoring(QObject):
                 name = ask_name(parent, tr("Importer"), r[0])
                 if name:
                     save_preset("states", name, r[1])
-        a = m.addAction(tr("Enregistrer les états comme préréglage…"), save)
-        a.setEnabled(t is not None)
+        # le plus courant d'abord : appliquer un préréglage, puis enregistrer
         if lib:
             ap = m.addMenu(tr("Appliquer à la piste active"))
             ap.setEnabled(t is not None)
-            dm = m.addMenu(tr("Supprimer un préréglage"))
             for name in sorted(lib):
                 ap.addAction(f"{name}  ({len(lib[name])})", lambda n=name: apply(n))
-                dm.addAction(name, lambda n=name: delete_preset("states", n))
+        a = m.addAction(tr("Enregistrer les états comme préréglage…"), save)
+        a.setEnabled(t is not None)
         m.addSeparator()
+        m.addAction(tr("Importer des états…"), imp)
         a = m.addAction(tr("Exporter les états…"),
                         lambda: export_file(parent, "states", states_to_data(t.states), t.name))
         a.setEnabled(t is not None)
-        m.addAction(tr("Importer des états…"), imp)
+        if lib:
+            dm = m.addMenu(tr("Supprimer un préréglage"))
+            for name in sorted(lib):
+                dm.addAction(name, lambda n=name: delete_preset("states", n))
         return m
 
     def save_tracks(self):
@@ -1421,7 +1426,7 @@ class TrackManager(QDialog):
     def __init__(self, scoring, parent=None):
         super().__init__(parent)
         self.sc = scoring
-        self.setWindowTitle(tr("Gestionnaire de pistes"))
+        self.setWindowTitle(tr("Gestionnaire des pistes d'événements"))
         self.table = QTableWidget(0, len(self.COLS))
         self.table.setHorizontalHeaderLabels([tr(c) for c in self.COLS])
         self.table.verticalHeader().hide()

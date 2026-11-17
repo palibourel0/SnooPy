@@ -75,7 +75,7 @@ class _Decoder:
         i = bisect.bisect_right(self.starts, t) - 1
         if i >= 0:
             f = self.files[i]
-            if t < f.start + max(f.duration, 0.001):
+            if t < f.start + max(f.span, 0.001):
                 return f
         return None
 
@@ -97,7 +97,7 @@ class _Decoder:
         c, s = self._stream(f.path)
         fps = float(s.average_rate or self.group.fps or 25)
         half = 0.5 / fps
-        local = t - f.start
+        local = (t - f.start) / (f.scale or 1.0)        # étirement : correction de dérive
         stamp = ""
         if f.timestamps:                            # _Timers.txt : image dont l'heure correspond
             from ...io.videotimers import frame_at, read_timers
@@ -181,6 +181,7 @@ class VideoPanel(Panel):
         self.b_sound.toggled.connect(self._sound_toggled)
         self.audio = None                     # (AudioPlayer, groupe, fichier)
         self._last_t = None                   # dernier instant posé par la lecture
+        self._scroll, self._rel = False, 0.5   # lecture : signaux qui défilent / place du curseur
         self.clock = QLabel()
         self.b_prev = QToolButton(text="⏮")
         self.b_prev.setToolTip(tr("Aller au début de la vidéo précédente"))
@@ -267,7 +268,7 @@ class VideoPanel(Panel):
         c, d = self.ctx, self.decoders[gi]
         t = self.video_time()
         nxt = [f.start for f in d.files if f.start > t]
-        prv = [f.start + f.duration for f in d.files if f.start + f.duration <= t]
+        prv = [f.start + f.span for f in d.files if f.start + f.span <= t]
         txt = tr("Pas de vidéo à cet instant")
         if nxt:
             txt += "\n" + f"{tr('Prochaine vidéo')} : {fmt_clock(c.rec.start, min(nxt))}  (⏭)"
@@ -310,6 +311,12 @@ class VideoPanel(Panel):
         self.b_play.setText("⏸" if on else "⏵")
         self._last_t = None
         if on:
+            from PySide6.QtCore import QSettings
+            self._scroll = QSettings("PySleep", "PySleep").value("play_mode", "cursor") == "scroll"
+            c = self.ctx
+            w = max(c.t1 - c.t0, 1e-9)
+            # curseur fixe à sa place dans la fenêtre (au milieu s'il est hors de la fenêtre)
+            self._rel = (c.cursor - c.t0) / w if c.t0 <= c.cursor < c.t1 else 0.5
             self.timer.start()
         else:
             self.timer.stop()
@@ -329,8 +336,10 @@ class VideoPanel(Panel):
         if t >= c.rec.duration:
             self.b_play.setChecked(False)
             return
-        if not (c.t0 <= t < c.t1):                     # le curseur sort de la fenêtre : on tourne la page
-            w = c.t1 - c.t0
+        w = c.t1 - c.t0
+        if self._scroll:                                 # les signaux défilent sous un curseur fixe
+            c.set_view(t - self._rel * w, t - self._rel * w + w)
+        elif not (c.t0 <= t < c.t1):                   # le curseur sort de la fenêtre : on tourne la page
             c.set_view(t, t + w)
         self._last_t = t
         c.set_cursor(t)
@@ -372,9 +381,9 @@ class VideoPanel(Panel):
                 self._audio_stop()
             else:
                 pos = pl.position()
-                return None if pos is None else f.start + pos
+                return None if pos is None else f.start + pos * (f.scale or 1.0)
         if cur is None:
             return None
         gi, f = cur
-        self.audio = (AudioPlayer(f.path, t - f.start), gi, f)
+        self.audio = (AudioPlayer(f.path, (t - f.start) / (f.scale or 1.0)), gi, f)
         return None

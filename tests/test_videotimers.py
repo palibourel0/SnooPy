@@ -48,3 +48,26 @@ def test_video_starts_at_first_timer_date(tmp_path):
     assert f.timestamps.endswith("_Timers.txt")
     assert f.start_dt == datetime(2026, 1, 25, 15, 1, 29, 505000, TZ)
     assert abs(f.start - 89.505) < 1e-6
+
+
+def test_video_stretch_saved_and_reset(tmp_path):
+    from pysleep.io.exp import calibrate_video_file, reset_time_shifts
+    from tests.test_tracks import _make_rec
+    rec = _make_rec(tmp_path, [datetime(2026, 1, 25, 15, 0, 0, tzinfo=TZ)], dur_s=600)
+    vid = tmp_path / "cam.avi"
+    vid.write_bytes(b"")
+    g = VideoGroup("Cam1", 15)
+    g.files.append(VideoFile(str(vid), 10.0, 100.0, datetime(2026, 1, 25, 15, 0, 10, tzinfo=TZ)))
+    rec.videos.append(g)
+    save_exp(rec)
+    cam = load_exp(rec.path).videos[0]
+    f = cam.files[0]
+    calibrate_video_file(rec, cam, f, 2.0, 1.001)
+    rec.videos = [cam]
+    save_exp(rec)
+    f2 = load_exp(rec.path).videos[0].files[0]
+    assert abs(f2.start - 12.0) < 1e-9 and abs(f2.scale - 1.001) < 1e-12 and abs(f2.span - 100.1) < 1e-9
+    reset_time_shifts(rec, cam)
+    save_exp(rec)
+    f3 = load_exp(rec.path).videos[0].files[0]
+    assert f3.start == 10.0 and f3.scale == 1.0 and f3.shift == 0.0

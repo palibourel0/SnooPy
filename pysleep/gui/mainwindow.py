@@ -72,6 +72,7 @@ class MainWindow(QMainWindow):
         self.nav.shiftRequested.connect(self.apply_time_shift)
         self.nav.lockToggled.connect(self.toggle_sync_lock)
         self.nav.shiftReset.connect(lambda t: self.apply_time_shift(t, None, None))
+        self.nav.calibRequested.connect(self.apply_video_calibration)
         self.setCorner(Qt.BottomLeftCorner, Qt.BottomDockWidgetArea)
         self.setCorner(Qt.BottomRightCorner, Qt.BottomDockWidgetArea)
         self._add_dock("navigator", tr("Navigateur"), self.nav, "bottom")
@@ -229,7 +230,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu(tr("Fichier"))
         m.addAction(self._act(tr("Ouvrir…"), self.open_dialog, "Ctrl+O"))
         m.addAction(self._act(tr("Importer (Phynitty : .bin + .cfg)…"), self.import_dialog, "Ctrl+I"))
-        m.addAction(self._act(tr("Convertir d'anciens EXP (v1) en v2…"), self.convert_dialog))
+        m.addAction(self._act(tr("Convertir d'anciens EXP (v1)…"), self.convert_dialog))
         self.recent_menu = m.addMenu(tr("Récents"))
         self._fill_recent()
         m.addAction(self._act(tr("Informations sur l'enregistrement…"), self.recording_info, "Ctrl+Shift+I"))
@@ -267,21 +268,12 @@ class MainWindow(QMainWindow):
         am.aboutToShow.connect(lambda: self._amp_menu(am))
         v.addAction(self._act(tr("Échelle automatique (Alt+A)"), self.trace.autoscale_all))
         v.addAction(self._act(tr("Afficher toutes les voies"), self._show_all_lanes))
-        v.addSeparator()
-        v.addAction(self._act(tr("Réinitialiser la disposition"), self._reset_layout))
-        v.addSeparator()
-        v.addAction(self._act(tr("Options d'affichage…"), lambda: self.open_settings("display")))
         if self.settings.value("opengl", False, type=bool):
             self._toggle_gl(True)
 
-        # --- Channels / Process / Scoring : remplis à l'ouverture (sélection courante)
-        self.m_chan = mb.addMenu(tr("Voies"))
-        self.m_chan.aboutToShow.connect(self._fill_chan_menu)
-        self.m_pre = mb.addMenu(tr("Prétraitement"))
-        self.m_pre.aboutToShow.connect(lambda: (self.m_pre.clear(), proc.fill_preprocess_menu(
-            self.m_pre, self.ctx, list(self.ctx.selected), self)))
-        self.m_proc = mb.addMenu(tr("Spectral"))
-        self.m_proc.aboutToShow.connect(self._fill_proc_menu)
+        # --- Signaux / Scoring : remplis à l'ouverture (sélection courante)
+        self.m_sig = mb.addMenu(tr("Signaux"))
+        self.m_sig.aboutToShow.connect(self._fill_sig_menu)
         self.m_score = mb.addMenu(tr("Scorage"))
         self.m_score.aboutToShow.connect(self._fill_score_menu)
         an = mb.addMenu(tr("Analyse"))
@@ -308,15 +300,30 @@ class MainWindow(QMainWindow):
         self._act("", lambda: self.ctx.scoring.cancel_pending() or self.ctx.set_selected([]), "Escape")
         self._act("", lambda: self.ctx.set_selected(self.ctx.visible_lanes()), "Ctrl+A")
 
-    def _fill_chan_menu(self):
-        """Menu « Channels » du haut : seulement les groupes D'AFFICHAGE (créés dans
-        PySleep) ; les groupes d'acquisition viennent du fichier et ne se modifient pas."""
-        m = self.m_chan
+    def _fill_sig_menu(self):
+        """Menu « Signaux » : traitements des voies sélectionnées (prétraitement, spectral,
+        combinaisons) et groupes d'affichage."""
+        from .filterbank import FilterChainDialog
+        m = self.m_sig
         m.clear()
-        fill_group_menu(m, self.ctx, list(self.ctx.selected), self)
-        if len(self.ctx.selected) >= 2:
-            m.addSeparator()
-            proc.fill_combine_menu(m.addMenu(tr("Combiner")), self.ctx, list(self.ctx.selected))
+        sel = list(self.ctx.selected)
+        if not sel:
+            m.addAction(tr("(sélectionner des voies : clic / Ctrl+clic)")).setEnabled(False)
+        m.addSection(tr("Prétraitement"))
+        a = m.addAction(tr("Chaîne de prétraitement…"), lambda: FilterChainDialog(self.ctx, sel, self).exec())
+        a.setEnabled(bool(sel))
+        m.addAction(tr("Banque de prétraitements…"), lambda: FilterChainDialog(self.ctx, [], self).exec())
+        m.addSection(tr("Spectral"))
+        a = m.addAction(tr("Puissance / amplitude de bande…"), lambda: proc.band_power(self.ctx, sel, self))
+        a.setEnabled(bool(sel))
+        a = m.addAction(tr("Spectrogramme…"), lambda: proc.add_tf(self.ctx, sel, self))
+        a.setEnabled(bool(sel))
+        m.addAction(tr("Définition des bandes de fréquence…"), lambda: proc.BandsDialog(self).exec())
+        if len(sel) >= 2:
+            m.addSection(tr("Combiner"))
+            proc.fill_combine_menu(m, self.ctx, sel)
+        m.addSection(tr("Groupes d'affichage"))
+        fill_group_menu(m, self.ctx, sel, self)
 
     def _amp_menu(self, m):
         """View ▸ Unité d'amplitude : Auto / µV / mV / V (aussi dans Settings)."""
@@ -336,12 +343,26 @@ class MainWindow(QMainWindow):
         set_amp_prefix(k)
         self.ctx.settingsChanged.emit()
 
-    def _fill_proc_menu(self):
-        m = self.m_proc
-        m.clear()
-        proc.fill_process_menu(m, self.ctx, list(self.ctx.selected), self)
-        m.addSeparator()
-        m.addAction(tr("Définition des bandes de fréquence…"), lambda: proc.BandsDialog(self).exec())
+    def event_definitions(self):
+        """Scoring ▸ Définitions des événements : états de toutes les pistes."""
+        from .eventdefs import EventDefinitionsDialog
+        EventDefinitionsDialog(self.ctx.scoring, self).exec()
+
+    def _edit_states(self):
+        """Les états de la piste active se modifient dans le panneau Scoring (double-clic,
+        + état / − état) : on l'affiche et on y met le focus."""
+        d = self.docks.get("ScoringPanel")
+        if d is None:
+            return
+        d.show()
+        d.raise_()
+        st = getattr(d.widget(), "states", None)
+        if st is not None:
+            st.setFocus()
+            if st.currentRow() < 0 and st.rowCount():
+                st.selectRow(0)
+        self.statusBar().showMessage(tr("États : double-clic pour modifier, « + état » / « − état » pour ajouter "
+                                        "ou retirer"), 6000)
 
     def _fill_score_menu(self):
         m = self.m_score
@@ -356,22 +377,15 @@ class MainWindow(QMainWindow):
             a = am.addAction(t.name, lambda t=t: sc.set_active(t))
             a.setCheckable(True)
             a.setChecked(t is sc.active)
-        m.addAction(tr("Nouvelle piste…"), lambda: d.widget().new_track() if d else None)
-        m.addAction(tr("Gestionnaire de pistes…") + "\tCtrl+T", lambda: TrackManager(sc, self).exec())
-        sc.fill_event_tracks_menu(m.addMenu(tr("Pistes d'événements et de marqueurs")), self)
-        m.addSeparator()
-        # import et préréglages
         im = m.addMenu(tr("Importer"))
         im.setEnabled(self.ctx.rec is not None)
         im.addAction(tr("Hypnogramme (.exp)…"), lambda: sc.import_hypnogram(self))
         im.addAction(tr("Événements (.mat)…"), lambda: sc.import_events(self))
         im.addAction(tr("Projet BORIS (.boris)…"), lambda: self._import_boris())
-        sc.fill_states_presets_menu(m.addMenu(tr("Préréglages d'états")), self)
-        m.addSeparator()
-        # panneau et options
-        if d is not None:
-            m.addAction(tr("Panneau Scoring"), lambda: (d.show(), d.raise_()))
-        m.addAction(tr("Options de scorage…"), lambda: self.open_settings("scoring"))
+        # nouvelle piste, renommer, époque, propriétés, décalage, dupliquer, supprimer
+        m.addAction(tr("Gestionnaire des pistes d'événements…") + "\tCtrl+T", lambda: TrackManager(sc, self).exec())
+        a = m.addAction(tr("Définitions des événements…"), self.event_definitions)
+        a.setEnabled(bool(sc.tracks))
         m.addSeparator()
         m.addAction(tr("Annuler le dernier scorage") + "\tCtrl+Z", sc.undo)
         m.addAction(tr("Enregistrer le scorage") + "\tCtrl+S", self.save_scoring)
@@ -403,9 +417,6 @@ class MainWindow(QMainWindow):
         rec = self.ctx.rec
         a = m.addAction(tr("Importer une trace GPS (CSV)…"), self.import_gps)
         a.setEnabled(rec is not None)
-        d = self.docks.get("GpsPanel")
-        if d is not None:
-            m.addAction(tr("Carte GPS"), lambda: (d.show(), d.raise_()))
         tracks = getattr(rec, "gps", []) if rec is not None else []
         if tracks:
             m.addSeparator()
@@ -598,7 +609,7 @@ class MainWindow(QMainWindow):
         """Pour chaque ancien .exp : une fenêtre propose quoi reprendre (hypnogramme,
         liste d'états, vidéos) et le nom du nouveau fichier."""
         from .convertdlg import ConvertDialog
-        ps, _ = QFileDialog.getOpenFileNames(self, tr("Convertir d'anciens EXP (v1) en v2…"),
+        ps, _ = QFileDialog.getOpenFileNames(self, tr("Convertir d'anciens EXP (v1)…"),
                                              self.settings.value("last_dir", ""), "EXP (*.exp)")
         if not ps:
             return
@@ -1138,6 +1149,24 @@ class MainWindow(QMainWindow):
             self.save_view()
             self.open_file(rec.path, save_current=False)  # fichiers replacés au chargement
         self.statusBar().showMessage(msg, 8000)
+
+    def apply_video_calibration(self, cam, f, shift, scale):
+        """Calage d'un fichier vidéo (recalage + étirement) ; « Revenir à la position
+        d'origine » remet tout à 0 / ×1."""
+        if not self._sync_writable():
+            return
+        from ..io.exp import calibrate_video_file, save_exp
+        calibrate_video_file(self.ctx.rec, cam, f, shift, scale)
+        save_exp(self.ctx.rec, save_tracks=False)
+        d = self.docks.get("VideoPanel")
+        if d is not None:
+            d.widget()._on_open(self.ctx.rec)
+        self.nav._draw()
+        self.ctx.cursorMoved.emit(self.ctx.cursor)
+        drift = (scale - 1.0) * 3600
+        self.statusBar().showMessage(
+            f"{os.path.basename(f.path)} : {tr('recalage')} {shift:+.3f} s"
+            + (f", {tr('dérive corrigée')} {drift:+.2f} s/h" if scale != 1.0 else ""), 10000)
 
     def _maybe_save_scoring(self) -> bool:
         if self.ctx.rec is None or not self.ctx.scoring.dirty():

@@ -170,7 +170,8 @@ def build_menu(ctx, lanes, parent=None, view=None) -> QMenu:
         g = next(iter(acq.values()))
         c.addSeparator()
         c.addAction(f"{tr('Couleur du groupe d acquisition')} {g.name}…", lambda: pick_group_color(parent, ctx, g))
-    fill_group_menu(d.addMenu(tr("Groupe d'affichage")), ctx, lanes, parent)
+    fill_group_menu(m.addMenu(tr("Groupe d'affichage")), ctx, lanes, parent)
+    m.addSeparator()
     from .filterbank import FilterChainDialog
     m.addAction(tr("Chaîne de prétraitement…"), lambda: FilterChainDialog(ctx, lanes, parent).exec())
     from .process import fill_combine_menu
