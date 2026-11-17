@@ -14,6 +14,12 @@ def main(argv=None):
     app = QApplication.instance() or QApplication(argv)
     app.setApplicationName("PySleep")
     app.setOrganizationName("PySleep")
+    from .. import __version__
+    app.setApplicationVersion(__version__)
+    from PySide6.QtGui import QIcon
+    ico = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "pysleep.ico")
+    if os.path.isfile(ico):
+        app.setWindowIcon(QIcon(ico))               # logo SLEEEP (barre des tâches, fenêtres)
     theme.apply(app)
     from PySide6.QtCore import QSettings
     from .i18n import set_language

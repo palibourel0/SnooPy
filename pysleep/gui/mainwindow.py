@@ -53,7 +53,8 @@ AREAS = {"left": Qt.LeftDockWidgetArea, "right": Qt.RightDockWidgetArea,
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("PySleep")
+        from .. import __version__
+        self.setWindowTitle(f"PySleep {__version__}")
         self.resize(1500, 900)
         self.setDockNestingEnabled(True)
         self.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowNestedDocks
@@ -230,6 +231,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu(tr("Fichier"))
         m.addAction(self._act(tr("Ouvrir…"), self.open_dialog, "Ctrl+O"))
         m.addAction(self._act(tr("Importer (Phynitty : .bin + .cfg)…"), self.import_dialog, "Ctrl+I"))
+        m.addAction(self._act(tr("Ajouter des vidéos…"), self.add_videos_dialog))
         m.addAction(self._act(tr("Convertir d'anciens EXP (v1)…"), self.convert_dialog))
         self.recent_menu = m.addMenu(tr("Récents"))
         self._fill_recent()
@@ -384,6 +386,7 @@ class MainWindow(QMainWindow):
         im.setEnabled(self.ctx.rec is not None)
         im.addAction(tr("Hypnogramme (.exp)…"), lambda: sc.import_hypnogram(self))
         im.addAction(tr("Événements (.mat)…"), lambda: sc.import_events(self))
+        im.addAction(tr("Piste PySleep (.events.tsv / .markers.tsv)…"), lambda: sc.import_track_files(self))
         im.addAction(tr("Projet BORIS (.boris)…"), lambda: self._import_boris())
         # nouvelle piste, renommer, époque, propriétés, décalage, dupliquer, supprimer
         m.addAction(tr("Gestionnaire des pistes d'événements…") + "\tCtrl+T", lambda: TrackManager(sc, self).exec())
@@ -608,12 +611,14 @@ class MainWindow(QMainWindow):
             if d.open_after.isChecked():
                 self.open_file(d.result_path)
 
-    def convert_dialog(self):
+    def convert_dialog(self, paths=None):
         """Pour chaque ancien .exp : une fenêtre propose quoi reprendre (hypnogramme,
         liste d'états, vidéos) et le nom du nouveau fichier."""
         from .convertdlg import ConvertDialog
-        ps, _ = QFileDialog.getOpenFileNames(self, tr("Convertir d'anciens EXP (v1)…"),
-                                             self.settings.value("last_dir", ""), "EXP (*.exp)")
+        ps = list(paths or [])
+        if not ps:
+            ps, _ = QFileDialog.getOpenFileNames(self, tr("Convertir d'anciens EXP (v1)…"),
+                                                 self.settings.value("last_dir", ""), "EXP (*.exp)")
         if not ps:
             return
         done, skipped, errors = [], [], []
@@ -629,7 +634,7 @@ class MainWindow(QMainWindow):
                 errors.append(f"{os.path.basename(p)} : {e}")
         msg = [f"{tr('Convertis')} : {len(done)}"] + [f"  {os.path.basename(d)}" for d in done]
         if skipped:
-            msg.append(f"{tr('Déjà en v2')} : " + ", ".join(skipped))
+            msg.append(f"{tr('Déjà au format PySleep')} : " + ", ".join(skipped))
         if errors:
             msg += [tr("Erreurs") + " :"] + errors
         QMessageBox.information(self, tr("Convertir"), "\n".join(msg))
@@ -650,6 +655,17 @@ class MainWindow(QMainWindow):
             rec = open_recording(path)
         except Exception as e:      # noqa: BLE001
             QMessageBox.critical(self, tr("Ouverture impossible"), f"{path}\n\n{e}")
+            return
+        if rec.meta.get("format", "").startswith("exp") and rec.meta.get("version", 1) < 2:
+            # ancien .exp SlipAnalysis : il passe d'abord par l'outil de conversion
+            r = QMessageBox.question(
+                self, tr("Ancien fichier .exp (v1)"),
+                f"{os.path.basename(path)}\n\n" + tr("C'est un ancien .exp (SlipAnalysis, v1). Il doit d'abord "
+                                                     "être converti au format PySleep (l'original n'est pas "
+                                                     "modifié). Le convertir maintenant ?"),
+                QMessageBox.Yes | QMessageBox.Cancel)
+            if r == QMessageBox.Yes:
+                self.convert_dialog([path])
             return
         if self.ctx.rec is not None and save_current:
             if not self._maybe_save_scoring():
@@ -686,7 +702,8 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(QByteArray(base64.b64decode(sess["geometry"])))
         QTimer.singleShot(0, self._check_layout)
         self._set_time_mode(sess.get("time_mode") or ("hms" if sess.get("relative") else "clock"))
-        self.setWindowTitle(f"PySleep — {os.path.basename(path)}")
+        from .. import __version__
+        self.setWindowTitle(f"PySleep {__version__} — {os.path.basename(path)}")
         n = len(rec.channels)
         info = (f"{os.path.basename(path)} · {rec.meta.get('format', '')} · "
                 f"{len(rec.groups)} {tr('groupe(s)')}, {n} {tr('voies')} · {fmt_duration(round(rec.duration))}")
@@ -1012,10 +1029,13 @@ class MainWindow(QMainWindow):
             fw = QApplication.focusWidget()
             if not isinstance(fw, (QLineEdit, QTextEdit, QAbstractSpinBox)) and \
                     not (ev.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)):
-                if self.ctx.scoring.state_for_key(ev.text()) is not None:
+                hit = self.ctx.scoring.state_for_key(ev.text())
+                if hit is not None:
                     if t == QEvent.ShortcutOverride:
                         ev.accept()               # empêche un raccourci (ex. « + ») de voler la touche
                         return False
+                    if ev.isAutoRepeat() and hit[0].kind != "Epoch":
+                        return True               # événements / marqueurs : une touche maintenue = un seul appui
                     # touche maintenue : chaque répétition score l'époque suivante, au plus toutes les 60 ms
                     # (les répétitions en trop sont ignorées, pour ne pas continuer après avoir relâché la touche)
                     import time as _time
@@ -1154,6 +1174,35 @@ class MainWindow(QMainWindow):
             self.save_view()
             self.open_file(rec.path, save_current=False)  # fichiers replacés au chargement
         self.statusBar().showMessage(msg, 8000)
+
+    def add_videos_dialog(self):
+        """Fichier ▸ Ajouter des vidéos… (enregistrement déjà ouvert, .exp au format PySleep)."""
+        if self.ctx.rec is None:
+            QMessageBox.information(self, tr("Ajouter des vidéos"), tr("Ouvrez d'abord un enregistrement."))
+            return
+        if not self._sync_writable():
+            return
+        from .videoimport import AddVideosDialog, add_videos
+        d = AddVideosDialog(self.ctx.rec, self)
+        if not d.exec():
+            return
+        cam_name, files = d.chosen()
+        if not files:
+            return
+        from ..io.exp import save_exp
+        rec = self.ctx.rec
+        add_videos(rec, cam_name, files)
+        try:
+            save_exp(rec, save_tracks=False)
+        except OSError as e:
+            QMessageBox.critical(self, tr("Ajouter des vidéos"), str(e))
+            return
+        dv = self.docks.get("VideoPanel")
+        if dv is not None:
+            dv.widget()._on_open(rec)
+        self.nav._draw()
+        self.ctx.cursorMoved.emit(self.ctx.cursor)
+        self.statusBar().showMessage(f"{len(files)} {tr('vidéo(s) ajoutée(s) à')} {cam_name}", 8000)
 
     def open_sync(self):
         """Signals ▸ Synchronisation (non modale : on continue à marquer pendant qu'elle est ouverte)."""

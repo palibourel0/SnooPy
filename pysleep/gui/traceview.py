@@ -733,6 +733,8 @@ class TraceView(pg.PlotWidget):
         self._sync_lines = []
         from .sync import SYNC_COLOR
         sync = self.ctx.sync
+        if not sync.visible:
+            return
         for n, p in enumerate(sync.pairs, 1):
             for t, style, lab in ((sync.signal_time(p), Qt.SolidLine, f"{n}"),
                                   (sync.video_time(p), Qt.DashLine, f"{n}▶")):

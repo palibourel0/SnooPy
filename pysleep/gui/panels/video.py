@@ -322,6 +322,7 @@ class VideoPanel(Panel):
     # --- lecture
     def _play(self, on):
         self.b_play.setText("⏸" if on else "⏵")
+        self.ctx.playing = bool(on)
         self._last_t = None
         if on:
             from PySide6.QtCore import QSettings

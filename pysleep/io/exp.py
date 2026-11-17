@@ -933,6 +933,41 @@ def import_mat_events(rec: Recording, path: str, name: str, display="channel", l
     return tr
 
 
+def import_track_file(rec: Recording, path: str):
+    """Piste PySleep (.events.tsv / .markers.tsv) écrite ailleurs (autre PC, MATLAB...)
+    ajoutée à l'enregistrement : copiée dans Events/ à son nom (le fichier d'origine,
+    noté comme source, n'est pas modifié). Sans « # tstart », les temps sont relatifs
+    au début de l'enregistrement ; une heure sans fuseau prend celui de l'enregistrement."""
+    from ..scoring.tracks import _parse_dt, load_track_file, read_header
+    kind = file_kind(path)
+    if kind not in ("events", "markers"):
+        raise ValueError(f"{os.path.basename(path)} : pas une piste d'événements / marqueurs PySleep "
+                         "(première ligne attendue : « # PySleep events 1 »)")
+    chans = [c.name for g in rec.groups for c in g.channels]
+    start, tz = rec.start, None
+    dt = _parse_dt(read_header(path).get("tstart"))
+    if dt is not None and start is not None:
+        if dt.tzinfo is None and start.tzinfo is not None:      # heure murale : fuseau de l'enregistrement
+            tz = start.utcoffset().total_seconds() / 3600
+        elif dt.tzinfo is not None and start.tzinfo is None:
+            start = start.replace(tzinfo=dt.tzinfo)
+    t = load_track_file(os.path.abspath(path), start, chans, tz_hours=tz)
+    if t is None:
+        raise ValueError(f"{os.path.basename(path)} : piste illisible")
+    if t.origin_dt is None:
+        t.origin_dt = rec.start
+    t.source = t.source or os.path.abspath(path)
+    if isinstance(t, EventTrack):
+        t.save_path = ""
+    t.path = unique_path(os.path.join(events_dir(rec), track_basename(rec, t.name) + TRACK_EXT[t.kind]))
+    t.recording = owner_id(rec)
+    t.dirty = True
+    t.save()
+    rec.tracks.append(t)
+    rec._tracks_meta_changed = True
+    return t
+
+
 def new_marker_track(rec: Recording, name: str, states, path: str | None = None) -> MarkerTrack:
     """Piste d'événements discrets. `path` : pointer vers un TSV existant
     (ex. stimulations exportées par le système d'acquisition)."""

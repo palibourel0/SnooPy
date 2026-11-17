@@ -1,0 +1,229 @@
+"""Fichier ▸ Ajouter des vidéos… : ajoute des vidéos à un enregistrement existant.
+
+Pour chaque fichier : début (fichier d'horodatage _Timers.txt > date du nom de fichier >
+début de l'enregistrement) et fréquence d'images, modifiables avant l'ajout. Avec un fichier
+d'horodatage, il fait foi (début et cadence grisés). Une fréquence différente de celle du
+fichier vidéo est enregistrée comme étirement (<TimeScale>) : t enregistrement = début +
+t vidéo × (fréquence du fichier / fréquence choisie). Aucun fichier n'est copié ni déplacé.
+"""
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta
+
+from PySide6.QtCore import QDateTime, Qt
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDateTimeEdit, QDialog, QDialogButtonBox,
+                               QDoubleSpinBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QPushButton,
+                               QTableWidget, QTableWidgetItem, QVBoxLayout)
+
+from .i18n import tr
+from .theme import css
+
+VIDEO_FILTER = "Vidéos (*.avi *.mp4 *.mkv *.mov *.m4v *.wmv *.mpg *.mpeg *.h264);;Tous (*.*)"
+COLS = ("Fichier", "Début", "Début d'après", "Images/s", "Durée", "État")
+
+
+def detect(path, rec):
+    """{start, source, fps_file, duration, timer} pour un fichier vidéo."""
+    from ..io.exp import _timers_for
+    from ..io.phynitty import video_info
+    from ..io.videotimers import timer_bounds
+    ts, dur, fps = video_info(path)
+    tz = rec.start.tzinfo if rec.start is not None else None
+    timer = _timers_for(path)
+    if timer:
+        b = timer_bounds(timer)
+        if b is not None:
+            return {"start": b[0].replace(tzinfo=tz), "source": tr("fichier timer"), "fps_file": fps,
+                    "duration": (b[1] - b[0]).total_seconds() + 1 / max(fps, 1e-3), "timer": timer}
+    if ts is not None:
+        return {"start": ts.replace(tzinfo=tz) if ts.tzinfo is None else ts, "source": tr("nom du fichier"),
+                "fps_file": fps, "duration": dur, "timer": ""}
+    return {"start": rec.start, "source": tr("introuvable : début de l'enregistrement"), "fps_file": fps,
+            "duration": dur, "timer": ""}
+
+
+class AddVideosDialog(QDialog):
+    def __init__(self, rec, parent=None):
+        super().__init__(parent)
+        self.rec = rec
+        self.items = []                       # dicts detect() + path + widgets
+        self.setWindowTitle(tr("Ajouter des vidéos"))
+        self.cam = QComboBox()
+        self.cam.setEditable(True)
+        names = [v.name for v in rec.videos]
+        self.cam.addItems(names or ["Camera"])
+        if names:
+            self.cam.addItem(f"Cam{len(names) + 1}")
+        self.cam.setToolTip(tr("Caméra existante (les fichiers s'y ajoutent) ou nom d'une nouvelle caméra"))
+        b_add, b_rem = QPushButton(tr("Ajouter des fichiers…")), QPushButton(tr("Retirer"))
+        b_add.clicked.connect(self._pick)
+        b_rem.clicked.connect(self._remove)
+        self.all_fps = QDoubleSpinBox(decimals=3, minimum=0.1, maximum=10000, value=25.0, suffix=" i/s")
+        b_all = QPushButton(tr("Appliquer à tous"))
+        b_all.clicked.connect(self._fps_all)
+        top = QHBoxLayout()
+        top.addWidget(QLabel(tr("Caméra")))
+        top.addWidget(self.cam, 1)
+        top.addWidget(b_add)
+        top.addWidget(b_rem)
+        fps_row = QHBoxLayout()
+        fps_row.addStretch()
+        fps_row.addWidget(QLabel(tr("Même fréquence pour tous")))
+        fps_row.addWidget(self.all_fps)
+        fps_row.addWidget(b_all)
+
+        self.table = QTableWidget(0, len(COLS))
+        self.table.setHorizontalHeaderLabels([tr(c) for c in COLS])
+        self.table.verticalHeader().hide()
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(0, QHeaderView.Stretch)
+        for c, wpx in ((1, 185), (3, 105)):          # champs de saisie : largeur fixe, le nom prend le reste
+            hh.setSectionResizeMode(c, QHeaderView.Fixed)
+            self.table.setColumnWidth(c, wpx)
+        hint = QLabel(tr("Début : fichier timer (_Timers.txt) s'il existe, sinon la date du nom de fichier. "
+                         "Avec un fichier timer, le début et la cadence sont fixés par le timer. Rien n'est "
+                         "copié : le .exp mémorise le chemin. Recaler ensuite : Signals > Synchronisation."))
+        hint.setWordWrap(True)
+        hint.setStyleSheet(css("color:#565f89;"))
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText(tr("Ajouter à l'enregistrement"))
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        self.b_ok = bb.button(QDialogButtonBox.Ok)
+        lay = QVBoxLayout(self)
+        lay.addLayout(top)
+        lay.addWidget(self.table, 1)
+        lay.addLayout(fps_row)
+        lay.addWidget(hint)
+        lay.addWidget(bb)
+        self.resize(980, 420)
+        self._refresh_ok()
+
+    # ------------------------------------------------------------------
+    def _pick(self):
+        from PySide6.QtCore import QSettings
+        st = QSettings("PySleep", "PySleep")
+        d = st.value("video_dir", os.path.dirname(self.rec.path))
+        ps, _ = QFileDialog.getOpenFileNames(self, tr("Ajouter des vidéos"), d, tr(VIDEO_FILTER))
+        if not ps:
+            return
+        st.setValue("video_dir", os.path.dirname(ps[0]))
+        known = {os.path.normcase(os.path.abspath(f.path)) for v in self.rec.videos for f in v.files}
+        known |= {os.path.normcase(it["path"]) for it in self.items}
+        from PySide6.QtWidgets import QApplication
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            for p in sorted(ps):
+                p = os.path.abspath(p)
+                if os.path.normcase(p) in known:
+                    continue
+                it = detect(p, self.rec)
+                it["path"] = p
+                self.items.append(it)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.items.sort(key=lambda it: it["start"] or datetime.min)
+        self._fill()
+
+    def _remove(self):
+        for r in sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True):
+            self.items.pop(r)
+        self._fill()
+
+    def _fps_all(self):
+        for it in self.items:
+            if not it["timer"]:
+                it["fps_w"].setValue(self.all_fps.value())
+
+    def _fill(self):
+        self.table.setRowCount(len(self.items))
+        for r, it in enumerate(self.items):
+            self.table.setItem(r, 0, QTableWidgetItem(os.path.basename(it["path"])))
+            self.table.item(r, 0).setToolTip(it["path"])
+            ed = QDateTimeEdit()
+            ed.setDisplayFormat("dd/MM/yyyy HH:mm:ss.zzz")
+            ed.setCalendarPopup(True)
+            st = it["start"]
+            ed.setDateTime(QDateTime(st.year, st.month, st.day, st.hour, st.minute, st.second,
+                                     st.microsecond // 1000))
+            ed.setEnabled(not it["timer"])
+            ed.dateTimeChanged.connect(lambda *_: self._refresh_ok())
+            self.table.setCellWidget(r, 1, ed)
+            it["start_w"] = ed
+            self.table.setItem(r, 2, QTableWidgetItem(it["source"]))
+            fps = QDoubleSpinBox(decimals=3, minimum=0.1, maximum=10000, value=float(it["fps_file"] or 25.0),
+                                 suffix=" i/s")
+            fps.setEnabled(not it["timer"])
+            fps.setToolTip(f"{tr('Fréquence du fichier vidéo')} : {it['fps_file']:g} i/s")
+            fps.valueChanged.connect(lambda *_: self._refresh_ok())
+            self.table.setCellWidget(r, 3, fps)
+            it["fps_w"] = fps
+            self.table.setItem(r, 4, QTableWidgetItem(self._dur(it["duration"])))
+            self.table.setItem(r, 5, QTableWidgetItem(""))
+        self._refresh_ok()
+
+    @staticmethod
+    def _dur(s):
+        s = int(round(s or 0))
+        return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+    def start_of(self, it):
+        q = it["start_w"].dateTime()
+        d, t = q.date(), q.time()
+        tz = self.rec.start.tzinfo if self.rec.start is not None else None
+        return datetime(d.year(), d.month(), d.day(), t.hour(), t.minute(), t.second(), t.msec() * 1000, tzinfo=tz)
+
+    def scale_of(self, it):
+        """Étirement : fréquence du fichier / fréquence choisie (1 si identiques ou timer)."""
+        if it["timer"]:
+            return 1.0
+        f_file, f_user = float(it["fps_file"] or 0), it["fps_w"].value()
+        return f_file / f_user if f_file > 0 and abs(f_file - f_user) > 1e-6 else 1.0
+
+    def _refresh_ok(self):
+        end = self.rec.start + timedelta(seconds=self.rec.duration) if self.rec.start is not None else None
+        n_out = 0
+        for r, it in enumerate(self.items):
+            if "start_w" not in it:
+                continue
+            a = self.start_of(it)
+            b = a + timedelta(seconds=(it["duration"] or 0) * self.scale_of(it))
+            out = end is not None and (b <= self.rec.start or a >= end)
+            n_out += out
+            txt = tr("hors de l'enregistrement") if out else (tr("étirée") + f" ×{self.scale_of(it):.4f}"
+                                                              if self.scale_of(it) != 1.0 else "OK")
+            cell = self.table.item(r, 5)
+            if cell is not None:
+                cell.setText(txt)
+                cell.setForeground(Qt.red if out else Qt.gray)
+        self.b_ok.setEnabled(bool(self.items))
+
+    def _ok(self):
+        if not self.cam.currentText().strip():
+            return
+        self.accept()
+
+    def chosen(self):
+        """(nom de caméra, [(chemin, début, durée, horodatage, étirement, fps)])."""
+        out = []
+        for it in self.items:
+            out.append((it["path"], self.start_of(it), float(it["duration"] or 0), it["timer"], self.scale_of(it),
+                        it["fps_w"].value()))
+        return self.cam.currentText().strip(), out
+
+
+def add_videos(rec, cam_name, files):
+    """Ajoute les fichiers à la caméra `cam_name` (créée si besoin)."""
+    from ..io.exp import VideoFile, VideoGroup
+    cam = next((v for v in rec.videos if v.name == cam_name), None)
+    if cam is None:
+        cam = VideoGroup(cam_name, files[0][5] if files else 25.0)
+        rec.videos.append(cam)
+    for path, start, dur, timer, scale, _fps in files:
+        f = VideoFile(path, (start - rec.start).total_seconds() + cam.shift, dur, start, timer, 0.0, scale)
+        cam.files.append(f)
+    cam.files.sort(key=lambda f: f.start)
+    return cam

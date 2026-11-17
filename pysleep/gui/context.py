@@ -50,6 +50,7 @@ class AppContext(QObject):
         self.pyramids: dict[int, Pyramid] = {}
         self.t0, self.t1 = 0.0, 30.0
         self.cursor = 0.0
+        self.playing = False                 # lecture en cours (le scorage au clavier n'avance pas la vue)
         self.trace_hidden_tracks: set[str] = set()   # pistes de scorage masquées sur les signaux (panneau Voies)
         self.lanes = []                    # list[Lane], ordre d'affichage
         self.selected: list = []           # bandes sélectionnées (ordre de clic)
