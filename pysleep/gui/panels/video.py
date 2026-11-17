@@ -170,7 +170,7 @@ class VideoPanel(Panel):
         self.b_play.setCheckable(True)
         self.b_play.toggled.connect(self._play)
         self.speed = QComboBox()
-        for s in (0.25, 0.5, 1, 2, 4, 8):
+        for s in (0.25, 0.5, 1, 2, 4, 8, 10, 15, 20, 30):
             self.speed.addItem(f"×{s:g}", s)
         self.speed.setCurrentIndex(2)
         self.speed.currentIndexChanged.connect(lambda *_: self._audio_stop())
@@ -229,6 +229,8 @@ class VideoPanel(Panel):
             info = QLabel(g.name)
             info.setStyleSheet(css("color:#a9b1d6;"))
             v = _View()
+            v.setContextMenuPolicy(Qt.CustomContextMenu)
+            v.customContextMenuRequested.connect(lambda _p, gi=gi: self._video_menu(gi))
             self.box.addWidget(info)
             self.box.addWidget(v, 1)
             self.infos.append(info)
@@ -237,6 +239,17 @@ class VideoPanel(Panel):
         if groups:
             self.ctx.panelRequested.emit(type(self).__name__)
             self._pending.start()
+
+    def _video_menu(self, gi):
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QMenu
+        from ..sync import video_point
+        m = QMenu(self)
+        vp = video_point(self, gi) if gi < len(self.decoders) else None
+        a = m.addAction("⟷ " + tr("Synchro : marquer cette image"), lambda: self.ctx.sync.add_video(*vp))
+        a.setEnabled(vp is not None)
+        m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.ctx.sync.dialogRequested.emit)
+        m.exec(QCursor.pos())
 
     def video_time(self):
         """Instant montré : le curseur s'il est dans la fenêtre affichée, sinon le

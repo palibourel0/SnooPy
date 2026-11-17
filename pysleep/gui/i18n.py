@@ -344,6 +344,31 @@ EN = {
     "États de la piste active…": "States of the active track…",
     "Gestionnaire des pistes d'événements…": "Event track manager…",
     "Gestionnaire des pistes d'événements": "Event track manager",
+    "Synchronisation": "Synchronisation", "Synchronisation vidéo ↔ signaux…": "Video ↔ signals synchronisation…",
+    "Synchro : marquer ici": "Sync: mark here", "impossible : fichier timer (décalage seul)": "not possible: timer file (shift only)", "Synchro : marquer cette image": "Sync: mark this frame",
+    "Paire": "Pair", "en retard de": "late by", "en avance de": "early by",
+    "Signals > Synchronisation… pour recaler": "Signals > Synchronisation… to resync",
+    "marquez maintenant": "now mark",
+    "l'instant correspondant sur une voie (clic droit > Synchro : marquer ici)":
+        "the matching instant on a channel (right-click > Sync: mark here)",
+    "l'image correspondante dans la vidéo (clic droit sur l'image > Synchro : marquer cette image)":
+        "the matching frame in the video (right-click on the image > Sync: mark this frame)",
+    "Aucune paire complète (une image + un instant sur une voie).": "No complete pair (a frame + an instant on a channel).",
+    "décalage": "shift", "cadence": "rate", "fichier timer : décalage seul": "timer file: shift only",
+    "Signaux (tous les groupes d acquisition)": "Signals (all acquisition groups)",
+    "Vidéo (image)": "Video (frame)", "Signaux": "Signals", "Écart (s)": "Offset (s)", "Après (s)": "After (s)",
+    "Que faut-il déplacer ?": "What should move?",
+    "La vidéo : chaque fichier repéré": "The video: each marked file",
+    "La vidéo : toute la caméra (un décalage commun)": "The video: the whole camera (one common shift)",
+    "Les signaux : tous les groupes d'acquisition (un décalage commun)": "The signals: all acquisition groups (one common shift)",
+    "Corriger aussi la dérive (cadence de la vidéo) — 2 paires ou plus par fichier, loin l'une de l'autre":
+        "Also correct the drift (video rate) — 2 pairs or more per file, far apart",
+    "Impossible pour un fichier timer : la cadence est fixée par le timer (décalage seul).":
+        "Not possible for a timer file: the rate is set by the timer (shift only).",
+    "Marquer : clic droit dans l'image vidéo > « Synchro : marquer cette image », puis clic droit sur une voie au même instant > « Synchro : marquer ici ». Double-clic sur une paire : y aller.":
+        "Mark: right-click in the video image > « Sync: mark this frame », then right-click on a channel at the same instant > « Sync: mark here ». Double-click a pair: go to it.",
+    "Supprimer la paire": "Delete the pair", "Tout effacer": "Clear all", "Recaler": "Resync",
+    "éch.": "sample", "incomplète": "incomplete", "Signaux recalés de": "Signals shifted by", "Recalé": "Shifted",
     "Lecture": "Playback", "Le curseur avance (la page tourne au bord)": "The cursor moves (page turns at the edge)",
     "Les signaux défilent (curseur fixe)": "The signals scroll (fixed cursor)",
     "Définitions des événements…": "Event definitions…", "Définitions des événements": "Event definitions",
