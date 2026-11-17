@@ -33,7 +33,13 @@ if errorlevel 1 (
     exit /b 1
 )
 
-for /f "delims=" %%v in ('"%PY%" -c "import pysleep; print(pysleep.__version__)"') do set "VER=%%v"
+rem "call" : sinon cmd retire le 1er et le dernier guillemet de la commande (VER resterait vide)
+for /f "delims=" %%v in ('call "%PY%" -c "import pysleep; print(pysleep.__version__)"') do set "VER=%%v"
+if not defined VER (
+    echo Impossible de lire la version de PySleep.
+    pause
+    exit /b 1
+)
 echo === PySleep %VER% : construction de la version autonome ===
 
 rem icone de l'application (a partir du logo), si absente

@@ -710,17 +710,18 @@ class TraceView(pg.PlotWidget):
         m = QMenu(self)
         if t is not None:
             self.sc.item_menu(m, t, self._tol(), self)
-        if t is not None and lane is not None and self.ctx.rec is not None and self.ctx.rec.videos:
-            from .sync import signal_point
-            sp = signal_point(self.ctx, lane, t)
-            a = m.addAction(f"⟷ {tr('Synchro : marquer ici')}" + (f"  ({sp[0].name})" if sp else ""),
-                            lambda: self.ctx.sync.add_signal(*sp))
-            a.setEnabled(sp is not None)
-            m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.ctx.sync.dialogRequested.emit)
-            m.addSeparator()
         sub = lane_actions.build_menu(self.ctx, list(self.ctx.selected), self, view=self)
         for a in sub.actions():
             m.addAction(a)
+        # repère de synchro (vidéo ↔ signaux) : tout en bas du menu ; la fenêtre de synchronisation
+        # est dans Signals > Synchronisation
+        if t is not None and lane is not None and self.ctx.rec is not None and self.ctx.rec.videos:
+            from .sync import signal_point
+            sp = signal_point(self.ctx, lane, t)
+            m.addSeparator()
+            a = m.addAction(f"⟷ {tr('Synchro : marquer ici')}" + (f"  ({sp[0].name})" if sp else ""),
+                            lambda: self.ctx.sync.add_signal(*sp))
+            a.setEnabled(sp is not None)
         if not m.actions():
             return
         m.exec(pos or QCursor.pos())

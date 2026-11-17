@@ -374,5 +374,5 @@ class FilterChainDialog(QDialog):
         self._sync_from_widget()
         chain = [{"op": c["op"], **({"p": c["p"]} if c.get("p") else {})} for c in self.chain]
         for l in self.target_lanes():
-            _retarget(self.ctx, l, lambda s: apply_chain(base_spec(s), chain))
+            _retarget(self.ctx, l, lambda s: apply_chain(base_spec(s), chain), keep_scale=True)   # plage gardée
         self.ctx.channelsChanged.emit()

@@ -16,7 +16,30 @@ from ..dialogs import settings
 from ..display import fmt_amp
 from ..i18n import tr
 from . import Panel, register
+from ..icons import eye_pixmap, keyboard_pixmap
 from ..theme import css
+
+COL_W, COL_SPACING = 18, 4          # colonnes à cases des pistes (alignées sur l'en-tête)
+
+
+def _header(cols, title, indent=0):
+    """Ligne d'en-tête : une icône par colonne (avec bulle d'aide), puis le titre."""
+    from PySide6.QtWidgets import QWidget
+    w = QWidget()
+    h = QHBoxLayout(w)
+    h.setContentsMargins(5 + indent, 0, 4, 0)
+    h.setSpacing(COL_SPACING)
+    for pm, tip in cols:
+        lab = QLabel()
+        lab.setFixedWidth(COL_W)
+        lab.setPixmap(pm)
+        lab.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        lab.setToolTip(tip)
+        h.addWidget(lab)
+    t = QLabel(title)
+    t.setStyleSheet(css("color:#7f88b5;"))
+    h.addWidget(t, 1)
+    return w
 
 
 def _icon(lane, group_color=None, groups=None):
@@ -87,18 +110,18 @@ class ChannelsPanel(Panel):
         self.tracks = QListWidget()
         self.tracks.setIconSize(QSize(28, 12))
         self.tracks.setSelectionMode(QAbstractItemView.NoSelection)
-        self.tracks.setToolTip(tr("Case : afficher la piste sur les signaux. Bouton rond : piste ACTIVE, "
-                                  "celle que les touches du clavier scorent (une seule)."))
-        from PySide6.QtWidgets import QButtonGroup
-        self._active_group = QButtonGroup(self)
-        self._active_group.setExclusive(True)
+        self.tracks_head = _header([(eye_pixmap(13), tr("Afficher sur les signaux")),
+                                    (keyboard_pixmap(14), tr("Piste active : scorée au clavier. Hypnogrammes : "
+                                                             "un seul actif (cadre orange)"))], tr("Piste"))
         # scorage en haut, puis les canaux
         lay.addWidget(self.lbl_tracks)
+        lay.addWidget(self.tracks_head)
         lay.addWidget(self.tracks)
         self.lbl_chans = QLabel(tr("Canaux"))
         self.lbl_chans.setStyleSheet(css("color:#7f88b5; margin-top:4px;"))
         lay.addWidget(self.lbl_chans)
         lay.addLayout(top)
+        lay.addWidget(_header([(eye_pixmap(13), tr("Afficher la voie"))], tr("Voie"), indent=1))
         lay.addWidget(self.list, 1)
 
         self._busy = False
@@ -155,17 +178,17 @@ class ChannelsPanel(Panel):
         self._busy = False
 
     def _build_tracks(self):
-        """Une ligne par piste de scorage : case = l'afficher sur les signaux ; bouton
-        rond = piste active (celle que les touches scorent, une seule à la fois)."""
+        """Une ligne par piste de scorage : œil = l'afficher sur les signaux ; clavier = piste
+        ACTIVE (ses touches scorent ; plusieurs possibles, sans touche en double) ; cadenas =
+        source en lecture seule. Clic sur le nom = piste montrée dans le panneau Scoring."""
         if getattr(self, "_toggling", False):
             return
-        from PySide6.QtWidgets import QCheckBox, QRadioButton, QWidget
+        from PySide6.QtWidgets import QCheckBox, QWidget
+        from ...scoring.eventlist import is_read_only
         rec = self.ctx.rec
         tracks = rec.tracks if rec is not None else []
         self._busy = True
         self.tracks.clear()
-        for b in self._active_group.buttons():
-            self._active_group.removeButton(b)
         self._rows = []
         kinds = {"Epoch": tr("hypnogramme"), "Event": tr("événements"), "Marker": tr("marqueurs")}
         for t in tracks:
@@ -173,38 +196,39 @@ class ChannelsPanel(Panel):
             row = QWidget()
             h = QHBoxLayout(row)
             h.setContentsMargins(4, 0, 4, 0)
-            h.setSpacing(6)
+            h.setSpacing(COL_SPACING)
             vis = QCheckBox()
+            vis.setFixedWidth(COL_W)
             vis.setChecked(t.name not in self.ctx.trace_hidden_tracks)
             vis.setToolTip(tr("Afficher cette piste sur les signaux"))
             vis.toggled.connect(lambda on, t=t: self._track_toggled(t, on))
-            act = QRadioButton()
-            act.setToolTip(tr("Piste active : les touches du clavier scorent dans cette piste"))
-            self._active_group.addButton(act)
-            act.toggled.connect(lambda on, t=t: on and self._make_active(t))
+            act = QCheckBox()
+            act.setFixedWidth(COL_W)
+            act.setToolTip(tr("Piste active : ses touches scorent au clavier. Hypnogrammes : un seul actif "
+                              "(cadre orange). Événements, marqueurs : plusieurs possibles, sans touche en double."))
+            act.toggled.connect(lambda on, t=t, cb=act: self._set_active(t, on, cb))
             sw = QLabel()
             pm = QPixmap(22, 10)
             pm.fill(QColor(col))
             sw.setPixmap(pm)
             lab = QLabel(f"{t.name}  <span style='color:#7f88b5'>({kinds.get(t.kind, t.kind)})</span>")
-            tag = QLabel("⌨ " + tr("actif"))
-            tag.setToolTip(tr("Les touches du clavier scorent dans cette piste"))
-            arm = QCheckBox("⌨")
-            arm.setToolTip(tr("Touches actives : les touches de cette piste scorent aussi, en plus de la piste "
-                              "active (refusé si une touche est déjà prise par une piste armée)"))
-            arm.toggled.connect(lambda on, t=t, cb=arm: self._arm(t, on, cb))
+            tip = tr("Clic : montrer cette piste dans le panneau Scoring (et l'activer)")
+            if is_read_only(t):           # plus de colonne cadenas : l'info reste dans la bulle
+                tip += "\n" + tr("Source en lecture seule : les modifications sont enregistrées dans un fichier TSV")
+            lab.setToolTip(tip)
+            lab.setCursor(Qt.PointingHandCursor)
+            lab.mousePressEvent = lambda _ev, t=t: self._make_current(t)
             for w in (vis, act, sw):
                 h.addWidget(w)
             h.addWidget(lab, 1)
-            h.addWidget(arm)
-            h.addWidget(tag)
             it = QListWidgetItem()
             it.setData(Qt.UserRole, t.name)
             it.setSizeHint(QSize(10, max(row.sizeHint().height(), 22)))
             self.tracks.addItem(it)
             self.tracks.setItemWidget(it, row)
-            self._rows.append((t, row, vis, act, lab, tag, arm))
+            self._rows.append((t, row, vis, act, lab))
         self.lbl_tracks.setVisible(bool(tracks))
+        self.tracks_head.setVisible(bool(tracks))
         self.lbl_chans.setVisible(bool(tracks))
         self.tracks.setVisible(bool(tracks))
         row_h = self.tracks.sizeHintForRow(0) if tracks else 20
@@ -214,44 +238,30 @@ class ChannelsPanel(Panel):
         self._show_active()
 
     def _show_active(self):
-        """Ligne de la piste active : bouton coché, nom en gras, fond surligné, « ⌨ actif »."""
+        """Pistes actives : case clavier cochée, nom en gras ; piste courante (panneau Scoring) surlignée."""
         sc = self.ctx.scoring
-        active = sc.active
         self._busy = True
-        for t, row, _vis, act, lab, tag, arm in getattr(self, "_rows", []):
-            on = t is active
+        for t, row, _vis, act, lab in getattr(self, "_rows", []):
+            on = sc.is_active(t)
             act.setChecked(on)
-            arm.setChecked(sc.is_armed(t))
-            arm.setEnabled(not on)                  # la piste active est toujours armée
             f = lab.font()
-            f.setBold(sc.is_armed(t))
+            f.setBold(on)
             lab.setFont(f)
-            tag.setVisible(on)
             row.setStyleSheet(css("QWidget { background: rgba(122,162,247,48); border-radius: 3px; }"
-                                  "QLabel { color: #c0caf5; }") if on else "")
-            tag.setStyleSheet(css("color:#7aa2f7; font-weight:bold; background: transparent;"))
+                                  "QLabel { color: #c0caf5; }") if t is sc.active else "")
         self._busy = False
 
-    def _arm(self, t, on, cb):
+    def _set_active(self, t, on, cb):
         if self._busy:
             return
-        conflicts = self.ctx.scoring.set_armed(t, on)
-        if conflicts:
-            from PySide6.QtWidgets import QMessageBox
-            self._busy = True
-            cb.setChecked(False)
-            self._busy = False
-            QMessageBox.warning(self, tr("Touches actives"),
-                                f"{t.name} : {tr('touches déjà utilisées par une piste armée')}\n\n"
-                                + "\n".join(f"« {k} » {lab} — {tr('déjà')} « {ol} » ({on_})"
-                                            for k, lab, on_, ol in conflicts[:12])
-                                + f"\n\n{tr('Changez les touches dans Scoring > Définitions des événements.')}")
+        from ..scoring import toggle_active
+        if on:
+            self._ensure_visible(t)
+        toggle_active(self.ctx.scoring, t, on, self)
         self._show_active()
 
-    def _make_active(self, t):
-        if self._busy or t is self.ctx.scoring.active:
-            return
-        if t.name in self.ctx.trace_hidden_tracks:       # piste active : forcément visible
+    def _ensure_visible(self, t):
+        if t.name in self.ctx.trace_hidden_tracks:       # piste active : visible
             self.ctx.trace_hidden_tracks.discard(t.name)
             for tt, _row, vis, *_ in self._rows:
                 if tt is t:
@@ -259,7 +269,17 @@ class ChannelsPanel(Panel):
                     vis.setChecked(True)
                     self._busy = False
             self._emit_tracks()
-        self.ctx.scoring.set_active(t)
+
+    def _make_current(self, t):
+        if t is self.ctx.scoring.active:
+            return
+        self._ensure_visible(t)
+        sc = self.ctx.scoring
+        if sc.is_active(t):                              # déjà active : seulement la montrer
+            sc._set_current(t)
+            sc.activeChanged.emit()
+        else:
+            sc.set_active(t)
 
     def _track_toggled(self, t, on):
         if self._busy:

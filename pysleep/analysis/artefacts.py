@@ -21,9 +21,9 @@ ss_RejectArtefacts) :
      6 Corrélation croisée élevée (artefact commun)     -> toutes les voies
      7 Corrélation faible avec les autres voies          -> la voie
      8 Trop de voies rejetées (>= max_bad_chan)          -> toutes les voies
-   Seuils automatiques = médiane + K x 1,4826 x MAD, calculés DANS chaque état
-   (un éveil actif bouge plus qu'un SWS) ; un état avec trop peu de fenêtres prend le
-   seuil par état le plus permissif.
+   Seuils automatiques = médiane + K x 1,4826 x MAD sur toutes les fenêtres (par défaut :
+   un même seuil pour tous les états), ou calculés dans chaque état (auto_per_state).
+   L'hypnogramme est facultatif : sans lui, grille régulière de fenêtres.
 
 Les temps sont en secondes depuis le début de l'enregistrement.
 """
@@ -71,7 +71,7 @@ class ArtefactParams:
     gap_guard: float = 2.0
     # seuils
     reject_mixed: bool = True
-    auto_per_state: bool = True
+    auto_per_state: bool = False       # True : seuils automatiques calculés dans chaque état
     min_epochs_stats: int = 20
     vedba_thr: float | None = None     # g ; None = automatique
     vedba_k: float = 5.0
@@ -131,6 +131,15 @@ class Rejection:
 
 # ---------------------------------------------------------------------------
 # 1. fenêtres
+def grid_windows(duration: float, p: ArtefactParams) -> Windows:
+    """Sans hypnogramme : fenêtres de `epoch` s jointives de t0 (0) à t1 (fin), un seul « état » 0."""
+    a = max(0.0, p.t0 or 0.0)
+    b = min(duration, p.t1) if p.t1 is not None else duration
+    n = max(0, int(math.floor(round((b - a) / p.epoch, 9))))
+    t0 = a + np.arange(n) * p.epoch
+    return Windows(t0, np.zeros(n, int), np.ones(n), p.epoch)
+
+
 def define_windows(track, p: ArtefactParams) -> Windows:
     """track : EpochTrack (hypnogramme, `values` à `rate` Hz depuis `origin`)."""
     v = np.asarray(track.values)
@@ -372,7 +381,7 @@ def reject(F: Features, win: Windows, p: ArtefactParams, labels: dict | None = N
     for s in codes:
         m = state == s
         i1 = np.flatnonzero(m)[0]
-        row = {"state": (labels or {}).get(int(s), str(int(s))), "code": int(s), "n_windows": int(m.sum()),
+        row = {"state": "all" if labels is None else _state_label(labels, s), "code": int(s), "n_windows": int(m.sum()),
                "window_rej_pct": 100 * float(epoch_bad[m].mean()),
                "chan_window_rej_pct": 100 * float((epoch_bad[m] | chan_bad[:, m]).mean()),
                "vedba_thr_g": float(T["vedba"][i1]), "xc_high_thr": float(T["xc_high"][i1])}
@@ -388,20 +397,32 @@ def _bits_list(b):
     return [k for k in range(8) if (int(b) >> k) & 1]
 
 
+def _state_label(labels, code):
+    """Libellé d'état ; labels None = analyse sans hypnogramme -> ""."""
+    if labels is None:
+        return ""
+    return labels.get(int(code), str(int(code)))
+
+
+def _comment(lab, ks):
+    r = "+".join(SHORT[k] for k in ks)
+    return f"{lab} | {r}" if lab else r
+
+
 def to_events(win: Windows, R: Rejection, chan_names, labels: dict | None = None, merge=True):
     """[(début, fin, code 1..8, voie ("" = toutes), commentaire)] ; fenêtres contiguës de même
     raison / voie / commentaire fusionnées."""
     ev = []
     for w in np.flatnonzero(R.any_bad):
         a = float(win.t0[w])
-        lab = (labels or {}).get(int(win.state[w]), str(int(win.state[w])))
+        lab = _state_label(labels, win.state[w])
         if R.epoch_bad[w]:
             ks = _bits_list(R.epoch_bits[w])
-            ev.append((a, a + win.epoch, ks[0] + 1, "", f"{lab} | " + "+".join(SHORT[k] for k in ks)))
+            ev.append((a, a + win.epoch, ks[0] + 1, "", _comment(lab, ks)))
         else:
             for c in np.flatnonzero(R.chan_bad[:, w]):
                 ks = _bits_list(R.bits[c, w])
-                ev.append((a, a + win.epoch, ks[0] + 1, chan_names[c], f"{lab} | " + "+".join(SHORT[k] for k in ks)))
+                ev.append((a, a + win.epoch, ks[0] + 1, chan_names[c], _comment(lab, ks)))
     if not merge or not ev:
         return ev
     ev.sort(key=lambda e: (e[3], e[2], e[0]))
@@ -440,18 +461,23 @@ def write_csv(path, win: Windows, R: Rejection, chan_names, rec_start, labels: d
                 if cb:
                     chr_.append(f"{chan_names[c]}:" + "+".join(SHORT[k] for k in cb))
             w.writerow([i + 1, iso(a), iso(a + win.epoch), f"{a:.3f}", f"{a + win.epoch:.3f}",
-                        (labels or {}).get(int(win.state[i]), str(int(win.state[i]))),
+                        _state_label(labels, win.state[i]),
                         "all channels" if R.epoch_bad[i] else "channels",
                         "+".join(SHORT[k] for k in sorted(allb)),
                         " ".join(chan_names[c] for c in np.flatnonzero(R.chan_bad[:, i])), "; ".join(chr_)])
 
 
 def detect(rec, hyp_track, eeg_names, acc_names, p: ArtefactParams, progress=None, cancel=None):
-    """Tout le traitement sur un enregistrement PySleep -> (fenêtres, caractéristiques, rejet, événements)."""
+    """Tout le traitement sur un enregistrement PySleep -> (fenêtres, caractéristiques, rejet, événements).
+    hyp_track None : grille régulière de fenêtres sur [t0, t1] (pas d'état)."""
     eeg = [rec.channel(n) for n in eeg_names]
     acc = [rec.channel(n) for n in acc_names]
-    labels = {s.code: s.label for s in hyp_track.states}
-    win = define_windows(hyp_track, p)
+    if hyp_track is None:
+        labels = None
+        win = grid_windows(rec.duration, p)
+    else:
+        labels = {s.code: s.label for s in hyp_track.states}
+        win = define_windows(hyp_track, p)
     F = compute_features(eeg, acc, win, p, progress, cancel)
     R = reject(F, win, p, labels)
     ev = to_events(win, R, eeg_names, labels)
