@@ -241,6 +241,7 @@ class Navigator(QWidget):
     shiftRequested = Signal(object, object, float)   # groupe / caméra, fichier (ou None), recalage (s)
     lockToggled = Signal(object)                     # groupe / caméra
     shiftReset = Signal(object)                      # groupe / caméra : retour à l'origine
+    calibRequested = Signal(object, object, float, float)   # caméra, fichier, recalage (s), étirement
 
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
@@ -279,6 +280,7 @@ class Navigator(QWidget):
         self._sdrag = None
         self._sync_rows = []                 # (y0, y1, groupe / caméra, [(x0, x1, fichier)])
         self._video_mark = {}                # caméra -> temps repéré (s)
+        self._cal = {}                       # id(fichier vidéo) -> {"mark": t vidéo, "anchor": (t vidéo, t signal)}
         self.vb.drag_hook = self._shift_drag
         from .hypnoplot import HypnoItem
         self.hyp_item = HypnoItem()
@@ -449,7 +451,8 @@ class Navigator(QWidget):
     # ------------------------------------------------------------------ recalage (resynchronisation)
     @staticmethod
     def _shifted(target, files):
-        return bool(getattr(target, "shift", 0.0)) or any(getattr(f, "shift", 0.0) for f in files)
+        return bool(getattr(target, "shift", 0.0)) or any(getattr(f, "shift", 0.0) or getattr(f, "scale", 1.0) != 1.0
+                                                          for f in files)
 
     def _sync_label(self, target, name, files):
         lock = "🔒" if getattr(target, "locked", True) else "🔓"
@@ -520,6 +523,8 @@ class Navigator(QWidget):
         if one is not None:
             m.addAction(f"{tr('Recalage du fichier')} {os.path.basename(one.path)[:40]}…  "
                         f"({fmt_shift(getattr(one, 'shift', 0.0))})", lambda: self._ask_shift(target, one))
+        if is_video and one is not None:
+            self._fill_calib_menu(m, target, one)
         if is_video:
             t = self.ctx.cursor
             m.addAction(tr("Repère : image vidéo au curseur"), lambda: self._mark_video(target, t))
@@ -537,6 +542,56 @@ class Navigator(QWidget):
             for a_, b_ in ov[:30]:
                 sub.addAction(f"{fmt_clock(self.ctx.rec.start, a_)}  ({b_ - a_:.3f} s)", lambda a_=a_: self.ctx.set_view(
                                   a_ - (self.ctx.t1 - self.ctx.t0) / 2, a_ + (self.ctx.t1 - self.ctx.t0) / 2))
+
+    # --- calage d'un fichier vidéo sur deux points (recalage puis correction de dérive)
+    def _fill_calib_menu(self, m, cam, f):
+        st = self._cal.setdefault(id(f), {"mark": None, "anchor": None})
+        t = self.ctx.cursor
+        sc = f.scale or 1.0
+        inside = f.start <= t < f.start + f.span
+        sub = m.addMenu(f"{tr('Calage du fichier')} {os.path.basename(f.path)[:32]}"
+                        + (f"  (×{sc:.6f})" if sc != 1.0 else ""))
+        a = sub.addAction(tr("1. Repère : image affichée au curseur"),
+                          lambda: self._cal_mark(f, (t - f.start) / sc))
+        a.setEnabled(inside)
+        mk = st["mark"]
+        two = st["anchor"] is not None and mk is not None and abs(mk - st["anchor"][0]) > 1.0
+        a = sub.addAction(tr("2. Aligner le repère sur le curseur (2e point : corrige la dérive)") if two
+                          else tr("2. Aligner le repère sur le curseur"),
+                          lambda: self._cal_align(cam, f))
+        a.setEnabled(mk is not None)
+        if st["anchor"] is not None:
+            sub.addAction(tr("Oublier les points de calage"), lambda: self._cal.pop(id(f), None))
+        sub.setToolTipsVisible(True)
+        sub.setToolTip(tr("Calage : repérer une image, placer le curseur sur le même instant dans les signaux, "
+                          "aligner. Refaire avec une 2e image loin de la 1re (fin du fichier) : la vidéo est "
+                          "étirée pour corriger la dérive de l'horloge de la caméra."))
+
+    def _cal_mark(self, f, v):
+        self._cal.setdefault(id(f), {"mark": None, "anchor": None})["mark"] = v
+        self.ctx.status.emit(tr("Repère posé : placez le curseur sur le même instant dans les signaux, puis "
+                                "« Aligner le repère sur le curseur »"))
+
+    def _cal_align(self, cam, f):
+        st = self._cal.get(id(f))
+        if not st or st["mark"] is None:
+            return
+        v, t = st["mark"], self.ctx.cursor
+        orig = f.start - cam.shift - f.shift                   # position d'origine du fichier
+        anchor = st["anchor"]
+        if anchor is not None and abs(v - anchor[0]) > 1.0:
+            va, ta = anchor
+            scale = (t - ta) / (v - va)
+            if scale <= 0:
+                self.ctx.status.emit(tr("Calage impossible : les deux points sont dans le désordre"))
+                return
+            start = ta - va * scale
+        else:
+            scale = f.scale or 1.0
+            start = t - v * scale
+            st["anchor"] = (v, t)
+        st["mark"] = None
+        self.calibRequested.emit(cam, f, start - orig - cam.shift, scale)
 
     def _mark_video(self, cam, t):
         self._video_mark[id(cam)] = t
@@ -886,8 +941,8 @@ class Navigator(QWidget):
                 y0, y1 = lane(self._sync_label(v, "▶ " + v.name, v.files))
                 files = []
                 for f in v.files:
-                    rects.append((f.start, f.start + max(f.duration, 1.0), y0, y1, ink("#565f89")))
-                    files.append((f.start, f.start + max(f.duration, 1.0), f))
+                    rects.append((f.start, f.start + max(f.span, 1.0), y0, y1, ink("#565f89")))
+                    files.append((f.start, f.start + max(f.span, 1.0), f))
                 for a, b in v.overlaps():
                     rects.append((a, max(b, a + min_w), y0 + 0.2, y1 - 0.2, OVERLAP_COLOR))
                 self._sync_rows.append((y0, y1, v, files, ink("#565f89")))

@@ -58,6 +58,12 @@ class VideoFile:
     start_dt: datetime | None = None  # heure d'ORIGINE (TStart, ou 1re date du fichier d'horodatage)
     timestamps: str = ""            # fichier d'horodatage par image (_Timers.txt...), optionnel
     shift: float = 0.0              # recalage propre au fichier (s)
+    scale: float = 1.0              # étirement (correction de dérive) : t signal = début + t vidéo × scale
+
+    @property
+    def span(self) -> float:
+        """Durée occupée sur la ligne de temps de l'enregistrement (étirement compris)."""
+        return max(self.duration, 0.0) * self.scale
 
 
 @dataclass
@@ -71,7 +77,7 @@ class VideoGroup:
     def overlaps(self) -> list[tuple[float, float]]:
         out, end = [], None
         for f in sorted(self.files, key=lambda f: f.start):
-            a, b = f.start, f.start + max(f.duration, 0.0)
+            a, b = f.start, f.start + f.span
             if end is not None and a < end:
                 out.append((a, min(b, end)))
             end = b if end is None else max(end, b)
@@ -490,7 +496,7 @@ def _load_videos(root, exp_dir, t0, rec):
                 ts = ""
             fsh = _float(f, "TimeShift", 0.0)
             grp.files.append(VideoFile(p, ((dt - t0).total_seconds() if t0 else 0.0) + grp.shift + fsh,
-                                       dur, dt, ts, fsh))
+                                       dur, dt, ts, fsh, _float(f, "TimeScale", 1.0) or 1.0))
         grp.files.sort(key=lambda x: x.start)
         rec.videos.append(grp)
 
@@ -537,6 +543,8 @@ def _write_files(parent, files, exp_dir, default_dir="", duration=True):
             _sub(fe, "TStart", f["TStart"])
         if f.get("TimeShift"):
             _sub(fe, "TimeShift", _fmt(round(f["TimeShift"], 6)))       # recalage (s), TStart d'origine gardé
+        if f.get("TimeScale", 1.0) not in (None, 1.0):
+            _sub(fe, "TimeScale", _fmt(round(f["TimeScale"], 9)))      # étirement (dérive d'horloge)
         if duration:
             _sub(fe, "Duration", int(round(f.get("Duration", 0))))
     return fs, fdir
@@ -614,7 +622,8 @@ def _write_videos(root, videos, exp_dir):
         if not getattr(v, "locked", True):
             _sub(ve, "Locked", "false")
         fs, fdir = _write_files(ve, [{"FileName": _rel(f.path, exp_dir), "TStart": format_tstart(f.start_dt),
-                                      "Duration": f.duration * 1000, "TimeShift": getattr(f, "shift", 0.0)}
+                                      "Duration": f.duration * 1000, "TimeShift": getattr(f, "shift", 0.0),
+                                      "TimeScale": getattr(f, "scale", 1.0)}
                                      for f in v.files if f.start_dt],
                                 exp_dir, DIR_VIDEO)
         for fe, f in zip(fs.findall("File"), [f for f in v.files if f.start_dt]):
@@ -1151,10 +1160,24 @@ def set_time_shift(rec: Recording, target, value: float, file=None) -> float:
     return delta
 
 
+def calibrate_video_file(rec: Recording, cam, f, shift: float, scale: float):
+    """Recalage + étirement d'un fichier vidéo (calage sur deux points : corrige la dérive
+    de l'horloge de la caméra). Les heures d'origine ne changent pas."""
+    if scale <= 0:
+        raise ValueError("étirement négatif")
+    f.start += float(shift) - f.shift
+    f.shift, f.scale = float(shift), float(scale)
+    cam.files.sort(key=lambda x: x.start)
+
+
 def reset_time_shifts(rec: Recording, target) -> float:
-    """Revient à la position d'origine : recalage du groupe et de tous ses fichiers à 0."""
+    """Revient à la position d'origine : recalages (groupe, fichiers) à 0, étirements à 1."""
     files = target.files if isinstance(target, VideoGroup) else target.segments
     total = 0.0
+    for f in files:
+        if getattr(f, "scale", 1.0) != 1.0:
+            f.scale = 1.0
+            total += 1e-6
     for f in files:
         total += set_time_shift(rec, target, 0.0, f) if getattr(f, "shift", 0.0) else 0.0
     return total + set_time_shift(rec, target, 0.0)

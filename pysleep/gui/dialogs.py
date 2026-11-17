@@ -28,6 +28,10 @@ def score_style():
             int(s.value("score/band_px", 12, type=int)), int(round(2.55 * s.value("score/shade_pct", 13, type=int))))
 
 
+PLAY_MODES = (("cursor", "Le curseur avance (la page tourne au bord)"),
+              ("scroll", "Les signaux défilent (curseur fixe)"))
+
+
 class SettingsDialog(QDialog):
     """Options générales, un onglet par menu : Général, Affichage, Scorage, Navigateur."""
     TABS = ("general", "display", "scoring", "navigator")
@@ -49,6 +53,10 @@ class SettingsDialog(QDialog):
             self.theme.addItem(tr(lbl), k)
         self.theme.setCurrentIndex(max(0, self.theme.findData(s.value("theme", "dark"))))
         self._theme0 = self.theme.currentData()
+        self.play_mode = QComboBox()                 # lecture : le curseur avance, ou les signaux défilent
+        for k, lbl in PLAY_MODES:
+            self.play_mode.addItem(tr(lbl), k)
+        self.play_mode.setCurrentIndex(max(0, self.play_mode.findData(s.value("play_mode", "cursor"))))
         self.details = QCheckBox(tr("Afficher fréquence et plage dans la liste des voies"))
         self.details.setChecked(s.value("show_details", False, type=bool))
         # --- Affichage
@@ -93,7 +101,8 @@ class SettingsDialog(QDialog):
             return w
         self.tabs = QTabWidget()
         self.tabs.addTab(page([("Langue (au prochain démarrage)", self.lang),
-                                ("Thème (au prochain démarrage)", self.theme), ("", self.details)]), tr("Général"))
+                                ("Thème (au prochain démarrage)", self.theme),
+                                ("Lecture", self.play_mode), ("", self.details)]), tr("Général"))
         self.tabs.addTab(page([("Unité d'amplitude", self.amp), ("Largeur max. des noms de voies", self.label_px),
                                ("", self.rscale), ("", self.gl)]), tr("Affichage"))
         sp = page([("Époques scorées", self.sstyle), ("Hauteur du bandeau", self.band_px),
@@ -155,6 +164,7 @@ class SettingsDialog(QDialog):
         s.setValue("theme", self.theme.currentData())
         self.theme_changed = self.theme.currentData() != self._theme0
         s.setValue("show_details", self.details.isChecked())
+        s.setValue("play_mode", self.play_mode.currentData())
         s.setValue("right_scale", self.rscale.isChecked())
         s.setValue("opengl", self.gl.isChecked())
         s.setValue("amp_unit", self.amp.currentData())

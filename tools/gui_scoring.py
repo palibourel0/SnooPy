@@ -103,10 +103,10 @@ original_range(ctx, [L["EMG"]])
 ok(np.allclose(L["EMG"].range, (-0.0064, 0.0064 - 0.0128 / 65536)), f"plage d'origine EMG {L['EMG'].range}")
 
 # --- menus
-for m in (w.m_chan, w.m_proc, w.m_score):
+for m in (w.m_sig, w.m_score):
     ctx.set_selected([L["EEG1"], L["EEG2"]])
     m.aboutToShow.emit()
-ok(True, "menus : " + " | ".join(m.title() for m in (w.m_chan, w.m_proc, w.m_score)))
+ok(True, "menus : " + " | ".join(m.title() for m in (w.m_sig, w.m_score)))
 
 # --- scorage : piste époques, touches clavier
 ctx.set_selected([])
@@ -223,7 +223,7 @@ clip0 = w5.trace.clip
 QTest.keyClick(w5.trace, Qt.Key_C, Qt.AltModifier)
 pump(3)
 ok(w5.trace.clip != clip0, "Alt+C = clip")
-ok([m.title() for m in w5.menuBar().findChildren(type(w5.m_chan)) if m.title()][:6] and
+ok([m.title() for m in w5.menuBar().findChildren(type(w5.m_sig)) if m.title()][:6] and
    all("&" not in a.text() for a in w5.menuBar().actions()), "menus sans raccourci Alt+lettre : "
    + " | ".join(a.text() for a in w5.menuBar().actions()))
 w5.ctx.scoring.undo_stack.clear()
