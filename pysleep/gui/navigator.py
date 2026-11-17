@@ -80,11 +80,28 @@ class NavViewBox(pg.ViewBox):
             self.menuRequested.emit(pt.x(), pt.y())
             ev.accept()
 
+    drag_hook = None                       # fonction(ev) -> True si le glissé est pris (recalage)
+
     def mouseDragEvent(self, ev, axis=None):
         if ev.button() == Qt.LeftButton:
+            if self.drag_hook is not None and self.drag_hook(ev):
+                return
             super().mouseDragEvent(ev, axis=0)
         else:
             ev.ignore()
+
+
+OVERLAP_COLOR = "#f7768e"
+
+
+def fmt_shift(s: float) -> str:
+    """+12,345 s / −1 min 05,200 s"""
+    sign = "−" if s < 0 else "+"
+    a = abs(s)
+    if a >= 60:
+        m, r = divmod(a, 60)
+        return f"{sign}{int(m)} min {r:06.3f} s".replace(".", ",")
+    return f"{sign}{a:.3f} s".replace(".", ",")
 
 
 class NavRegion(pg.LinearRegionItem):
@@ -221,6 +238,9 @@ NAV_OPTIONS = [  # (clé, libellé, défaut)
 
 class Navigator(QWidget):
     ROW_H = 1.0
+    shiftRequested = Signal(object, object, float)   # groupe / caméra, fichier (ou None), recalage (s)
+    lockToggled = Signal(object)                     # groupe / caméra
+    shiftReset = Signal(object)                      # groupe / caméra : retour à l'origine
 
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
@@ -246,6 +266,20 @@ class Navigator(QWidget):
         self._drag = None
         self.rects = RectsItem()
         self.plot.addItem(self.rects)
+        # recalage : fantôme de la ligne glissée + décalage affiché
+        self.ghost = RectsItem()
+        self.ghost.setZValue(8)
+        self.ghost.setOpacity(0.75)
+        self.ghost.hide()
+        self.plot.addItem(self.ghost, ignoreBounds=True)
+        self.ghost_txt = pg.TextItem("", color=ink("#ff9e64"), anchor=(0, 1))
+        self.ghost_txt.setZValue(9)
+        self.ghost_txt.hide()
+        self.plot.addItem(self.ghost_txt, ignoreBounds=True)
+        self._sdrag = None
+        self._sync_rows = []                 # (y0, y1, groupe / caméra, [(x0, x1, fichier)])
+        self._video_mark = {}                # caméra -> temps repéré (s)
+        self.vb.drag_hook = self._shift_drag
         from .hypnoplot import HypnoItem
         self.hyp_item = HypnoItem()
         self.plot.addItem(self.hyp_item)
@@ -391,6 +425,9 @@ class Navigator(QWidget):
         if grp is not None:
             m.addSection(f"{tr('Groupe d acquisition')} {grp.name}")
             m.addAction(tr("Couleur du groupe…"), lambda: pick_group_color(self, self.ctx, grp))
+        sr = self.sync_row_at(y)
+        if sr is not None:
+            self._fill_sync_menu(m, sr, x)
         rr = self.row_at(y)
         if rr is not None:
             i = self.rows.index(rr)
@@ -408,6 +445,107 @@ class Navigator(QWidget):
         m.addSection(tr("Afficher dans le navigateur"))
         self.fill_options_menu(m)
         m.exec(QCursor.pos())
+
+    # ------------------------------------------------------------------ recalage (resynchronisation)
+    @staticmethod
+    def _shifted(target, files):
+        return bool(getattr(target, "shift", 0.0)) or any(getattr(f, "shift", 0.0) for f in files)
+
+    def _sync_label(self, target, name, files):
+        lock = "🔒" if getattr(target, "locked", True) else "🔓"
+        return f"{lock} {name[:10]}{' Δ' if self._shifted(target, files) else ''}"
+
+    def sync_row_at(self, y):
+        return next((r for r in self._sync_rows if r[0] <= y <= r[1]), None)
+
+    @staticmethod
+    def _file_at(row, x):
+        return next((f for a, b, f in row[3] if a <= x < b), None)
+
+    def _shift_drag(self, ev):
+        """Glisser une ligne déverrouillée = la recaler (Maj : seulement le fichier saisi)."""
+        if ev.isStart():
+            p = self.vb.mapSceneToView(ev.buttonDownScenePos())
+            row = self.sync_row_at(p.y())
+            if row is None or getattr(row[2], "locked", True):
+                return False
+            one = self._file_at(row, p.x()) if ev.modifiers() & Qt.ShiftModifier else None
+            if ev.modifiers() & Qt.ShiftModifier and one is None:
+                return False
+            holder = one if one is not None else row[2]
+            spans = [(a, b) for a, b, f in row[3] if one is None or f is one]
+            self.ghost.set_rects([(a, b, row[0], row[1], row[4]) for a, b in spans])
+            self.ghost.setPos(0, 0)
+            self.ghost.show()
+            self.ghost_txt.show()
+            self._sdrag = (row, one, p.x(), float(getattr(holder, "shift", 0.0) or 0.0))
+        if self._sdrag is None:
+            return False
+        ev.accept()
+        row, one, x0, base = self._sdrag
+        dx = self.vb.mapSceneToView(ev.scenePos()).x() - x0
+        self.ghost.setPos(dx, 0)
+        name = getattr(row[2], "name", "")
+        self.ghost_txt.setText(f"{name}{' (' + tr('fichier') + ')' if one is not None else ''} : {fmt_shift(dx)}"
+                               f"   → {tr('recalage')} {fmt_shift(base + dx)}")
+        self.ghost_txt.setPos(self.vb.mapSceneToView(ev.scenePos()).x(), row[1])
+        if ev.isFinish():
+            self._sdrag = None
+            self.ghost.hide()
+            self.ghost_txt.hide()
+            if abs(dx) > 1e-6:
+                self.shiftRequested.emit(row[2], one, base + dx)
+        return True
+
+    def _ask_shift(self, target, one=None):
+        from PySide6.QtWidgets import QInputDialog
+        holder = one if one is not None else target
+        what = os.path.basename(getattr(one, "path", "")) if one is not None else target.name
+        v, ok = QInputDialog.getDouble(self, tr("Recalage"),
+                                       f"{what}\n{tr('Recalage par rapport à la position d origine (s) :')}",
+                                       float(getattr(holder, "shift", 0.0) or 0.0), -1e8, 1e8, 3)
+        if ok:
+            self.shiftRequested.emit(target, one, v)
+
+    def _fill_sync_menu(self, m, row, x):
+        target, files = row[2], [f for _a, _b, f in row[3]]
+        is_video = not hasattr(target, "segments")
+        if is_video:
+            m.addSection(f"{tr('Caméra')} {target.name}")
+        locked = getattr(target, "locked", True)
+        m.addAction(tr("Déverrouiller pour recaler (glisser la ligne)") if locked else tr("Verrouiller"),
+                    lambda: self.lockToggled.emit(target))
+        m.addAction(f"{tr('Recalage du groupe…')}  ({fmt_shift(target.shift)})", lambda: self._ask_shift(target))
+        one = self._file_at(row, x)
+        if one is not None:
+            m.addAction(f"{tr('Recalage du fichier')} {os.path.basename(one.path)[:40]}…  "
+                        f"({fmt_shift(getattr(one, 'shift', 0.0))})", lambda: self._ask_shift(target, one))
+        if is_video:
+            t = self.ctx.cursor
+            m.addAction(tr("Repère : image vidéo au curseur"), lambda: self._mark_video(target, t))
+            mk = self._video_mark.get(id(target))
+            a = m.addAction(tr("Caler le repère sur le curseur"), lambda: self._align_video(target))
+            a.setEnabled(mk is not None and abs(mk - t) > 1e-6)
+            if mk is not None:
+                a.setToolTip(f"{tr('Décalage')} {fmt_shift(t - mk)}")
+        a = m.addAction(tr("Revenir à la position d'origine"), lambda: self.shiftReset.emit(target))
+        a.setEnabled(self._shifted(target, files))
+        from .timeaxis import fmt_clock
+        ov = target.overlaps()
+        if ov:
+            sub = m.addMenu(f"⚠ {len(ov)} {tr('superposition(s) de fichiers')}")
+            for a_, b_ in ov[:30]:
+                sub.addAction(f"{fmt_clock(self.ctx.rec.start, a_)}  ({b_ - a_:.3f} s)", lambda a_=a_: self.ctx.set_view(
+                                  a_ - (self.ctx.t1 - self.ctx.t0) / 2, a_ + (self.ctx.t1 - self.ctx.t0) / 2))
+
+    def _mark_video(self, cam, t):
+        self._video_mark[id(cam)] = t
+        self.ctx.status.emit(f"{cam.name} : {tr('repère posé — placez le curseur sur le même instant dans les signaux, puis « Caler le repère sur le curseur »')}")
+
+    def _align_video(self, cam):
+        mk = self._video_mark.pop(id(cam), None)
+        if mk is not None:
+            self.shiftRequested.emit(cam, None, cam.shift + (self.ctx.cursor - mk))
 
     # ------------------------------------------------------------------ échelle (colonne de droite)
     def _scale_width(self, on):
@@ -721,25 +859,38 @@ class Navigator(QWidget):
                 for m in tr_.markers:
                     st = tr_.state(m.code)
                     rects.append((m.time, m.time + rec.duration / 2000, y0, y1, st.color if st else "#e0af68"))
+        self._sync_rows = []
+        self._grp_rows = []
+        min_w = rec.duration / 1500                     # une superposition brève reste visible
         if self.opt("files") and rec.groups:
             # une ligne par groupe d'acquisition (nom à gauche) : un groupe absent ou
-            # incomplet se voit tout de suite (fond gris = pas de données)
+            # incomplet se voit tout de suite (fond gris = pas de données) ; rouge = deux
+            # fichiers se superposent ; cadenas ouvert = la ligne se glisse pour recaler
             from .display import acq_color
-            self._grp_rows = []
             for gi, g in enumerate(rec.groups):
                 col = acq_color(g, rec)
-                y0, y1 = lane(g.name[:12])
+                y0, y1 = lane(self._sync_label(g, g.name, g.segments))
                 self._grp_rows.append((y0, y1, g))
                 ya, yb = y0 + 0.12, y1 - 0.12
                 rects.append((0.0, rec.duration, ya, yb, ink("#2a2e42")))          # fond : absence de données
+                files = []
                 for seg in g.segments:
                     a = seg.start_sample / g.fs
                     rects.append((a, a + seg.n_samples / g.fs, ya, yb, col))
+                    files.append((a, a + seg.n_samples / g.fs, seg))
+                for a, b in g.overlaps():
+                    rects.append((a, max(b, a + min_w), y0, y1, OVERLAP_COLOR))
+                self._sync_rows.append((y0, y1, g, files, col))
         if self.opt("videos"):
             for v in rec.videos:
-                y0, y1 = lane("▶ " + v.name[:10])
+                y0, y1 = lane(self._sync_label(v, "▶ " + v.name, v.files))
+                files = []
                 for f in v.files:
                     rects.append((f.start, f.start + max(f.duration, 1.0), y0, y1, ink("#565f89")))
+                    files.append((f.start, f.start + max(f.duration, 1.0), f))
+                for a, b in v.overlaps():
+                    rects.append((a, max(b, a + min_w), y0 + 0.2, y1 - 0.2, OVERLAP_COLOR))
+                self._sync_rows.append((y0, y1, v, files, ink("#565f89")))
         if row == 0:
             lane("")                                  # au moins une ligne (pour le curseur et la zone)
         self.rects.set_rects(rects)

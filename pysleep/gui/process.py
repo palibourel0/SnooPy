@@ -249,7 +249,7 @@ def add_tf(ctx, lanes, parent=None, view=None):
     for l in [l for l in lanes if l.mode != "tf"]:
         lane = new_lane_from(ctx, l.traces[0].spec, l, f"TF {l.name}", mode="tf", height=3.0)
         if lane is not None:
-            lane.tf = dict(TF_DEFAULT)
+            lane.tf = dict(TF_DEFAULT, scale="white", alpha=1.0)   # nouvelle voie : basses et hautes fréquences lisibles
             new.append(lane)
     if not new:
         return
@@ -284,34 +284,48 @@ def original_range(ctx, lanes):
     ctx.channelsChanged.emit()
 
 
-def fill_process_menu(m: QMenu, ctx, lanes, parent=None):
-    """Process ▸ : trois entrées, chacune ouvre ses réglages (appliqués en direct).
-    Filter… (chaîne de filtres), Band power… (puissance / amplitude dans une bande),
-    Time-frequency… (spectrogramme de la voie). Sur une voie de bande ou TF, l'entrée
-    correspondante modifie ses réglages au lieu de créer une nouvelle voie.
-    Plusieurs voies sélectionnées : Combiner (et Angles pour 3 voies) en plus."""
+def fill_preprocess_menu(m: QMenu, ctx, lanes, parent=None):
+    """Preprocessing ▸ (barre du haut) : chaîne des voies sélectionnées + banque."""
     from .filterbank import FilterChainDialog
+    a = m.addAction(tr("Chaîne de prétraitement…"), lambda: FilterChainDialog(ctx, lanes, parent).exec())
+    a.setEnabled(bool(lanes))
+    m.addAction(tr("Banque de prétraitements…"), lambda: FilterChainDialog(ctx, [], parent).exec())
+    if not lanes:
+        _none(m)
+    return m
+
+
+def fill_process_menu(m: QMenu, ctx, lanes, parent=None):
+    """Spectral ▸ : Band power / amplitude… (puissance / amplitude dans une bande) et
+    Spectrogram… (temps-fréquence de la voie), chacune ouvre ses réglages (appliqués en
+    direct). Sur une voie de bande ou TF, l'entrée modifie ses réglages au lieu de créer
+    une nouvelle voie."""
+    if not lanes:
+        return _none(m)
+    m.addAction(tr("Puissance / amplitude de bande…"), lambda: band_power(ctx, lanes, parent))
+    m.addAction(tr("Spectrogramme…"), lambda: add_tf(ctx, lanes, parent))
+    return m
+
+
+def fill_combine_menu(c: QMenu, ctx, lanes):
+    """Combine ▸ (2 voies ou plus) : différences, superposition, norme, moyenne, somme,
+    angles accéléro (3 voies)."""
     from .lanes import combine, overlay
     n = len(lanes)
-    if n == 0:
-        return _none(m)
-    m.addAction(tr("Filtre…"), lambda: FilterChainDialog(ctx, lanes, parent).exec())
-    m.addAction(tr("Puissance de bande…"), lambda: band_power(ctx, lanes, parent))
-    m.addAction(tr("Temps-fréquence…"), lambda: add_tf(ctx, lanes, parent))
-    if n >= 2:
-        m.addSeparator()
-        c = m.addMenu(tr("Combiner"))
-        if n == 2:
-            a, b = lanes[0].name, lanes[1].name
-            c.addAction(f"{a} − {b}", lambda: combine(ctx, lanes, "diff"))
-            c.addAction(f"{b} − {a}", lambda: combine(ctx, lanes[::-1], "diff"))
-        c.addAction(tr("Superposer sur un même axe"), lambda: overlay(ctx, lanes))
-        c.addAction(tr("Norme  √(Σx²)"), lambda: combine(ctx, lanes, "norm"))
-        c.addAction(tr("Moyenne"), lambda: combine(ctx, lanes, "mean"))
-        c.addAction(tr("Somme"), lambda: combine(ctx, lanes, "sum"))
-        if n == 3:
-            m.addAction(tr("Angles accéléro (pitch / roll) depuis X, Y, Z"), lambda: angles(ctx, lanes))
-    return m
+    if n < 2:
+        return c
+    if n == 2:
+        a, b = lanes[0].name, lanes[1].name
+        c.addAction(f"{a} − {b}", lambda: combine(ctx, lanes, "diff"))
+        c.addAction(f"{b} − {a}", lambda: combine(ctx, lanes[::-1], "diff"))
+    c.addAction(tr("Superposer sur un même axe"), lambda: overlay(ctx, lanes))
+    c.addAction(tr("Norme  √(Σx²)"), lambda: combine(ctx, lanes, "norm"))
+    c.addAction(tr("Moyenne"), lambda: combine(ctx, lanes, "mean"))
+    c.addAction(tr("Somme"), lambda: combine(ctx, lanes, "sum"))
+    if n == 3:
+        c.addSeparator()
+        c.addAction(tr("Angles accéléro (pitch / roll) depuis X, Y, Z"), lambda: angles(ctx, lanes))
+    return c
 
 
 def band_power(ctx, lanes, parent=None):
@@ -328,15 +342,17 @@ def band_power(ctx, lanes, parent=None):
 
 
 def fill_display_menu(m: QMenu, ctx, lanes, parent=None, view=None):
-    """Display ▸ : plages, mode d'affichage, hauteur."""
+    """Display ▸ : plage (sous-menu), mode d'affichage, unité, hauteur."""
     if not lanes:
-        return _none(m)
-    m.addAction(tr("Plage d'affichage…"), lambda: ctx.rangeDialogRequested.emit(lanes))
-    m.addAction(tr("Plage d'origine (acquisition)"), lambda: original_range(ctx, lanes))
+        _none(m)
+        return m
+    r = m.addMenu(tr("Plage"))
+    r.addAction(tr("Plage d'affichage…"), lambda: ctx.rangeDialogRequested.emit(lanes))
+    r.addAction(tr("Plage d'origine (acquisition)"), lambda: original_range(ctx, lanes))
     if view is not None:
-        m.addAction(tr("Échelle automatique"), lambda: view.autoscale(lanes))
+        r.addAction(tr("Échelle automatique"), lambda: view.autoscale(lanes))
         if any(abs(l.gain - 1) > 1e-9 for l in lanes):
-            m.addAction(tr("Réinitialiser le zoom d'amplitude"), lambda: view.reset_amp(lanes))
+            r.addAction(tr("Réinitialiser le zoom d'amplitude"), lambda: view.reset_amp(lanes))
     m.addSeparator()
     for mode, label in (("line", "Tracé (ligne)"), ("map", "Carte d'intensité")):
         a = m.addAction(tr(label), lambda mode=mode: set_mode(ctx, lanes, mode))

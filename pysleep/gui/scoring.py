@@ -401,10 +401,11 @@ class Scoring(QObject):
             return
         r = QMessageBox.question(parent, tr("Retirer la piste"),
                                  f"{tr('Retirer la piste')} « {track.name} » ?\n"
-                                 f"{tr('Ses fichiers restent sur le disque.')}")
+                                 f"{tr('À l enregistrement, ses fichiers sont rangés dans Events/Deleted (récupérables).')}")
         if r != QMessageBox.Yes:
             return
         self.ctx.rec.tracks.remove(track)
+        self.ctx.rec._retired = getattr(self.ctx.rec, "_retired", []) + [track]
         self.ctx.rec._tracks_meta_changed = True
         self.ctx.tracksChanged.emit()
         self.set_active(next((t for t in self.tracks if t.kind == "Epoch"), self.tracks[0] if self.tracks else None))
@@ -413,17 +414,24 @@ class Scoring(QObject):
         """Pistes : tout se règle dans le gestionnaire (renommer, durée d'époque,
         dupliquer, supprimer) ; ici seulement l'accès et les préréglages d'états."""
         m.addAction(tr("Gestionnaire de pistes…") + "\tCtrl+T", lambda: TrackManager(self, parent).exec())
-        self.fill_event_tracks_menu(m.addMenu(tr("Pistes d'événements")), parent)
+        self.fill_event_tracks_menu(m.addMenu(tr("Pistes d'événements et de marqueurs")), parent)
         self.fill_states_presets_menu(m.addMenu(tr("Préréglages d'états")), parent)
         return m
 
     def fill_event_tracks_menu(self, m: QMenu, parent=None):
-        """Une entrée par piste d'événements : propriétés et choix rapide de l'affichage."""
+        """Une entrée par piste d'événements (propriétés, décalage, affichage) et par piste
+        de marqueurs (décalage)."""
         evs = [t for t in self.tracks if isinstance(t, EventTrack)]
-        if not evs:
+        mks = [t for t in self.tracks if isinstance(t, MarkerTrack)]
+        if not evs and not mks:
             a = m.addAction(tr("(aucune : Scorage > Importer > Événements)"))
             a.setEnabled(False)
             return m
+        for t in mks:
+            sm = m.addMenu(f"{t.name}  ({len(t.markers)})")
+            sm.addAction(tr("Décaler les temps…"), lambda t=t: self.shift_track(t, parent))
+        if evs and mks:
+            m.addSeparator()
         for t in evs:
             sm = m.addMenu(f"{t.name}  ({len(t.events)})")
             sm.addAction(tr("Propriétés…"), lambda t=t: self.edit_event_track(t, parent))
@@ -484,14 +492,8 @@ class Scoring(QObject):
         return m
 
     def save_tracks(self):
-        n = 0
-        for t in self.tracks:
-            needs = t.dirty or (isinstance(t, EpochTrack) and any(not os.path.isfile(f.path) for f in t.files)) \
-                or (not isinstance(t, EpochTrack) and t.path and not os.path.isfile(t.path))
-            if needs:
-                t.save()
-                n += 1
-        return n
+        from ..io.exp import save_tracks
+        return save_tracks(self.ctx.rec) if self.ctx.rec is not None else 0
 
 
 # ---------------------------------------------------------------------------

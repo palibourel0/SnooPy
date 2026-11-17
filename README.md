@@ -39,8 +39,8 @@ conda env update -f environment.yml --prune
 
 **Ce qui n'est pas dans Git** (voir `.gitignore`) :
 - les **données** (`Exemple/`, `.bin`, `.edf`, vidéos) : à garder sur un disque réseau ou un
-  dossier synchronisé. Le scorage (dossier `Scoring/` + `.exp`) et les vues mémorisées
-  (`*.pysleep.json`) sont à côté des données et voyagent avec elles ;
+  dossier synchronisé. Le scorage (dossier `Events/`) et l'analyse (`*.pysleep`) sont à
+  côté des données et voyagent avec elles (voir [docs/FORMAT.md](docs/FORMAT.md)) ;
 - `_ref/` : dépôts MATLAB de référence (SlipAnalysis), à cloner à part si besoin ;
 - les **réglages de PySleep** (préréglages de filtres / états, espaces de travail, couleurs
   de groupes, unités) : stockés dans le registre Windows de chaque PC. Pour les
@@ -58,7 +58,7 @@ python -m pytest -q tests
 
 Les scripts `tools/gui_*.py` testent l'interface hors écran sur de vraies données :
 `python tools/gui_live.py <fichier.exp> <dossier de sortie>`. Ils ne modifient pas les
-fichiers de données (les vues `*.pysleep.json` touchées sont restaurées).
+fichiers de données (les fichiers `*.pysleep` touchés sont restaurés).
 
 ## Organisation du code
 

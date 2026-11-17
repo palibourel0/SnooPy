@@ -13,7 +13,7 @@ import json
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
-                               QFormLayout, QGridLayout, QGroupBox, QLabel, QLineEdit, QListWidget,
+                               QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPushButton, QSpinBox, QVBoxLayout)
 
 from ..core.derived import apply_chain, base_spec, process_chain, process_label
@@ -90,7 +90,7 @@ class PresetDialog(QDialog):
 
     def __init__(self, item=None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(tr("Filtre"))
+        self.setWindowTitle(tr("Étape de prétraitement"))
         item = item or {"name": "", "op": "filter", "p": {"type": "hp", "f1": 0.3, "order": 4}}
         p = item.get("p", {})
         self.kind = QComboBox()
@@ -195,7 +195,7 @@ class FilterChainDialog(QDialog):
         super().__init__(parent)
         self.ctx, self.lanes = ctx, lanes
         names = ", ".join(l.name for l in lanes[:4]) + ("…" if len(lanes) > 4 else "")
-        self.setWindowTitle(f"{tr('Filtres')} — {names}")
+        self.setWindowTitle(f"{tr('Chaîne de prétraitement')} — {names}")
         self.bank = get_bank()
 
         self.bank_list = QListWidget()
@@ -221,7 +221,7 @@ class FilterChainDialog(QDialog):
         b_down.clicked.connect(lambda: self._move(1))
         b_rem.clicked.connect(self._remove)
 
-        g1 = QGroupBox(tr("Banque de filtres"))
+        g1 = QGroupBox(tr("Banque de prétraitements"))
         l1 = QGridLayout(g1)
         l1.addWidget(self.bank_list, 0, 0, 1, 3)
         l1.addWidget(b_new, 1, 0)
@@ -243,6 +243,16 @@ class FilterChainDialog(QDialog):
         grid.addWidget(g1, 0, 0)
         grid.addLayout(mid, 0, 1)
         grid.addWidget(g2, 0, 2)
+        # à qui appliquer la chaîne : sélection, ou tout un groupe (comme la plage d'affichage)
+        from .dialogs import add_group_targets
+        self.target = QComboBox()
+        if lanes:
+            self.target.addItem(tr("cette voie") if len(lanes) == 1
+                                else f"{tr('les voies sélectionnées')} ({len(lanes)})", "sel")
+            add_group_targets(self.target, ctx, lanes[0])
+        trow = QHBoxLayout()
+        trow.addWidget(QLabel(tr("Appliquer à")))
+        trow.addWidget(self.target, 1)
         hint = QLabel(tr("Double-clic dans la banque = ajouter · glisser dans la chaîne = réordonner"))
         hint.setStyleSheet(css("color:#565f89;"))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Apply | QDialogButtonBox.Cancel)
@@ -251,15 +261,16 @@ class FilterChainDialog(QDialog):
         bb.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
         lay.addLayout(grid)
+        lay.addLayout(trow)
         lay.addWidget(hint)
         lay.addWidget(bb)
         self.resize(720, 400)
         self._fill_bank()
         self._fill_chain()
         if not lanes:                      # édition de la banque seule
-            for w in (g2, b_add):
+            for w in (g2, b_add, self.target):
                 w.setEnabled(False)
-            self.setWindowTitle(tr("Banque de filtres"))
+            self.setWindowTitle(tr("Banque de prétraitements"))
 
     # --- banque
     def _fill_bank(self):
@@ -347,10 +358,21 @@ class FilterChainDialog(QDialog):
             self.chain.pop(r)
             self._fill_chain()
 
+    def target_lanes(self):
+        """Voies auxquelles appliquer la chaîne. Pour un groupe : seulement les voies
+        simples issues d'une voie d'acquisition (pas les superpositions ni les calculs)."""
+        from .dialogs import group_targets
+        if not self.lanes:
+            return []
+        wide = group_targets(self.ctx, self.lanes[0], self.target.currentData())
+        if wide is None:
+            return list(self.lanes)
+        return [l for l in wide if len(l.traces) == 1 and base_spec(l.traces[0].spec)["op"] == "ch"]
+
     def apply(self):
         from .process import _retarget
         self._sync_from_widget()
         chain = [{"op": c["op"], **({"p": c["p"]} if c.get("p") else {})} for c in self.chain]
-        for l in self.lanes:
+        for l in self.target_lanes():
             _retarget(self.ctx, l, lambda s: apply_chain(base_spec(s), chain))
         self.ctx.channelsChanged.emit()

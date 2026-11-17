@@ -47,12 +47,13 @@ def test_convert_v1(tmp_path):
     assert out.endswith("rat12_v2.exp") and (tmp_path / "rat12.exp").read_bytes() == old    # original intact
     assert (tmp_path / "rec.H").read_bytes() == hyp.tobytes()                              # .H non réécrit
     rec = load_exp(out)
-    assert rec.meta["version"] == 2 and rec.meta["name"] == "Rat12"
+    assert rec.meta["version"] == 3 and rec.meta["name"] == "Rat12"
     assert [c.name for c in rec.channels] == ["EEG", "EMG"]
     assert rec.channel("EMG").group.read_raw(1, 0, 3).tolist() == [1, 3, 5]                 # voie désactivée sautée
     (t,) = rec.tracks
+    assert t.path.endswith(".epochs.tsv") and t.files[0].path == str(tmp_path / "rec.H")   # .H référencé en place
     assert t.name == "Hypnogram" and t.epoch == 5 and [s.label for s in t.states] == ["ND", "WK", "SWS"]
     assert t.states[1].color == "#0000ff"
     assert t.value_at(t.origin + 150) == 1 and t.value_at(t.origin + 350) == 2
     xml = open(out, encoding="utf-8").read()
-    assert "<AcquisitionGroups>" in xml and "<Acquisition>" not in xml and "<ScoringTracks>" in xml
+    assert "<AcquisitionGroups>" in xml and "<Acquisition>" not in xml and "<ScoringTracks>" not in xml

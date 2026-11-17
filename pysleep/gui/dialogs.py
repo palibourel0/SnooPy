@@ -176,6 +176,41 @@ class SettingsDialog(QDialog):
 
 
 # ---------------------------------------------------------------------------
+def acq_group(ctx, lane):
+    """Groupe d'acquisition d'ORIGINE d'une voie, même filtrée (sa voie calculée a son propre groupe)."""
+    from .display import spec_groups
+    gs = spec_groups(lane.traces[0].spec, ctx.factory)
+    return gs[0] if len(gs) == 1 else lane.traces[0].channel.group
+
+
+def add_group_targets(combo, ctx, lane):
+    """Cibles élargies communes (plage d'affichage, filtres) : groupe d'affichage,
+    groupe d'acquisition, unité, toutes les voies."""
+    if lane.group:                                   # groupe d'affichage (créé par l'utilisateur)
+        n_g = sum(1 for l in ctx.lanes if l.group == lane.group)
+        combo.addItem(f"{tr('le groupe')} « {lane.group} » ({n_g})", "dgroup")
+    g = acq_group(ctx, lane)
+    n_a = sum(1 for l in ctx.lanes if acq_group(ctx, l) is g)
+    combo.addItem(f"{tr('toutes les voies du groupe d acquisition')} {g.name} ({n_a})", "group")
+    if lane.unit:
+        combo.addItem(f"{tr('toutes les voies en')} {lane.unit}", "unit")
+    combo.addItem(tr("toutes les voies"), "all")
+
+
+def group_targets(ctx, lane, mode):
+    """Voies visées par une cible de add_group_targets (None = cible non élargie)."""
+    if mode == "dgroup":
+        return [l for l in ctx.lanes if l.group == lane.group]
+    if mode == "group":
+        g = acq_group(ctx, lane)
+        return [l for l in ctx.lanes if acq_group(ctx, l) is g]
+    if mode == "unit":
+        return [l for l in ctx.lanes if l.unit == lane.unit]
+    if mode == "all":
+        return list(ctx.lanes)
+    return None
+
+
 class RangeDialog(QDialog):
     """Plage d'affichage (min / max) d'une ou plusieurs voies.
 
@@ -212,14 +247,7 @@ class RangeDialog(QDialog):
         sel = [l for l in ctx.selected if l is not lane]
         if len(ctx.selected) > 1 and lane in ctx.selected:
             self.target.addItem(f"{tr('les voies sélectionnées')} ({len(ctx.selected)})", "sel")
-        if lane.group:                                   # groupe d'affichage (créé par l'utilisateur)
-            n_g = sum(1 for l in ctx.lanes if l.group == lane.group)
-            self.target.addItem(f"{tr('le groupe')} « {lane.group} » ({n_g})", "dgroup")
-        grp = lane.traces[0].channel.group.name
-        self.target.addItem(f"{tr('toutes les voies du groupe d acquisition')} {grp}", "group")
-        if self.unit:
-            self.target.addItem(f"{tr('toutes les voies en')} {self.unit}", "unit")
-        self.target.addItem(tr("toutes les voies"), "all")
+        add_group_targets(self.target, ctx, lane)
         if len(lanes) > 1 or (len(ctx.selected) > 1 and lane in ctx.selected):
             self.target.setCurrentIndex(1)                # plusieurs voies sélectionnées : toutes par défaut
         del sel
@@ -269,14 +297,7 @@ class RangeDialog(QDialog):
             return [lane]
         if mode == "sel":
             return list(self.ctx.selected)
-        if mode == "dgroup":
-            return [l for l in self.ctx.lanes if l.group == lane.group]
-        if mode == "group":
-            g = lane.traces[0].channel.group
-            return [l for l in self.ctx.lanes if l.traces[0].channel.group is g]
-        if mode == "unit":
-            return [l for l in self.ctx.lanes if l.unit == self.unit]
-        return list(self.ctx.lanes)
+        return group_targets(self.ctx, lane, mode)
 
     def _apply(self):
         lo, hi = self.smin.value() * self.factor, self.smax.value() * self.factor

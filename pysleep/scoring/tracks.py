@@ -90,18 +90,69 @@ def _flat(v):
     return " ".join(str(v or "").replace("\t", " ").splitlines())
 
 
+# réglages de piste écrits dans l'en-tête (et non recopiés dans track.meta)
+SETTING_KEYS = ("display", "allow_overlap", "epoch", "rate", "dtype", "default")
+HEADER_KEYS = ("name", "recording", "source", "tstart") + SETTING_KEYS
+
+
+def _settings(track) -> dict:
+    if isinstance(track, EventTrack):
+        return {"display": track.display, "allow_overlap": "true" if track.allow_overlap else "false"}
+    if isinstance(track, EpochTrack):
+        return {"epoch": f"{track.epoch:g}", "rate": f"{track.rate:g}", "dtype": track.dtype,
+                "default": str(track.default)}
+    return {}
+
+
 def write_header(f, track, what):
     f.write(f"# {FORMAT_TAG} {what} 1\n")
     f.write(f"# name\t{_flat(track.name)}\n")
+    if getattr(track, "recording", ""):               # identifiant de l'enregistrement propriétaire
+        f.write(f"# recording\t{_flat(track.recording)}\n")
     if getattr(track, "source", ""):
         f.write(f"# source\t{_flat(track.source)}\n")
     if track.origin_dt is not None:
         f.write(f"# tstart\t{track.origin_dt.isoformat(timespec='milliseconds')}\n")
+    for k, v in _settings(track).items():
+        f.write(f"# {k}\t{v}\n")
     for k, v in (getattr(track, "meta", None) or {}).items():           # infos d'import (offset BORIS...)
-        f.write(f"# {_flat(k).replace(' ', '_')}\t{_flat(v)}\n")
+        if k not in HEADER_KEYS:
+            f.write(f"# {_flat(k).replace(' ', '_')}\t{_flat(v)}\n")
     for st in track.states:
         f.write("# state\t" + "\t".join(_esc(x) for x in (st.code, st.label, st.key, st.color, st.description,
                                                                st.category)) + "\n")
+
+
+def file_kind(path) -> str:
+    """« events » / « markers » / « epochs » pour un fichier de piste PySleep, sinon ""."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            first = f.readline().strip().split()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    if len(first) >= 3 and first[0] == "#" and first[1] == FORMAT_TAG and first[2] in ("events", "markers", "epochs"):
+        return first[2]
+    return ""
+
+
+def read_header(path) -> dict:
+    """Lignes « # clé<TAB>valeur » du début d'un fichier de piste (sans lire les données)."""
+    head = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if not line.startswith("#"):
+                    break
+                parts = line[1:].strip("\r\n").lstrip(" ").split("\t")
+                if len(parts) >= 2 and parts[0] not in head:
+                    head[parts[0]] = parts[1]
+    except (OSError, UnicodeDecodeError):
+        pass
+    return head
+
+
+def _extra_meta(meta) -> dict:
+    return {k: v for k, v in meta.items() if k not in HEADER_KEYS and not k.startswith(FORMAT_TAG)}
 
 
 def read_tsv(path):
@@ -172,6 +223,9 @@ class EpochTrack(ScoringTrack):
         self.origin_dt: datetime | None = None
         self.files: list[TrackFile] = []
         self.values = np.zeros(0, dtype=dtype)
+        self.path = ""                       # manifeste .epochs.tsv (Events/) : réglages, états, fichiers
+        self.source = ""
+        self.meta = {}
 
     def _np_dtype(self):
         return np.dtype(self.dtype).newbyteorder("<")
@@ -241,7 +295,38 @@ class EpochTrack(ScoringTrack):
             tmp = f.path + ".tmp"
             self.values[f.start:f.start + f.n].astype(self._np_dtype()).tofile(tmp)
             os.replace(tmp, f.path)
+        if self.path:
+            self.write_manifest()
         self.dirty = False
+
+    def write_manifest(self):
+        """En-tête PySleep (nom, époque, états...) puis un fichier binaire par ligne
+        (chemin relatif au manifeste, TStart, nombre de valeurs)."""
+        d = os.path.dirname(self.path) or "."
+        os.makedirs(d, exist_ok=True)
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", newline="", encoding="utf-8") as fh:
+            write_header(fh, self, "epochs")
+            w = csv.writer(fh, delimiter="\t")
+            w.writerow(["file", "tstart", "n"])
+            for f in self.files:
+                try:
+                    rel = os.path.relpath(f.path, d)
+                except ValueError:                 # autre lecteur
+                    rel = f.path
+                w.writerow([rel.replace(os.sep, "/"),
+                            f.tstart.isoformat(timespec="milliseconds") if f.tstart else "", f.n])
+        os.replace(tmp, self.path)
+
+    def shift(self, dt: float):
+        """Décale toute la piste de dt secondes (suit un groupe d'acquisition recalé)."""
+        self.origin += dt
+        if self.origin_dt is not None:
+            self.origin_dt += timedelta(seconds=dt)
+        for f in self.files:
+            if f.tstart is not None:
+                f.tstart += timedelta(seconds=dt)
+        self.dirty = True
 
     # --- accès --------------------------------------------------------------
     @property
@@ -372,8 +457,12 @@ class EventTrack(ScoringTrack):
         elif os.path.isfile(path):
             meta, states, rows = read_tsv(path)
             self.source = meta.get("source", "")
-            self.meta = {k: v for k, v in meta.items() if k not in ("name", "source", "tstart")
-                         and not k.startswith(FORMAT_TAG)}
+            self.recording = meta.get("recording", "")
+            self.meta = _extra_meta(meta)
+            if meta.get("display") in DISPLAY_MODES:
+                self.display = meta["display"]
+            if "allow_overlap" in meta:
+                self.allow_overlap = meta["allow_overlap"].strip().lower() != "false"
             if states and not self.states:
                 self.states = states
             for row in rows:
@@ -535,8 +624,8 @@ class MarkerTrack(ScoringTrack):
         if os.path.isfile(path):
             meta, states, rows = read_tsv(path)
             self.source = meta.get("source", "")
-            self.meta = {k: v for k, v in meta.items() if k not in ("name", "source", "tstart")
-                         and not k.startswith(FORMAT_TAG)}
+            self.recording = meta.get("recording", "")
+            self.meta = _extra_meta(meta)
             if states and not self.states:
                 self.states = states
             for row in rows:
@@ -604,47 +693,99 @@ class MarkerTrack(ScoringTrack):
 
 
 # ---------------------------------------------------------------------------
-# Sérialisation JSON (pistes d'un EDF, mémorisées dans la session)
-def _states_json(t):
-    return [{"code": s.code, "label": s.label, "key": s.key, "color": s.color,
-             **({"description": s.description} if s.description else {}),
-             **({"category": s.category} if s.category else {})} for s in t.states]
+# Pistes auto-descriptives : un dossier Events/ suffit à les retrouver
+TRACK_EXT = {"Epoch": ".epochs.tsv", "Event": ".events.tsv", "Marker": ".markers.tsv"}
 
 
-def track_to_json(t) -> dict:
-    d = {"kind": t.kind, "name": t.name, "states": _states_json(t)}
-    if t.kind == "Epoch":
-        d.update(epoch=t.epoch, rate=t.rate, dtype=t.dtype, default=t.default,
-                 files=[{"path": f.path, "tstart": f.tstart.isoformat(timespec="milliseconds")} for f in t.files])
-    else:
-        d.update(path=t.path, tstart=t.origin_dt.isoformat(timespec="milliseconds") if t.origin_dt else None)
-        if t.kind == "Event":
-            d["allow_overlap"] = t.allow_overlap
-            d["display"] = t.display
-            if t.save_path:
-                d["save_path"] = t.save_path
-    return d
+def _parse_dt(iso, tz_hours=None):
+    """Date ISO ; tz_hours : fuseau imposé (même heure murale, autre fuseau)."""
+    try:
+        dt = datetime.fromisoformat(iso) if iso else None
+    except ValueError:
+        return None
+    if dt is not None and tz_hours is not None:
+        from datetime import timezone
+        dt = dt.replace(tzinfo=timezone(timedelta(hours=float(tz_hours))))
+    return dt
 
 
-def track_from_json(d, rec_start):
-    states = [State(int(s["code"]), s["label"], s.get("key", ""), s.get("color", "#808080"), s.get("description", ""),
-                    s.get("category", ""))
-              for s in d.get("states", [])]
-
-    def rel(iso):
-        if not iso or rec_start is None:
-            return 0.0, None
-        dt = datetime.fromisoformat(iso)
-        return (dt - rec_start).total_seconds(), dt
-    if d["kind"] == "Epoch":
-        t = EpochTrack(d["name"], states, epoch=d.get("epoch", 30), rate=d.get("rate", 1),
-                       dtype=d.get("dtype", "int16"), default=d.get("default", 0))
-        t.load_files([(f["path"], *rel(f["tstart"])) for f in d.get("files", [])])
-        return t
-    t = EventTrack(d["name"], states, allow_overlap=d.get("allow_overlap", True),
-                   display=d.get("display", "all")) if d["kind"] == "Event" else MarkerTrack(d["name"], states)
-    if d["kind"] == "Event":
-        t.save_path = d.get("save_path", "")
-    o, dt = rel(d.get("tstart"))
-    t.load_file(d.get("path", ""), o, dt)
+def load_epoch_manifest(path: str, rec_start: datetime | None, tz_hours=None) -> EpochTrack:
+    meta, states, rows = read_tsv(path)
+    t = EpochTrack(meta.get("name") or os.path.basename(path), states,
+                   epoch=float(meta.get("epoch", 30) or 30), rate=float(meta.get("rate", 1) or 1),
+                   dtype=meta.get("dtype", "int16") or "int16", default=int(float(meta.get("default", 0) or 0)))
+    d = os.path.dirname(os.path.abspath(path))
+    files = []
+    for r in rows:
+        f = (r.get("file") or "").replace("/", os.sep).replace("\\", os.sep)
+        if not f:
+            continue
+        fp = os.path.normpath(f if os.path.isabs(f) else os.path.join(d, f))
+        dt = _parse_dt(r.get("tstart"), tz_hours)
+        start = (dt - rec_start).total_seconds() if dt is not None and rec_start is not None else 0.0
+        files.append((fp, start, dt))
+    t.load_files(files)
+    t.path, t.source, t.meta = os.path.abspath(path), meta.get("source", ""), _extra_meta(meta)
+    t.recording = meta.get("recording", "")
     return t
+
+
+def load_track_file(path: str, rec_start: datetime | None, channels=None, tz_hours=None):
+    """Piste PySleep depuis son fichier (None si ce n'en est pas un)."""
+    kind = file_kind(path)
+    if not kind:
+        return None
+    path = os.path.abspath(path)
+    if kind == "epochs":
+        t = load_epoch_manifest(path, rec_start, tz_hours)
+    else:
+        head = read_header(path)
+        dt = _parse_dt(head.get("tstart"), tz_hours) or rec_start
+        origin = (dt - rec_start).total_seconds() if dt is not None and rec_start is not None else 0.0
+        name = head.get("name") or os.path.basename(path).split(".")[0]
+        if kind == "events":
+            t = EventTrack(name).load_file(path, origin, dt, channels)
+        else:
+            t = MarkerTrack(name).load_file(path, origin, dt)
+    t.dirty = False
+    return t
+
+
+def discover_tracks(folder: str, rec_start: datetime | None, channels=None, skip=(), tz_hours=None,
+                    owner: str = "") -> list:
+    """Pistes PySleep d'un dossier (Events/) appartenant à l'enregistrement `owner` (ligne
+    « # recording » de leur en-tête : plusieurs .exp peuvent partager un dossier), sauf
+    celles déjà chargées (`skip` : chemins). Ordre : hypnogrammes, événements, marqueurs."""
+    if not owner:
+        return []
+    out = []
+    if not folder or not os.path.isdir(folder):
+        return out
+    skip = {os.path.normcase(os.path.abspath(p)) for p in skip if p}
+    for fn in sorted(os.listdir(folder)):
+        p = os.path.join(folder, fn)
+        if not fn.lower().endswith(".tsv") or not os.path.isfile(p) or os.path.normcase(os.path.abspath(p)) in skip:
+            continue
+        if not file_kind(p) or read_header(p).get("recording", "") != owner:
+            continue                                    # piste d'un autre enregistrement
+        try:
+            t = load_track_file(p, rec_start, channels, tz_hours)
+        except Exception as e:      # noqa: BLE001
+            print(f"[pistes] {fn} : {e}")
+            continue
+        if t is not None:
+            out.append(t)
+    rank = {"Epoch": 0, "Event": 1, "Marker": 2}
+    out.sort(key=lambda t: (rank.get(t.kind, 3), t.name.lower()))
+    return out
+
+
+def signature(t) -> tuple:
+    """Réglages et états d'une piste : s'ils changent, son en-tête est réécrit."""
+    st = tuple((x.code, x.label, x.key, x.color, x.description, x.category) for x in t.states)
+    extra = tuple(sorted(_settings(t).items())) + tuple(sorted((getattr(t, "meta", None) or {}).items()))
+    if isinstance(t, EpochTrack):
+        when = tuple((f.path, f.tstart.isoformat() if f.tstart else "", f.n) for f in t.files)
+    else:
+        when = (t.origin_dt.isoformat() if t.origin_dt else "",)
+    return (t.kind, t.name, getattr(t, "recording", ""), getattr(t, "source", ""), st, extra, when)

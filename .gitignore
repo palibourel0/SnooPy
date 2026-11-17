@@ -13,6 +13,7 @@ Exemple/
 *.avi
 
 # --- fichiers propres à chaque enregistrement / poste
+*.pysleep
 *.pysleep.json
 *.tmp
 
