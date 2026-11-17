@@ -35,18 +35,9 @@ GROUP_COLORS = ["#7aa2f7", "#f7768e", "#9ece6a", "#e0af68", "#bb9af7", "#2ac3de"
 
 
 def load_with_tracks(path):
-    """Ouvre un enregistrement avec ses pistes (EXP : dans le fichier ; EDF : session)."""
+    """Ouvre un enregistrement avec ses pistes (dossier Events/ à côté du fichier)."""
     from ..io import open_recording
-    rec = open_recording(path)
-    if not rec.meta.get("format", "").startswith("exp"):
-        from ..scoring.tracks import track_from_json
-        from .session import load_session
-        for tj in load_session(path).get("tracks", []):
-            try:
-                rec.tracks.append(track_from_json(tj, rec.start))
-            except Exception:       # noqa: BLE001
-                pass
-    return rec
+    return open_recording(path)
 
 
 def _plot(title=None):

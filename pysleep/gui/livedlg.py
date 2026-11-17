@@ -230,10 +230,17 @@ class TFLaneDialog(QDialog):
         p = dict(TF_DEFAULT, **(lanes[0].tf or {}))
         self.setWindowTitle(f"{tr('Temps-fréquence')} — {lanes[0].name if len(lanes) == 1 else f'{len(lanes)} voies'}")
         self.tfp = TFParamsEdit(p, context="lane")
-        self.db = QComboBox()
-        self.db.addItem("dB (log)", True)
-        self.db.addItem(tr("linéaire"), False)
-        self.db.setCurrentIndex(0 if p.get("db", True) else 1)
+        from ..core.spectral import TF_SCALES, tf_scale
+        self.db = QComboBox()                      # échelle d'affichage
+        for k, lbl in TF_SCALES:
+            self.db.addItem(tr(lbl), k)
+        self.db.setCurrentIndex(max(0, self.db.findData(tf_scale(p))))
+        self.db.setToolTip(tr("dB blanchi : compense la décroissance en 1/f^α, les basses et les hautes "
+                              "fréquences sont lisibles dans la même palette.\nz-score : chaque fréquence "
+                              "par rapport à sa moyenne sur tout l'enregistrement (montre les changements)."))
+        self.alpha = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=4.0, singleStep=0.25,
+                                    value=float(p.get("alpha", 1.0)), prefix="α = ")
+        self.alpha.setKeyboardTracking(False)
         self.cmap = QComboBox()
         self.cmap.addItems(LANE_CMAPS)
         self.cmap.setCurrentText(p.get("cmap", "inferno"))
@@ -246,7 +253,7 @@ class TFLaneDialog(QDialog):
             sp.setEnabled(not self.auto.isChecked())
         self.form = QFormLayout()
         self.form.addRow(self.tfp)
-        self.form.addRow(tr("Échelle"), self.db)
+        self.form.addRow(tr("Échelle"), _row(self.db, self.alpha))
         self.form.addRow(tr("Palette"), self.cmap)
         self.form.addRow(tr("Limites couleur"), _row(self.auto, self.vmin, self.vmax))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -260,7 +267,8 @@ class TFLaneDialog(QDialog):
         self._timer = QTimer(self, singleShot=True, interval=350)
         self._timer.timeout.connect(self._apply)
         self.tfp.changed.connect(lambda: (self.adjustSize(), self._timer.start()))
-        self.db.currentIndexChanged.connect(lambda *_: (self._vis(), self._apply()))
+        self.db.currentIndexChanged.connect(self._scale_changed)
+        self.alpha.valueChanged.connect(lambda *_: self._timer.start())
         self.cmap.currentTextChanged.connect(self._apply)
         self.vmin.valueChanged.connect(self._apply)
         self.vmax.valueChanged.connect(self._apply)
@@ -268,8 +276,19 @@ class TFLaneDialog(QDialog):
         self._vis()
 
     def _vis(self):
+        from ..core.spectral import TF_SCALE_UNIT
+        k = self.db.currentData()
+        self.alpha.setVisible(k == "white")
         for sp in (self.vmin, self.vmax):
-            sp.setSuffix(" dB" if self.db.currentData() else "")
+            sp.setSuffix(TF_SCALE_UNIT.get(k, ""))
+
+    def _scale_changed(self, *_):
+        self._vis()
+        if not self.auto.isChecked():          # d'autres unités : limites automatiques
+            self.auto.setChecked(True)         # (applique et affiche les nouvelles limites)
+        else:
+            self._apply()
+            QTimer.singleShot(600, self._show_auto)
 
     def _auto_levels(self):
         r = getattr(self.view, "tf", {}).get(self.lanes[0].uid) if self.view is not None else None
@@ -291,7 +310,8 @@ class TFLaneDialog(QDialog):
 
     def params(self):
         lo, hi = self.vmin.value(), self.vmax.value()
-        return dict(self.tfp.values(), db=bool(self.db.currentData()), cmap=self.cmap.currentText(),
+        k = self.db.currentData()
+        return dict(self.tfp.values(), scale=k, db=k != "lin", alpha=self.alpha.value(), cmap=self.cmap.currentText(),
                     clim=None if self.auto.isChecked() or hi <= lo else [lo, hi])
 
     def _apply(self, *_):

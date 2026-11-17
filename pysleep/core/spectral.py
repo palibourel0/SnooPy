@@ -424,3 +424,72 @@ def tf_display(S, mode="db"):
         tot = np.nansum(S, axis=0, keepdims=True)
         return (100 * S / np.where(tot > 0, tot, 1)).astype(np.float32)
     return (10 * np.log10(np.maximum(S, 1e-30))).astype(np.float32)
+
+
+# ---------------------------------------------------------------------------
+# Échelle d'affichage d'une voie spectrogramme (dynamique basses ET hautes fréquences)
+TF_SCALES = (("db", "dB"), ("white", "dB blanchi (× f^α)"), ("zscore", "z-score par fréquence"),
+             ("lin", "Linéaire"))
+TF_SCALE_UNIT = {"db": " dB", "white": " dB", "zscore": " z", "lin": ""}
+_TF_REF: dict = {}
+
+
+def tf_scale(p) -> str:
+    """Échelle d'une voie TF ; anciennes sessions : clé booléenne « db »."""
+    p = p or {}
+    s = p.get("scale")
+    if s in TF_SCALE_UNIT:
+        return s
+    return "db" if p.get("db", True) else "lin"
+
+
+def tf_reference(channel, p, n_cols=300, cancel=None):
+    """Moyenne et écart-type (dB) de chaque fréquence sur TOUT l'enregistrement, à partir
+    de n_cols colonnes réparties (lecture de courts segments seulement). Mis en cache
+    par voie et réglages : la référence du z-score ne change pas quand on défile."""
+    pp = dict(FULL_TF_DEFAULT, **{k: v for k, v in (p or {}).items() if k in FULL_TF_DEFAULT})
+    key = (id(channel), channel.n_samples, channel.fs,
+           tuple(sorted((k, str(v)) for k, v in pp.items() if k != "step")))
+    if key in _TF_REF:
+        return _TF_REF[key]
+    fs, n = channel.fs, channel.n_samples
+    half = (max(16, int(round(float(pp["win"]) * fs))) // 2 if pp["method"] in WINDOW_METHODS
+            else int(np.ceil(pad_seconds(pp) * fs)) + 2)
+    if n - 2 * half < 2:
+        return None
+    centers = np.unique(np.linspace(half, n - half - 1, n_cols).astype(np.int64))
+    step = int(np.median(np.diff(centers))) if len(centers) > 1 else 1
+    r = tf_channel(channel, centers, pp, avg=min(step, int(10 * fs)), cancel=cancel)
+    if r is None or r[1].size == 0:
+        return None
+    f, S = r
+    with np.errstate(all="ignore"):
+        L = 10 * np.log10(np.maximum(np.asarray(S, np.float64), 1e-30))
+        L[~np.isfinite(np.asarray(S, np.float64))] = np.nan
+        ref = (np.asarray(f, np.float64), np.nanmean(L, axis=1), np.nanstd(L, axis=1))
+    if len(_TF_REF) > 64:
+        _TF_REF.clear()
+    _TF_REF[key] = ref
+    return ref
+
+
+def tf_apply_scale(P, f, scale="db", alpha=1.0, ref=None):
+    """Puissance P (fréquences × temps) → valeurs affichées.
+    db : 10·log10(P) ; white : dB + 10·α·log10(f), redresse la pente en 1/f^α (basses et
+    hautes fréquences dans la même palette) ; zscore : (dB − moyenne) / écart-type de
+    chaque fréquence sur tout l'enregistrement (`ref`) ; lin : P."""
+    P = np.asarray(P, np.float64)
+    if scale == "lin":
+        return P
+    with np.errstate(all="ignore"):
+        L = 10 * np.log10(np.maximum(P, 1e-30))
+        L[~np.isfinite(P)] = np.nan
+        f = np.asarray(f, np.float64)
+        if scale == "white":
+            L = L + 10 * float(alpha) * np.log10(np.maximum(f, 1e-6))[:, None]
+        elif scale == "zscore" and ref is not None:
+            rf, m, s = ref
+            if len(rf) != len(f) or not np.allclose(rf, f):
+                m, s = np.interp(f, rf, m), np.interp(f, rf, s)
+            L = (L - m[:, None]) / np.where(s > 1e-9, s, 1.0)[:, None]
+    return L

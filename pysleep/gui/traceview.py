@@ -105,8 +105,10 @@ def compute_tf(channel, t0, t1, p, npx):
     t = centers / fs
     if P.size == 0 or len(t) < 2:
         return None
-    if (p or {}).get("db", True):
-        P = 10 * np.log10(np.maximum(P, 1e-30))
+    from ..core.spectral import tf_apply_scale, tf_reference, tf_scale
+    scale = tf_scale(p)
+    ref = tf_reference(channel, pp) if scale == "zscore" else None
+    P = tf_apply_scale(P, f, scale, float((p or {}).get("alpha", 1.0)), ref)
     fin = P[np.isfinite(P)]
     lv = (float(np.percentile(fin, 3)), float(np.percentile(fin, 99.5))) if fin.size else (0, 1)
     return {"t": t, "f": f, "P": np.nan_to_num(P, nan=lv[0]).astype(np.float32), "levels": lv,

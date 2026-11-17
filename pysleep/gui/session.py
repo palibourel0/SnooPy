@@ -1,9 +1,12 @@
-"""Mémorisation de l'affichage par fichier : <nom>.pysleep.json à côté de l'EXP/EDF.
+"""Analyse et affichage d'un enregistrement.
 
-Contenu : disposition des panneaux (dock), géométrie de fenêtre, bandes
-(ordre, visibilité, échelle, clip, traces brutes / dérivées / superposées),
-gain, clip global, fenêtre de temps et position, curseur. Si le dossier n'est
-pas inscriptible, repli dans %LOCALAPPDATA%/PySleep/views/.
+<nom>.pysleep (JSON), à côté de l'EXP/EDF, partagé : bandes (ordre, visibilité,
+échelles, prétraitements, voies calculées et superposées), groupes d'affichage,
+lignes du navigateur, pistes affichées et leur ordre, mode d'heure.
+
+Propre à chaque poste, dans %LOCALAPPDATA%/PySleep/views/ : disposition des
+panneaux, taille de la fenêtre, fenêtre de temps, position et curseur.
+Si le dossier n'est pas inscriptible, le .pysleep va aussi dans views/.
 """
 from __future__ import annotations
 
@@ -13,42 +16,66 @@ import os
 
 from .display import Lane, Trace
 
-SUFFIX = ".pysleep.json"
+SUFFIX = ".pysleep"
+LOCAL_SUFFIX = ".local.json"
+LOCAL_KEYS = ("window", "t0", "cursor", "state", "geometry")     # propres au poste, jamais partagés
 
 
 def session_path(rec_path: str) -> str:
     return os.path.splitext(rec_path)[0] + SUFFIX
 
 
-def _fallback(rec_path: str) -> str:
+def _views_dir() -> str:
     root = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "PySleep", "views")
     os.makedirs(root, exist_ok=True)
+    return root
+
+
+def _local_name(rec_path: str, suffix: str) -> str:
     h = hashlib.sha1(os.path.abspath(rec_path).lower().encode()).hexdigest()[:16]
-    return os.path.join(root, f"{os.path.splitext(os.path.basename(rec_path))[0]}_{h}{SUFFIX}")
+    return os.path.join(_views_dir(), f"{os.path.splitext(os.path.basename(rec_path))[0]}_{h}{suffix}")
+
+
+def _read(p):
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _write(p, data) -> bool:
+    try:
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=1, ensure_ascii=False))
+        os.replace(tmp, p)
+        return True
+    except OSError:
+        return False
 
 
 def load_session(rec_path: str) -> dict:
-    for p in (session_path(rec_path), _fallback(rec_path)):
-        if os.path.isfile(p):
-            try:
-                with open(p, encoding="utf-8") as f:
-                    return json.load(f)
-            except (OSError, ValueError):
-                pass
-    return {}
+    """Analyse partagée (.pysleep) + état local du poste."""
+    data = {}
+    for p in (session_path(rec_path), _local_name(rec_path, SUFFIX)):
+        d = _read(p) if os.path.isfile(p) else None
+        if isinstance(d, dict):
+            data = d
+            break
+    local = _read(_local_name(rec_path, LOCAL_SUFFIX))
+    if isinstance(local, dict):
+        data.update({k: v for k, v in local.items() if k in LOCAL_KEYS})
+    return data
 
 
 def save_session(rec_path: str, data: dict) -> str:
-    txt = json.dumps(data, indent=1, ensure_ascii=False)
-    for p in (session_path(rec_path), _fallback(rec_path)):
-        try:
-            tmp = p + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(txt)
-            os.replace(tmp, p)
+    """Écrit le .pysleep (sans l'état du poste) et l'état local séparément."""
+    shared = {k: v for k, v in data.items() if k not in LOCAL_KEYS}
+    _write(_local_name(rec_path, LOCAL_SUFFIX), {k: data[k] for k in LOCAL_KEYS if k in data})
+    for p in (session_path(rec_path), _local_name(rec_path, SUFFIX)):
+        if _write(p, shared):
             return p
-        except OSError:
-            continue
     return ""
 
 

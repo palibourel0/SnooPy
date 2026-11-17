@@ -57,6 +57,8 @@ class Segment:
     start_sample: int          # position du 1er échantillon dans le groupe
     n_samples: int
     data: np.ndarray = field(repr=False, default=None)  # memmap (n_samples, n_chan[, 3])
+    tstart: datetime | None = None   # heure d'ORIGINE du fichier (TStart), jamais modifiée par un recalage
+    shift: float = 0.0               # recalage propre au fichier (s), en plus de celui du groupe
 
 
 class Group:
@@ -73,6 +75,8 @@ class Group:
         self.dtype = dtype
         self.segments: list[Segment] = []
         self.channels: list[Channel] = []
+        self.shift = 0.0                     # recalage du groupe (s) ; 0 = position d'origine
+        self.locked = True                   # verrouillé : non déplaçable dans le navigateur
 
     # --- géométrie -------------------------------------------------------
     @property
@@ -84,6 +88,16 @@ class Group:
     @property
     def duration(self) -> float:
         return self.n_samples / self.fs
+
+    def overlaps(self) -> list[tuple[float, float]]:
+        """Intervalles (s) où deux fichiers du groupe se superposent."""
+        out, end = [], None
+        for s in sorted(self.segments, key=lambda s: s.start_sample):
+            a, b = s.start_sample, s.start_sample + s.n_samples
+            if end is not None and a < end:
+                out.append((a / self.fs, min(b, end) / self.fs))
+            end = b if end is None else max(end, b)
+        return out
 
     @property
     def raw_dtype(self) -> np.dtype:

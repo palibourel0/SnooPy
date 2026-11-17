@@ -1,17 +1,18 @@
 """Lecture / écriture des fichiers .exp (XML SlipAnalysis).
 
-v1 (historique, lecture seule) : un bloc <Acquisition> (une seule fréquence)
-    et un bloc <Hypnogram> (un hypno à 1 Hz).
-v2 : <FormatVersion>2</FormatVersion>
-    <AcquisitionGroups>  : un <Group> par groupe (fréquence, type, fichiers, voies)
-    <ScoringTracks>      : autant de <Track> que voulu, chacune avec ses états :
-        Type=Epoch : discrète, fichier(s) binaire(s) à SamplingRate valeurs/s,
-                     époques de EpochDuration s, début aligné sur l'époque.
-        Type=Event : continue, intervalles [début, fin) dans un fichier TSV.
-        Type=Marker: événements discrets (instants), fichier TSV.
+Le .exp décrit seulement les données ENREGISTRÉES ; le scorage (hypnogrammes,
+événements, marqueurs) est dans Events/, chaque piste se décrivant elle-même, et
+l'affichage / l'analyse dans <nom>.pysleep.
+
+v3 (écrit) : <FormatVersion>3</FormatVersion>
+    <AcquisitionGroups>  : un <Group> par groupe (format, fréquence, type, fichiers, voies)
     <VideoGroups>        : un <Group> par caméra (Top, Bottom...), filmant
                            éventuellement en même temps ; chaque <File> a
                            son TStart et un <TimestampFile> optionnel.
+    <GpsTracks>          : traces GPS (CSV lus sur place).
+v2 (lu) : comme v3 avec en plus <ScoringTracks> (pistes et leurs états) ; migré en v3
+    à l'enregistrement suivant (pistes réécrites dans Events/, copie .v2.bak).
+v1 (lu) : un bloc <Acquisition> (une seule fréquence) et un bloc <Hypnogram>.
 Dates : ISO 8601 avec millisecondes et décalage GMT (2026-10-25T11:09:00.880+01:00).
 
 Conversion d'une voie (identique à ADC2Real.m, généralisée) :
@@ -29,7 +30,11 @@ from datetime import datetime, timedelta
 
 from .base import Channel, Recording
 from .binfile import BYTES, BinGroup, adc_bits, normalize_dtype
-from ..scoring.tracks import EpochTrack, EventTrack, MarkerTrack, State
+from ..scoring.tracks import (TRACK_EXT, EpochTrack, EventTrack, MarkerTrack, State, discover_tracks,
+                               file_kind, signature)
+
+FORMAT_VERSION = 3
+GROUP_FORMATS = ("bin",)        # lecteurs des groupes d'acquisition (son, EDF... à venir)
 
 
 # Sous-dossiers par défaut (relatifs au .exp) ; chaque bloc <Files> peut en
@@ -50,8 +55,9 @@ class VideoFile:
     path: str
     start: float                    # s, relatif au début de l'enregistrement
     duration: float                 # s
-    start_dt: datetime | None = None
+    start_dt: datetime | None = None  # heure d'ORIGINE (TStart, ou 1re date du fichier d'horodatage)
     timestamps: str = ""            # fichier d'horodatage par image (_Timers.txt...), optionnel
+    shift: float = 0.0              # recalage propre au fichier (s)
 
 
 @dataclass
@@ -59,6 +65,17 @@ class VideoGroup:
     name: str
     fps: float                      # fréquence nominale (si pas d'horodatage)
     files: list[VideoFile] = field(default_factory=list)
+    shift: float = 0.0              # recalage de la caméra (s) ; 0 = position d'origine
+    locked: bool = True
+
+    def overlaps(self) -> list[tuple[float, float]]:
+        out, end = [], None
+        for f in sorted(self.files, key=lambda f: f.start):
+            a, b = f.start, f.start + max(f.duration, 0.0)
+            if end is not None and a < end:
+                out.append((a, min(b, end)))
+            end = b if end is None else max(end, b)
+        return out
 
 
 VideoInfo = VideoGroup              # ancien nom
@@ -104,6 +121,33 @@ def parse_tstart(s: str) -> datetime:
         pass
     v = float(s)   # datenum MATLAB (jours depuis l'an 0)
     return localize(datetime.fromordinal(int(v)) + timedelta(days=v % 1) - timedelta(days=366))
+
+
+def parse_utc_offset(s: str):
+    """« +01:00 », « -3 », « UTC+5:30 », « 2 » -> heures (float) ; None si vide / illisible."""
+    s = (s or "").strip().upper().replace("UTC", "").replace("GMT", "").strip()
+    if not s:
+        return None
+    sign = -1.0 if s.startswith("-") else 1.0
+    s = s.lstrip("+-").strip()
+    try:
+        if ":" in s:
+            h, m = s.split(":", 1)
+            return sign * (int(h) + int(m) / 60)
+        return sign * float(s)
+    except ValueError:
+        return None
+
+
+def format_utc_offset(dt_or_hours) -> str:
+    """Décalage UTC « +01:00 »."""
+    if isinstance(dt_or_hours, datetime):
+        off = localize(dt_or_hours).utcoffset()
+        hours = off.total_seconds() / 3600 if off is not None else 0.0
+    else:
+        hours = float(dt_or_hours)
+    m = int(round(abs(hours) * 60))
+    return f"{'-' if hours < 0 else '+'}{m // 60:02d}:{m % 60:02d}"
 
 
 def format_tstart(dt: datetime) -> str:
@@ -236,10 +280,11 @@ def _add_group_files(group, node, exp_dir, t0):
     for f in _files(node):
         path = resolve_path(exp_dir, _txt(f, "FileName"), fdir)
         dt = parse_tstart(_txt(f, "TStart"))
-        start = round((dt - t0).total_seconds() * group.fs)
+        fs_ = _float(f, "TimeShift", 0.0)
+        start = round(((dt - t0).total_seconds() + group.shift + fs_) * group.fs)
         if os.path.isfile(path):
             seg = group.add_file(path, start)
-            seg.tstart = dt
+            seg.tstart, seg.shift = dt, fs_
         else:
             print(f"[exp] fichier introuvable : {path}")
 
@@ -249,9 +294,10 @@ def _all_starts(root):
     v2 = root.find("AcquisitionGroups")
     nodes = v2.findall("Group") if v2 is not None else [root.find("Acquisition")]
     for g in nodes:
+        gs = _float(g, "TimeShift", 0.0) if g is not None else 0.0
         for f in _files(g):
             try:
-                out.append(parse_tstart(_txt(f, "TStart")))
+                out.append(parse_tstart(_txt(f, "TStart")) + timedelta(seconds=gs + _float(f, "TimeShift", 0.0)))
             except Exception:
                 pass
     return out
@@ -313,8 +359,9 @@ def load_exp(path: str) -> Recording:
     starts = _all_starts(root)
     t0 = min(starts) if starts else datetime(2000, 1, 1).astimezone()
     rec = Recording(path, t0)
+    import uuid
     rec.meta = {"format": f"exp v{version}", "version": version, "name": _txt(root, "Name"),
-                "stimulation_channel": _txt(root, "StimulationChannelId", "0")}
+                "id": _txt(root, "Id") or uuid.uuid4().hex}      # identifiant : propriétaire des pistes
     cfg = _txt(root, "ConfigFile") or _txt(root.find("Hypnogram"), "ConfigFile")
     if cfg:
         cfg = cfg.replace("\\", os.sep).replace("/", os.sep)
@@ -325,12 +372,16 @@ def load_exp(path: str) -> Recording:
         for gn in groups_node.findall("Group"):
             if not _bool(gn, "Enable"):
                 continue
+            fmt = (_txt(gn, "Format", "bin") or "bin").lower()
+            if fmt not in GROUP_FORMATS:
+                raise ValueError(f"Groupe {_txt(gn, 'Name')} : format « {fmt} » non pris en charge par cette version")
             chs = gn.find("Channels")
             ch_nodes = chs.findall("Channel") if chs is not None else []
             n_chan = int(_float(gn, "NbChan", len(ch_nodes)) or len(ch_nodes))
             g = BinGroup(_txt(gn, "Name", f"G{len(rec.groups) + 1}"), _float(gn, "SamplingRate"),
                          n_chan, normalize_dtype(_txt(gn, "AcquisitionType", "int16")),
                          int(_float(gn, "HeaderOffset", 0)))
+            g.shift, g.locked = _float(gn, "TimeShift", 0.0), _bool(gn, "Locked", True)
             _make_channels(g, ch_nodes, only_enabled_in_file=False)
             _add_group_files(g, gn, exp_dir, t0)
             rec.groups.append(g)
@@ -346,9 +397,22 @@ def load_exp(path: str) -> Recording:
         _add_group_files(g, acq, exp_dir, t0)
         rec.groups.append(g)
 
-    _load_tracks(root, exp_dir, t0, rec)
-
+    if version < 3:
+        _load_tracks(root, exp_dir, t0, rec)          # anciens .exp : pistes listées dans le fichier
     _load_videos(root, exp_dir, t0, rec)
+    # <UtcOffset> : fuseau de toutes les heures de l'enregistrement. Modifié à la main, il
+    # change le fuseau sans changer les heures affichées (comme Fichier > Informations).
+    utc = parse_utc_offset(_txt(root, "UtcOffset"))
+    if utc is not None:
+        rec.meta["utc_offset"] = utc
+        cur = localize(rec.start).utcoffset()
+        if cur is None or abs(cur.total_seconds() / 3600 - utc) > 1e-9:
+            edit_recording(rec, offset_h=utc)
+    if version >= 3:
+        attach_tracks(rec, tz_hours=utc)             # v3 : pistes auto-descriptives de Events/
+    for t in rec.tracks:
+        t._sig = signature(t)
+
     _load_gps(root, exp_dir, rec)
     return rec
 
@@ -388,7 +452,7 @@ def _write_gps(root, gps, exp_dir):
         _sub(te, "LatColumn", g.lat_col)
         _sub(te, "TimeZone", g.tz)              # local (comme l'enregistrement) | UTC | décalage en heures
         _sub(te, "Color", g.color)
-        _write_files(te, [{"FileName": _rel(g.path, exp_dir), "TStart": "", "Duration": 0}], exp_dir)
+        _write_files(te, [{"FileName": _rel(g.path, exp_dir), "TStart": ""}], exp_dir, duration=False)
 
 
 def _timers_for(video_path: str) -> str:
@@ -406,14 +470,27 @@ def _load_videos(root, exp_dir, t0, rec):
         nodes, rate_tag = ([] if v is None else v.findall("Video")), "SamplingRate"
     for n, v in enumerate(nodes):
         grp = VideoGroup(_txt(v, "Name") or f"Video{n + 1}", _float(v, rate_tag, 25))
+        grp.shift, grp.locked = _float(v, "TimeShift", 0.0), _bool(v, "Locked", True)
         fdir = _filedir(v, exp_dir)
         for f in _files(v):
             p = resolve_path(exp_dir, _txt(f, "FileName"), fdir)
             dt = parse_tstart(_txt(f, "TStart"))
+            dur = _float(f, "Duration") / 1000
             ts = _txt(f, "TimestampFile")
             ts = resolve_path(exp_dir, ts, fdir) if ts else _timers_for(p)
-            grp.files.append(VideoFile(p, (dt - t0).total_seconds() if t0 else 0.0,
-                                       _float(f, "Duration") / 1000, dt, ts))
+            if ts and os.path.isfile(ts):
+                # horodatage image par image : la vidéo commence à la 1re date du fichier
+                # (heure murale, fuseau de l'enregistrement), pas au TStart
+                from .videotimers import timer_bounds
+                b = timer_bounds(ts)
+                if b is not None:
+                    dt = b[0].replace(tzinfo=dt.tzinfo)
+                    dur = (b[1] - b[0]).total_seconds() + 1 / max(grp.fps, 1e-3)
+            else:
+                ts = ""
+            fsh = _float(f, "TimeShift", 0.0)
+            grp.files.append(VideoFile(p, ((dt - t0).total_seconds() if t0 else 0.0) + grp.shift + fsh,
+                                       dur, dt, ts, fsh))
         grp.files.sort(key=lambda x: x.start)
         rec.videos.append(grp)
 
@@ -442,7 +519,7 @@ def _common_dir(paths: list[str], exp_dir: str) -> str:
         return exp_dir
 
 
-def _write_files(parent, files, exp_dir, default_dir=""):
+def _write_files(parent, files, exp_dir, default_dir="", duration=True):
     """<Files><FileDir>…</FileDir><File>…</File></Files>
 
     files : dicts {FileName (relatif au .exp ou absolu), TStart, Duration}.
@@ -456,8 +533,12 @@ def _write_files(parent, files, exp_dir, default_dir=""):
     for f, ap in zip(files, abs_paths):
         fe = _sub(fs, "File")
         _sub(fe, "FileName", _rel(ap, fdir))
-        _sub(fe, "TStart", f["TStart"])
-        _sub(fe, "Duration", int(round(f.get("Duration", 0))))
+        if f.get("TStart"):
+            _sub(fe, "TStart", f["TStart"])
+        if f.get("TimeShift"):
+            _sub(fe, "TimeShift", _fmt(round(f["TimeShift"], 6)))       # recalage (s), TStart d'origine gardé
+        if duration:
+            _sub(fe, "Duration", int(round(f.get("Duration", 0))))
     return fs, fdir
 
 
@@ -528,50 +609,86 @@ def _write_videos(root, videos, exp_dir):
         ve = _sub(vn, "Group")
         _sub(ve, "Name", v.name)
         _sub(ve, "FrameRate", _fmt(v.fps))
+        if getattr(v, "shift", 0.0):
+            _sub(ve, "TimeShift", _fmt(round(v.shift, 6)))
+        if not getattr(v, "locked", True):
+            _sub(ve, "Locked", "false")
         fs, fdir = _write_files(ve, [{"FileName": _rel(f.path, exp_dir), "TStart": format_tstart(f.start_dt),
-                                      "Duration": f.duration * 1000} for f in v.files if f.start_dt],
+                                      "Duration": f.duration * 1000, "TimeShift": getattr(f, "shift", 0.0)}
+                                     for f in v.files if f.start_dt],
                                 exp_dir, DIR_VIDEO)
         for fe, f in zip(fs.findall("File"), [f for f in v.files if f.start_dt]):
             if f.timestamps:
                 _sub(fe, "TimestampFile", _rel(f.timestamps, fdir))
 
 
-def write_exp_v2(path: str, groups: list[dict], name: str = "", tracks=None, videos=None, gps=None,
-                 stimulation_channel="0", config_file: str = ""):
-    """Écrit un .exp v2.
+def exp_xml(path: str, groups: list[dict], name: str = "", videos=None, gps=None, config_file: str = "",
+            utc_offset: str = "", rec_id: str = "") -> bytes:
+    """Contenu d'un .exp v3 : l'enregistrement seulement (aucune piste de scorage).
 
     groups : liste de dict {Name, SamplingRate, AcquisitionType, NbChan,
-             HeaderOffset, Files:[{FileName,TStart,Duration(ms)}],
-             Channels:[{Name, Unit, Offset, Gain, AcquisitionRangeMax, AdcZero, Enable}]}
-    tracks : liste d'EpochTrack / EventTrack (chemins absolus, réécrits en relatif)
+             HeaderOffset, Files:[{FileName,TStart}],
+             Channels:[{Name, Unit, Offset, Gain, AcquisitionRangeMax, AdcZero}]}
     """
     exp_dir = os.path.dirname(os.path.abspath(path))
     root = ET.Element("Animal")
-    _sub(root, "FormatVersion", 2)
+    _sub(root, "FormatVersion", FORMAT_VERSION)
+    if rec_id:
+        _sub(root, "Id", rec_id)                     # identifiant unique (pistes de Events/)
     _sub(root, "Name", name)
+    if utc_offset:
+        _sub(root, "UtcOffset", utc_offset)          # fuseau des heures (modifiable)
 
     ag = _sub(root, "AcquisitionGroups")
     for g in groups:
         ge = _sub(ag, "Group")
         _sub(ge, "Name", g["Name"])
+        _sub(ge, "Format", g.get("Format", "bin"))
+        if g.get("TimeShift"):
+            _sub(ge, "TimeShift", _fmt(round(g["TimeShift"], 6)))      # recalage du groupe (s)
+        if g.get("Locked") is False:
+            _sub(ge, "Locked", "false")
         _sub(ge, "SamplingRate", _fmt(g["SamplingRate"]))
         _sub(ge, "AcquisitionType", g["AcquisitionType"])
         _sub(ge, "NbChan", g.get("NbChan", len(g["Channels"])))
         _sub(ge, "HeaderOffset", g.get("HeaderOffset", 0))
-        _write_files(ge, g["Files"], exp_dir, DIR_BIN)
+        _write_files(ge, g["Files"], exp_dir, DIR_BIN, duration=False)
         _write_channels(ge, g["Channels"])
 
-    _write_tracks(root, tracks or [], exp_dir)
     _write_videos(root, videos, exp_dir)
     _write_gps(root, gps, exp_dir)
-    _sub(root, "StimulationChannelId", stimulation_channel)
     if config_file:                         # configuration d'acquisition d'origine (.cfg), laissée en place
         _sub(root, "ConfigFile", _rel(os.path.abspath(config_file), exp_dir))
 
     ET.indent(root, space="   ")
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def write_exp(path: str, groups: list[dict], name: str = "", videos=None, gps=None, config_file: str = "",
+              utc_offset: str = "", rec_id: str = "", **_ignored) -> bool:
+    """Écrit le .exp v3 s'il a changé (un .exp est rarement réécrit). Renvoie True si écrit.
+    utc_offset vide : déduit du premier TStart."""
+    if not utc_offset:
+        first = next((f.get("TStart") for g in groups for f in g.get("Files", []) if f.get("TStart")), "")
+        utc_offset = format_utc_offset(parse_tstart(first)) if first else ""
+    if not rec_id:                               # nouvel enregistrement : nouvel identifiant
+        import uuid
+        rec_id = uuid.uuid4().hex
+    data = exp_xml(path, groups, name, videos, gps, config_file, utc_offset, rec_id)
+    try:
+        with open(path, "rb") as f:
+            if f.read() == data:
+                return False
+    except OSError:
+        pass
     tmp = path + ".tmp"
-    ET.ElementTree(root).write(tmp, encoding="utf-8", xml_declaration=True)
+    with open(tmp, "wb") as f:
+        f.write(data)
     os.replace(tmp, path)
+    return True
+
+
+write_exp_v2 = write_exp                      # ancien nom
 
 
 def groups_from_recording(rec: Recording, exp_dir: str) -> list[dict]:
@@ -582,9 +699,10 @@ def groups_from_recording(rec: Recording, exp_dir: str) -> list[dict]:
             raise TypeError(f"Groupe {g.name} : seuls les .bin peuvent être décrits dans un .exp")
         files = []
         for s in g.segments:
-            dt = getattr(s, "tstart", None) or rec.start + timedelta(seconds=s.start_sample / g.fs)
+            sh = getattr(s, "shift", 0.0) or 0.0
+            dt = getattr(s, "tstart", None) or rec.start + timedelta(seconds=s.start_sample / g.fs - g.shift - sh)
             files.append({"FileName": _rel(s.path, exp_dir), "TStart": format_tstart(dt),
-                          "Duration": s.n_samples / g.fs * 1000})
+                          "Duration": s.n_samples / g.fs * 1000, "TimeShift": sh})
         chans = []
         by_index = {c.index: c for c in g.channels}
         for i in range(g.n_chan):          # toutes les colonnes du .bin, dans l'ordre
@@ -597,23 +715,128 @@ def groups_from_recording(rec: Recording, exp_dir: str) -> list[dict]:
                           "Offset": m.get("offset", 0), "Gain": m.get("gain", 1),
                           "AcquisitionRangeMax": m.get("range", 1), "AdcZero": m.get("adc_zero", 0)})
         out.append({"Name": g.name, "SamplingRate": g.fs, "AcquisitionType": g.dtype,
-                    "NbChan": g.n_chan, "HeaderOffset": g.header_offset, "Files": files, "Channels": chans})
+                    "NbChan": g.n_chan, "HeaderOffset": g.header_offset, "Files": files, "Channels": chans,
+                    "TimeShift": getattr(g, "shift", 0.0), "Locked": getattr(g, "locked", True)})
     return out
 
 
+def events_dir(rec_or_path) -> str:
+    p = rec_or_path if isinstance(rec_or_path, str) else rec_or_path.path
+    return os.path.join(os.path.dirname(os.path.abspath(p)), DIR_EVENTS)
+
+
+def owner_id(rec: Recording) -> str:
+    """Identifiant inscrit dans les pistes : <Id> du .exp ; EDF : son nom de fichier."""
+    if not rec.meta.get("id"):
+        rec.meta["id"] = "edf:" + os.path.basename(rec.path)
+    return rec.meta["id"]
+
+
+def attach_tracks(rec: Recording, tz_hours=None) -> list:
+    """Ajoute à rec.tracks les pistes de Events/ (à côté du fichier) pas encore chargées.
+    tz_hours : fuseau de l'enregistrement, appliqué aux heures des pistes (heures murales)."""
+    known = [getattr(t, "path", "") for t in rec.tracks]
+    chans = [c.name for g in rec.groups for c in g.channels]
+    new = discover_tracks(events_dir(rec), rec.start, chans, skip=known, tz_hours=tz_hours, owner=owner_id(rec))
+    for t in new:
+        t._sig = signature(t)
+    rec.tracks.extend(new)
+    return new
+
+
+def _in_dir(path: str, folder: str) -> bool:
+    return bool(path) and os.path.normcase(os.path.dirname(os.path.abspath(path))) == os.path.normcase(
+        os.path.abspath(folder))
+
+
+def make_self_describing(rec: Recording, t, folder: str | None = None) -> bool:
+    """Donne à une piste son fichier PySleep dans Events/ (migration des anciennes pistes).
+    Hypnogrammes : manifeste .epochs.tsv qui référence les .H là où ils sont (rien n'est
+    copié). Événements / marqueurs hors Events/, ou .mat : réécrits en TSV PySleep dans
+    Events/ (l'original, noté comme source, n'est pas modifié). Renvoie True si à écrire."""
+    folder = folder or events_dir(rec)
+    base = track_basename(rec, t.name)
+    if isinstance(t, EpochTrack):
+        if t.path and _in_dir(t.path, folder):
+            return False
+        t.path = unique_path(os.path.join(folder, base + TRACK_EXT["Epoch"]))
+        return True
+    ok = t.path and _in_dir(t.path, folder) and t.path.lower().endswith(".tsv") \
+        and (file_kind(t.path) or not os.path.exists(t.path))
+    if ok:
+        return False
+    if t.path and not t.source:
+        t.source = t.path
+    if isinstance(t, EventTrack):
+        t.save_path = ""
+    t.path = unique_path(os.path.join(folder, base + TRACK_EXT[t.kind]))
+    t.dirty = True
+    return True
+
+
+def save_tracks(rec: Recording, folder: str | None = None) -> int:
+    """Écrit les pistes modifiées (données, ou seulement leur en-tête si réglages / états
+    ont changé) ; les pistes retirées sont rangées dans Events/Deleted. Renvoie le nombre."""
+    folder = folder or events_dir(rec)
+    n = 0
+    for t in getattr(rec, "_retired", []):
+        if t not in rec.tracks:
+            _retire_files(t, folder)
+    rec._retired = []
+    owner = owner_id(rec)
+    for t in rec.tracks:
+        t.recording = owner
+        moved = make_self_describing(rec, t, folder)
+        missing = (isinstance(t, EpochTrack) and any(not os.path.isfile(f.path) for f in t.files)) \
+            or (not isinstance(t, EpochTrack) and not os.path.isfile(t.path))
+        sig = signature(t)
+        if t.dirty or missing:
+            t.save()
+        elif moved or sig != getattr(t, "_sig", None):
+            if isinstance(t, EpochTrack):
+                t.write_manifest()
+            else:
+                t.save()
+        else:
+            continue
+        t._sig = sig
+        n += 1
+    return n
+
+
+def _retire_files(t, folder):
+    """Piste retirée : ses fichiers de Events/ vont dans Events/Deleted (récupérables) ;
+    les fichiers situés ailleurs ne sont pas touchés."""
+    files = [getattr(t, "path", "")]
+    if isinstance(t, EpochTrack):
+        files += [f.path for f in t.files]
+    dest = os.path.join(folder, "Deleted")
+    for p in files:
+        if p and os.path.isfile(p) and _in_dir(p, folder):
+            os.makedirs(dest, exist_ok=True)
+            os.replace(p, unique_path(os.path.join(dest, os.path.basename(p))))
+
+
 def save_exp(rec: Recording, path: str | None = None, save_tracks: bool = True):
-    """(Ré)écrit l'enregistrement en .exp v2 (un v1 ouvert est converti en v2)."""
+    """Enregistre : pistes dans Events/ (auto-descriptives), puis le .exp v3 s'il a changé.
+    Un .exp v1/v2 réécrit en place est d'abord copié en <nom>.exp.v<N>.bak."""
     path = os.path.abspath(path or rec.path)
     exp_dir = os.path.dirname(path)
-    if save_tracks:
-        for t in rec.tracks:
-            if t.dirty or (isinstance(t, EpochTrack) and t.files and not all(os.path.isfile(f.path) for f in t.files)) \
-                    or (not isinstance(t, EpochTrack) and t.path and not os.path.isfile(t.path)):
-                t.save()
-    write_exp_v2(path, groups_from_recording(rec, exp_dir), name=rec.meta.get("name", ""),
-                 tracks=rec.tracks, videos=rec.videos, gps=getattr(rec, "gps", []),
-                 stimulation_channel=rec.meta.get("stimulation_channel", "0"),
-                 config_file=rec.meta.get("config_file", ""))
+    if save_tracks or rec.meta.get("version", 1) < FORMAT_VERSION or path != os.path.abspath(rec.path):
+        # le .exp v3 ne liste plus les pistes : un ancien .exp (ou une copie) les réécrit dans Events/
+        globals()["save_tracks"](rec, os.path.join(exp_dir, DIR_EVENTS))
+    old = rec.meta.get("version", FORMAT_VERSION)
+    if old < FORMAT_VERSION and os.path.isfile(path):
+        bak = f"{path}.v{old}.bak"
+        if not os.path.exists(bak):
+            import shutil
+            shutil.copy2(path, bak)
+    write_exp(path, groups_from_recording(rec, exp_dir), name=rec.meta.get("name", ""),
+              videos=rec.videos, gps=getattr(rec, "gps", []), config_file=rec.meta.get("config_file", ""),
+              utc_offset=format_utc_offset(rec.start), rec_id=rec.meta.get("id", ""))
+    rec.meta["version"] = FORMAT_VERSION
+    rec.meta["format"] = f"exp v{FORMAT_VERSION}"
+    rec.meta["utc_offset"] = parse_utc_offset(format_utc_offset(rec.start))
     rec.path = path
 
 
@@ -624,7 +847,7 @@ def unique_path(path: str) -> str:
     """Ne jamais écraser un fichier existant : ajoute _2, _3... si besoin."""
     if not os.path.exists(path):
         return path
-    ext = next((e for e in (".events.tsv", ".markers.tsv") if path.endswith(e)), os.path.splitext(path)[1])
+    ext = next((e for e in TRACK_EXT.values() if path.endswith(e)), os.path.splitext(path)[1])
     base = path[:-len(ext)] if ext else path
     k = 2
     while os.path.exists(f"{base}_{k}{ext}"):
@@ -660,6 +883,7 @@ def new_epoch_track(rec: Recording, name: str, states, epoch=30.0, rate=1.0, def
     for k, (a, b) in enumerate(spans):
         suffix = f"_{k + 1:03d}" if len(spans) > 1 else ""
         tr.add_file_for_span(os.path.join(exp_dir, f"{base}{suffix}.H"), rec.start, a, b)
+    tr.path = unique_path(os.path.join(exp_dir, base + TRACK_EXT["Epoch"]))
     rec.tracks.append(tr)
     return tr
 
@@ -881,7 +1105,7 @@ def edit_recording(rec: Recording, offset_h: float | None = None, shift_s: float
 
 
 def rename_keys_in_session(session: dict, keymap: dict) -> dict:
-    """Remplace les clés de voies ("Groupe/Voie") dans une vue mémorisée (.pysleep.json)."""
+    """Remplace les clés de voies ("Groupe/Voie") dans une vue mémorisée (.pysleep)."""
     def walk(o):
         if isinstance(o, dict):
             return {k: (keymap.get(v, v) if k == "key" and isinstance(v, str) else walk(v)) for k, v in o.items()}
@@ -892,10 +1116,45 @@ def rename_keys_in_session(session: dict, keymap: dict) -> dict:
 
 
 def convert_to_v2(path: str, out: str | None = None) -> str:
-    """Convertit un ancien .exp (v1) en v2, avec son scorage (les .H existants sont
-    réutilisés tels quels, aucun fichier de données n'est modifié). L'original est
+    """Convertit un ancien .exp (v1) au format actuel, avec son scorage (les .H existants
+    sont réutilisés tels quels, aucun fichier de données n'est modifié). L'original est
     conservé ; le résultat est <nom>_v2.exp par défaut."""
     rec = load_exp(path)
     out = out or os.path.splitext(path)[0] + "_v2.exp"
     save_exp(rec, out, save_tracks=False)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Recalage (resynchronisation) des groupes d'acquisition et des caméras
+# ---------------------------------------------------------------------------
+def set_time_shift(rec: Recording, target, value: float, file=None) -> float:
+    """Fixe le recalage (s) d'un groupe d'acquisition ou d'une caméra (`target`), ou d'un
+    seul de ses fichiers (`file` : Segment / VideoFile). Les heures d'origine (TStart,
+    fichier d'horodatage) ne changent pas : le .exp garde le recalage à part, 0 = origine.
+    Les pistes de scorage suivent le groupe de référence (premier groupe d'acquisition).
+    Renvoie le décalage appliqué (s). Groupe d'acquisition : rouvrir l'enregistrement
+    après save_exp (les fichiers sont replacés au chargement)."""
+    holder = file if file is not None else target
+    delta = float(value) - float(getattr(holder, "shift", 0.0) or 0.0)
+    if abs(delta) < 1e-9:
+        return 0.0
+    holder.shift = float(value)
+    if isinstance(target, VideoGroup):
+        for f in (target.files if file is None else [file]):
+            f.start += delta
+        target.files.sort(key=lambda f: f.start)
+    elif rec.groups and target is rec.groups[0] and file is None:
+        for t in rec.tracks:                          # le scorage suit le signal qui a servi à le faire
+            if hasattr(t, "shift"):
+                t.shift(delta)
+    return delta
+
+
+def reset_time_shifts(rec: Recording, target) -> float:
+    """Revient à la position d'origine : recalage du groupe et de tous ses fichiers à 0."""
+    files = target.files if isinstance(target, VideoGroup) else target.segments
+    total = 0.0
+    for f in files:
+        total += set_time_shift(rec, target, 0.0, f) if getattr(f, "shift", 0.0) else 0.0
+    return total + set_time_shift(rec, target, 0.0)

@@ -107,10 +107,10 @@ def test_event_track(tmp_path):
 
     save_exp(rec)
     rec2 = load_exp(rec.path)
-    names = [t.name for t in rec2.tracks]
-    assert names == ["Spindles", "Artefacts"]
-    sp = rec2.tracks[0]
-    assert sp.allow_overlap and not rec2.tracks[1].allow_overlap
+    by = {t.name: t for t in rec2.tracks}                 # retrouvées dans Events/ (ordre : celui de la vue)
+    assert set(by) == {"Spindles", "Artefacts"}
+    sp = by["Spindles"]
+    assert sp.allow_overlap and not by["Artefacts"].allow_overlap
     assert [(e.start, e.end, e.code, e.comment) for e in sp.events] == \
            [(10.5, 11.0, 1, "fuseau"), (10.8, 11.0, 2, ""), (11.5, 12.0, 2, ""), (250.0, 300.0, 1, "")]
     assert sp.states[1].color == "#0000ff"
@@ -139,12 +139,12 @@ def test_marker_track(tmp_path):
     ext.write_text("time_s\tcode\n1.5\t2\n2.5\t2\n", encoding="utf-8")
     new_marker_track(rec, "TTL externe", stims, path=str(ext))
     save_exp(rec)
-    xml = open(rec.path, encoding="utf-8").read()
-    assert "<Type>Marker</Type>" in xml and "<FileName>ttl_export.tsv</FileName>" in xml
-    assert ext.read_text(encoding="utf-8").startswith("time_s\tcode\n")   # non réécrit (pas modifié)
+    assert ext.read_text(encoding="utf-8").startswith("time_s\tcode\n")   # original non modifié
+    assert any("ttl_export.tsv" in ln for ln in open(rec.tracks[-1].path, encoding="utf-8"))   # noté comme source
 
     rec2 = load_exp(rec.path)
-    m1, m2 = rec2.tracks
+    by = {t.name: t for t in rec2.tracks}
+    m1, m2 = by["Stimulations"], by["TTL externe"]
     assert m1.kind == "Marker" and len(m1.markers) == 5 and m1.markers[-1].time == 100.0
     assert m1.markers[3].comment == "porte" and m1.label(2) == "TTL"
     assert [m.time for m in m2.markers] == [1.5, 2.5]
@@ -161,3 +161,60 @@ def test_many_tracks(tmp_path):
     assert [(t.kind, t.name) for t in rec2.tracks] == [("Epoch", "Hypno0"), ("Epoch", "Hypno1"),
                                                        ("Epoch", "Hypno2"), ("Event", "Ev1"), ("Event", "Ev2")]
     assert rec2.tracks[2].rate == 0.25 and rec2.tracks[2].epoch == 4
+
+
+def test_tracks_belong_to_their_recording(tmp_path):
+    """Plusieurs .exp dans un dossier : chacun ne retrouve que ses pistes ; un nouvel import
+    (même avec le même nom) ne reprend pas les pistes déjà présentes dans Events/."""
+    from pysleep.io.exp import groups_from_recording, write_exp
+    rec = _make_rec(tmp_path, [datetime(2026, 1, 1, 8, 0, 0, tzinfo=TZ)], dur_s=600)
+    ev = new_event_track(rec, "Ancien", STATES)
+    ev.add(1, 2, 1)
+    save_exp(rec)
+    assert [t.name for t in load_exp(rec.path).tracks] == ["Ancien"]
+    groups = groups_from_recording(rec, str(tmp_path))
+    other = tmp_path / "autre.exp"
+    write_exp(str(other), groups, name="autre")                     # nouvel import dans le même dossier
+    assert load_exp(str(other)).tracks == []
+    write_exp(rec.path, groups, name="réimport")                    # réimport sous le même nom
+    assert load_exp(rec.path).tracks == []
+    assert os.path.isfile(ev.path)                                  # l'ancienne piste reste sur le disque
+
+
+def test_time_shift_and_revert(tmp_path):
+    """Recalage d'un groupe : TStart d'origine gardé, recalage à part dans le .exp, pistes
+    du groupe de référence entraînées ; retour à l'origine exact."""
+    from pysleep.io.exp import reset_time_shifts, set_time_shift
+    rec = _make_rec(tmp_path, [datetime(2026, 1, 1, 8, 0, 0, tzinfo=TZ), datetime(2026, 1, 1, 9, 0, 0, tzinfo=TZ)],
+                    dur_s=600)
+    ev = new_event_track(rec, "Ev", STATES)
+    ev.add(100.0, 110.0, 1)
+    save_exp(rec)
+    g = rec.groups[0]
+    s1 = g.segments[1]
+    set_time_shift(rec, g, 12.5)                         # groupe de référence : +12,5 s
+    set_time_shift(rec, g, -2.0, s1)                     # et le 2e fichier seul : −2 s
+    save_exp(rec)
+    xml = open(rec.path, encoding="utf-8").read()
+    assert "<TimeShift>12.5</TimeShift>" in xml and "<TimeShift>-2</TimeShift>" in xml
+    assert "2026-01-01T09:00:00.000+01:00" in xml        # TStart d'origine inchangé
+    r2 = load_exp(rec.path)
+    a, b = r2.groups[0].segments
+    assert abs((b.start_sample - a.start_sample) / r2.groups[0].fs - (3600 - 2.0)) < 1e-6
+    e = r2.tracks[0].events[0]
+    assert abs((r2.start + timedelta(seconds=e.start)) - (datetime(2026, 1, 1, 8, 0, 0, tzinfo=TZ)
+                                                          + timedelta(seconds=112.5))) < timedelta(milliseconds=1)
+    reset_time_shifts(r2, r2.groups[0])
+    save_exp(r2)
+    r3 = load_exp(rec.path)
+    assert "TimeShift" not in open(rec.path, encoding="utf-8").read()
+    assert abs(r3.tracks[0].events[0].start - 100.0) < 1e-6
+    a, b = r3.groups[0].segments
+    assert b.start_sample - a.start_sample == round(3600 * r3.groups[0].fs)
+
+
+def test_overlap_detection(tmp_path):
+    rec = _make_rec(tmp_path, [datetime(2026, 1, 1, 8, 0, 0, tzinfo=TZ), datetime(2026, 1, 1, 8, 59, 0, tzinfo=TZ)],
+                    dur_s=3600)
+    (a, b), = rec.groups[0].overlaps()
+    assert abs(a - 3540) < 1e-6 and abs(b - 3600) < 1e-6

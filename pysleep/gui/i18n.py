@@ -199,6 +199,44 @@ EN = {
     "Ondelettes (Morlet)": "Wavelets (Morlet)", "Fenêtre multitaper (s)": "Multitaper window (s)",
     "Produit temps-bande NW": "Time-bandwidth NW", "Cycles (ondelettes)": "Cycles (wavelets)",
     "Palette": "Colormap", "Échelle": "Scale", "linéaire": "linear",
+    "Pistes d'événements et de marqueurs": "Event & marker tracks",
+    "À l enregistrement, ses fichiers sont rangés dans Events/Deleted (récupérables).":
+        "When saving, its files are moved to Events/Deleted (recoverable).",
+    "Enregistrer au format PySleep (.exp)": "Save in PySleep format (.exp)",
+    "Annuler le dernier scorage": "Undo last scoring", "image": "frame",
+    "Lecture / pause : le curseur avance, la vidéo suit (Espace)": "Play / pause: the cursor moves, the video follows (Space)",
+    "Vitesse de lecture": "Playback speed",
+    "Recalage": "Resync", "recalage": "shift", "fichier": "file", "Caméra": "Camera",
+    "Recalage par rapport à la position d origine (s) :": "Shift from the original position (s):",
+    "Déverrouiller pour recaler (glisser la ligne)": "Unlock to resync (drag the row)", "Verrouiller": "Lock",
+    "Recalage du groupe…": "Shift the group…", "Recalage du fichier": "Shift the file",
+    "Repère : image vidéo au curseur": "Mark: video frame at cursor",
+    "Caler le repère sur le curseur": "Align the mark on the cursor", "Décalage": "Shift",
+    "Revenir à la position d'origine": "Back to the original position",
+    "superposition(s) de fichiers": "file overlap(s)",
+    "repère posé — placez le curseur sur le même instant dans les signaux, puis « Caler le repère sur le curseur »":
+        "mark set — put the cursor on the same instant in the signals, then « Align the mark on the cursor »",
+    "Le recalage est enregistré dans le .exp : enregistrez d'abord l'enregistrement au format PySleep (Ctrl+S).":
+        "The shift is stored in the .exp: first save the recording in PySleep format (Ctrl+S).",
+    "verrouillé": "locked",
+    "déverrouillé — glisser sa ligne dans le navigateur pour le recaler (Maj : un seul fichier)":
+        "unlocked — drag its row in the navigator to resync it (Shift: one file only)",
+    "Le recalage d'un groupe d'acquisition enregistre aussi le scorage (les pistes suivent le groupe de référence). Continuer ?":
+        "Shifting an acquisition group also saves the scoring (tracks follow the reference group). Continue?",
+    "recalé de": "shifted by", "position d origine": "original position",
+    "Définition des bandes de fréquence…": "Frequency band definitions…",
+    "À propos de PySleep": "About PySleep", "À propos de PySleep…": "About PySleep…",
+    "Équipe SLEEEP": "SLEEEP team", "Logo": "Logo", "version": "version", "Auteur": "Author",
+    "Affiliation": "Affiliation", "Licence": "License", "Code source": "Source code",
+    "Texte de la licence…": "License text…",
+    "Analyse et scorage du sommeil sur des enregistrements électrophysiologiques, accélérométriques et vidéo.":
+        "Sleep analysis and scoring of electrophysiological, accelerometer and video recordings.",
+    "Logiciel libre : vous pouvez le redistribuer et le modifier selon les termes de la GPL v3. Il est fourni SANS AUCUNE GARANTIE.":
+        "Free software: you can redistribute and modify it under the terms of the GPL v3. It comes with ABSOLUTELY NO WARRANTY.",
+    "dB blanchi (× f^α)": "Whitened dB (× f^α)", "z-score par fréquence": "z-score per frequency",
+    "Linéaire": "Linear",
+    "dB blanchi : compense la décroissance en 1/f^α, les basses et les hautes fréquences sont lisibles dans la même palette.\nz-score : chaque fréquence par rapport à sa moyenne sur tout l'enregistrement (montre les changements).":
+        "Whitened dB: compensates the 1/f^α decay, so low and high frequencies are readable in the same colormap.\nz-score: each frequency relative to its mean over the whole recording (shows changes).",
     "Bandes de fréquence": "Frequency bands", "Bandes de fréquence…": "Frequency bands…",
     "Nom": "Name", "Par défaut": "Defaults", "Power spectrum": "Power spectrum", "Bande": "Band",
     "Puissance": "Power", "Longueur des segments": "Segment length",
@@ -215,6 +253,13 @@ EN = {
     "Appliquer aux voies du groupe": "Apply to group channels",
     # banque de filtres
     "Filtre": "Filter", "Filtres": "Filters", "Filtres…": "Filters…", "Banque de filtres": "Filter bank",
+    "Chaîne de prétraitement…": "Preprocessing chain…", "Chaîne de prétraitement": "Preprocessing chain",
+    "Étape de prétraitement": "Preprocessing step", "Banque de prétraitements": "Preprocessing bank",
+    "Banque de prétraitements…": "Preprocessing bank…", "Spectral": "Spectral",
+    "Puissance / amplitude de bande…": "Band power / amplitude…", "Spectrogramme…": "Spectrogram…", "Prétraitement": "Preprocessing",
+    "CSV (*.csv *.txt);;Tous (*.*)": "CSV (*.csv *.txt);;All (*.*)",
+    "Traits verticaux des pistes de marqueurs": "Vertical lines of marker tracks",
+    "Aucune piste de marqueurs dans cet enregistrement": "No marker track in this recording",
     "Banque de filtres…": "Filter bank…", "Ajouter →": "Add →", "Retirer": "Remove", "Nouveau…": "New…",
     "Modifier…": "Edit…", "Type": "Type", "automatique": "automatic", "Fréquence 1": "Frequency 1",
     "Fréquence 2": "Frequency 2", "Retirer tous les filtres": "Remove all filters", "Combiner": "Combine",
@@ -301,7 +346,7 @@ EN = {
     "Il est proposé à la racine commune de ces fichiers.":
         "Files (.bin, videos, .cfg) stay where they are: the .exp stores their paths. "
         "It is proposed at the common root of these files.",
-    "Scorage": "Scoring", "Pistes de scorage affichées sur les signaux": "Scoring tracks shown on the signals",
+    "Scorage": "Scoring", "Canaux": "Channels", "Pistes de scorage affichées sur les signaux": "Scoring tracks shown on the signals",
     "hypnogramme": "hypnogram", "événements": "events", "marqueurs": "markers",
     "Limites de la ligne : glisser la poignée du haut = max, du bas = min, le milieu = décaler ; molette = zoom ; double-clic = auto ; clic droit = saisir":
         "Row limits: drag the top handle = max, bottom handle = min, the middle = shift; wheel = zoom; double-click = auto; right-click = type values",
@@ -667,7 +712,7 @@ EN = {
     'acquisition': 'acquisition',
     'Jour': 'Day',
     'Largeur max. des noms de voies': 'Max. width of channel names',
-    'Les noms plus longs sont abrégés au milieu': 'Longer names are shortened at the end',
+    'Les noms plus longs sont abrégés à la fin': 'Longer names are shortened at the end',
     "Heure d'horloge": 'Clock time',
     'Depuis le début (h:min:s)': 'Since start (h:min:s)',
     'Depuis le début (heures)': 'Since start (hours)',

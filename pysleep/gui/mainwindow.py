@@ -22,7 +22,6 @@ from .dialogs import RangeDialog, SettingsDialog
 from .groups import DisplayGroup, GroupManager, fill_group_menu
 from .display import build_lanes
 from .i18n import tr
-from ..scoring.tracks import track_to_json
 from .navigator import Navigator
 from .session import lanes_from_json, lanes_to_json, load_session, save_session
 from .timeaxis import fmt_clock, fmt_day, fmt_day_range, fmt_duration
@@ -70,6 +69,9 @@ class MainWindow(QMainWindow):
         # --- briques
         self.docks: dict[str, QDockWidget] = {}
         self.nav = Navigator(self.ctx)
+        self.nav.shiftRequested.connect(self.apply_time_shift)
+        self.nav.lockToggled.connect(self.toggle_sync_lock)
+        self.nav.shiftReset.connect(lambda t: self.apply_time_shift(t, None, None))
         self.setCorner(Qt.BottomLeftCorner, Qt.BottomDockWidgetArea)
         self.setCorner(Qt.BottomRightCorner, Qt.BottomDockWidgetArea)
         self._add_dock("navigator", tr("Navigateur"), self.nav, "bottom")
@@ -175,6 +177,15 @@ class MainWindow(QMainWindow):
         tb.addWidget(self.win_combo)
         tb.addAction(self._act("▶", lambda: self.trace.scroll(1), "Ctrl+Right", tip=tr("Fenêtre suivante (Ctrl+→)")))
         tb.addAction(self._act("⏭", lambda: self.nav.jump_file(1), "PgDown", tip=tr("Fichier suivant (PgDn)")))
+        # lecture (le curseur avance ; la vidéo et son son suivent s'il y en a)
+        vp = self.docks.get("VideoPanel")
+        if vp is not None:
+            p = vp.widget()
+            tb.addSeparator()
+            for wdg in (p.b_play, p.speed, p.b_sound):
+                tb.addWidget(wdg)
+            self.play_panel = p
+            self._act("", p.b_play.toggle, "Space")
         tb.addSeparator()
         tb.addAction(self._act(tr("A↕ Auto"), self.trace.autoscale_all, "Alt+A", tip=tr("Échelle automatique (Alt+A)")))
         tb.addAction(self._act("−", lambda: self.trace.zoom_amp(0.5), "Down",
@@ -266,22 +277,27 @@ class MainWindow(QMainWindow):
         # --- Channels / Process / Scoring : remplis à l'ouverture (sélection courante)
         self.m_chan = mb.addMenu(tr("Voies"))
         self.m_chan.aboutToShow.connect(self._fill_chan_menu)
-        self.m_proc = mb.addMenu(tr("Traitement"))
+        self.m_pre = mb.addMenu(tr("Prétraitement"))
+        self.m_pre.aboutToShow.connect(lambda: (self.m_pre.clear(), proc.fill_preprocess_menu(
+            self.m_pre, self.ctx, list(self.ctx.selected), self)))
+        self.m_proc = mb.addMenu(tr("Spectral"))
         self.m_proc.aboutToShow.connect(self._fill_proc_menu)
         self.m_score = mb.addMenu(tr("Scorage"))
         self.m_score.aboutToShow.connect(self._fill_score_menu)
         an = mb.addMenu(tr("Analyse"))
         an.addAction(tr("Quantification des états…") + "\tF6", self.quantification)
-        # --- Outils : un outil par entrée (génération de vidéos, … à venir)
-        self.m_tools = mb.addMenu(tr("Outils"))
-        self.m_tools.aboutToShow.connect(self._fill_tools_menu)
         # --- GPS : traces de position (CSV) et carte
         self.m_gps = mb.addMenu("GPS")
         self.m_gps.aboutToShow.connect(self._fill_gps_menu)
+        # --- Outils : un outil par entrée (génération de vidéos, … à venir), juste avant Help
+        self.m_tools = mb.addMenu(tr("Outils"))
+        self.m_tools.aboutToShow.connect(self._fill_tools_menu)
 
         # --- Help
         h = mb.addMenu(tr("Aide"))
         h.addAction(self._act(tr("Raccourcis clavier"), self._show_shortcuts, "F1"))
+        h.addSeparator()
+        h.addAction(tr("À propos de PySleep…"), self._show_about)
 
         self._act("", self._rename_selected, "F2")
         self._act("", lambda: self.ctx.scoring.undo(), "Ctrl+Z")
@@ -298,6 +314,9 @@ class MainWindow(QMainWindow):
         m = self.m_chan
         m.clear()
         fill_group_menu(m, self.ctx, list(self.ctx.selected), self)
+        if len(self.ctx.selected) >= 2:
+            m.addSeparator()
+            proc.fill_combine_menu(m.addMenu(tr("Combiner")), self.ctx, list(self.ctx.selected))
 
     def _amp_menu(self, m):
         """View ▸ Unité d'amplitude : Auto / µV / mV / V (aussi dans Settings)."""
@@ -322,37 +341,39 @@ class MainWindow(QMainWindow):
         m.clear()
         proc.fill_process_menu(m, self.ctx, list(self.ctx.selected), self)
         m.addSeparator()
-        from .filterbank import FilterChainDialog
-        m.addAction(tr("Banque de filtres…"), lambda: FilterChainDialog(self.ctx, [], self).exec())
-        m.addAction(tr("Bandes de fréquence…"), lambda: proc.BandsDialog(self).exec())
+        m.addAction(tr("Définition des bandes de fréquence…"), lambda: proc.BandsDialog(self).exec())
 
     def _fill_score_menu(self):
         m = self.m_score
         m.clear()
         sc = self.ctx.scoring
         d = self.docks.get("ScoringPanel")
-        if d is not None:
-            m.addAction(tr("Panneau Scoring"), lambda: (d.show(), d.raise_()))
+        from .scoring import TrackManager
+        # pistes
+        am = m.addMenu(tr("Piste active"))
+        am.setEnabled(bool(sc.tracks))
+        for t in sc.tracks:
+            a = am.addAction(t.name, lambda t=t: sc.set_active(t))
+            a.setCheckable(True)
+            a.setChecked(t is sc.active)
         m.addAction(tr("Nouvelle piste…"), lambda: d.widget().new_track() if d else None)
+        m.addAction(tr("Gestionnaire de pistes…") + "\tCtrl+T", lambda: TrackManager(sc, self).exec())
+        sc.fill_event_tracks_menu(m.addMenu(tr("Pistes d'événements et de marqueurs")), self)
+        m.addSeparator()
+        # import et préréglages
         im = m.addMenu(tr("Importer"))
         im.setEnabled(self.ctx.rec is not None)
         im.addAction(tr("Hypnogramme (.exp)…"), lambda: sc.import_hypnogram(self))
         im.addAction(tr("Événements (.mat)…"), lambda: sc.import_events(self))
         im.addAction(tr("Projet BORIS (.boris)…"), lambda: self._import_boris())
-        if sc.tracks:
-            am = m.addMenu(tr("Piste active"))
-            for t in sc.tracks:
-                a = am.addAction(t.name, lambda t=t: sc.set_active(t))
-                a.setCheckable(True)
-                a.setChecked(t is sc.active)
-        from ..scoring.tracks import EventTrack, MarkerTrack
-        a = m.addAction(tr("Décaler les temps de la piste active…"), lambda: sc.shift_track(sc.active, self))
-        a.setEnabled(isinstance(sc.active, (EventTrack, MarkerTrack)))
-        sc.fill_track_menu(m, self)                    # gestionnaire de pistes + préréglages d'états
+        sc.fill_states_presets_menu(m.addMenu(tr("Préréglages d'états")), self)
         m.addSeparator()
-        m.addAction(tr("Annuler") + "\tCtrl+Z", sc.undo)
+        # panneau et options
+        if d is not None:
+            m.addAction(tr("Panneau Scoring"), lambda: (d.show(), d.raise_()))
         m.addAction(tr("Options de scorage…"), lambda: self.open_settings("scoring"))
         m.addSeparator()
+        m.addAction(tr("Annuler le dernier scorage") + "\tCtrl+Z", sc.undo)
         m.addAction(tr("Enregistrer le scorage") + "\tCtrl+S", self.save_scoring)
 
     def recording_info(self):
@@ -467,6 +488,10 @@ class MainWindow(QMainWindow):
         for l in self.ctx.lanes:
             l.visible = True
         self.ctx.channelsChanged.emit()
+
+    def _show_about(self):
+        from .about import AboutDialog
+        AboutDialog(self).exec()
 
     def _show_shortcuts(self):
         QMessageBox.information(self, tr("Raccourcis clavier"), tr(SHORTCUTS))
@@ -619,14 +644,9 @@ class MainWindow(QMainWindow):
         self.settings.setValue("last_dir", os.path.dirname(path))
         self._add_recent(path)
         sess = load_session(path)
-        if not rec.meta.get("format", "").startswith("exp") and sess.get("tracks"):
-            from ..scoring.tracks import track_from_json
-            for tj in sess["tracks"]:
-                try:
-                    rec.tracks.append(track_from_json(tj, rec.start))
-                except Exception as e:      # noqa: BLE001
-                    print(f"[session] piste {tj.get('name')} : {e}")
-        rec._saved_tracks = {id(t) for t in rec.tracks}
+        order = {p: i for i, p in enumerate(sess.get("track_order", []))}     # ordre des pistes de la vue
+        if order:
+            rec.tracks.sort(key=lambda t: order.get(self._track_key(rec, t), len(order)))
         lanes = build_lanes(rec)
         factory = DerivedFactory(rec)
         if sess.get("lanes"):
@@ -660,15 +680,23 @@ class MainWindow(QMainWindow):
         self.lbl_file.setText(info)
         self._update_progress()
 
+    @staticmethod
+    def _track_key(rec, t):
+        """Clé d'une piste dans le .pysleep : son fichier, relatif à l'enregistrement."""
+        p = getattr(t, "path", "") or t.name
+        try:
+            return os.path.relpath(p, os.path.dirname(rec.path)).replace(os.sep, "/")
+        except ValueError:
+            return p
+
     def save_view(self):
         rec = self.ctx.rec
         if rec is None:
             return
-        data = {"version": 2,
+        data = {"pysleep": 1,
                 "lanes": lanes_to_json(self.ctx.lanes),
                 "groups": [g.to_json() for g in self.ctx.groups],
-                "tracks": ([] if rec.meta.get("format", "").startswith("exp") else
-                           [track_to_json(t) for t in rec.tracks]),
+                "track_order": [self._track_key(rec, t) for t in rec.tracks],
                 "window": self.ctx.t1 - self.ctx.t0, "t0": self.ctx.t0, "cursor": self.ctx.cursor,
                 "clip": self.trace.clip,
                 "time_mode": self.time_combo.currentData(),
@@ -1010,40 +1038,106 @@ class MainWindow(QMainWindow):
         return any(d.isFloating() and d.isActiveWindow() for d in self.docks.values())
 
     def save_scoring(self, quiet=False):
-        """Enregistre les pistes ; .exp v2 réécrit, .exp v1 : seuls les fichiers de
-        pistes sont écrits (les nouvelles pistes demandent un .exp v2) ; EDF :
-        pistes dans Events/ et référencées dans la session."""
+        """Enregistre les pistes dans Events/ (chacune se décrit elle-même) ; le .exp n'est
+        réécrit que s'il a changé (GPS, informations...). Un .exp v1 (SlipAnalysis) n'est
+        jamais modifié : un .exp au format actuel est proposé à côté."""
         rec = self.ctx.rec
         if rec is None:
             return True
-        from ..io.exp import save_exp
+        from ..io.exp import save_exp, save_tracks
         try:
-            n = self.ctx.scoring.save_tracks()
-            fmt = rec.meta.get("format", "")
-            if fmt.startswith("exp"):
-                known = getattr(rec, "_saved_tracks", None)
-                new_tracks = (known is not None and any(id(t) not in known for t in rec.tracks)) \
-                    or getattr(rec, "_tracks_meta_changed", False)
+            if rec.meta.get("format", "").startswith("exp"):
                 if rec.meta.get("version", 1) >= 2:
-                    save_exp(rec, save_tracks=False)
-                elif new_tracks:
+                    n = save_tracks(rec)
+                    save_exp(rec)
+                else:
                     p, _ = QFileDialog.getSaveFileName(
-                        self, tr("Nouvelles pistes : enregistrer un .exp v2"),
+                        self, tr("Enregistrer au format PySleep (.exp)"),
                         os.path.splitext(rec.path)[0] + "_v2.exp", "EXP (*.exp)")
-                    if p:
-                        save_exp(rec, p, save_tracks=False)
-                        rec.meta["version"] = 2
-                        self._add_recent(p)
-                rec._saved_tracks = {id(t) for t in rec.tracks}
-                rec._tracks_meta_changed = False
+                    if not p:
+                        return False
+                    n = save_tracks(rec, os.path.join(os.path.dirname(p), "Events"))
+                    save_exp(rec, p)
+                    self._add_recent(p)
+                    self.save_view()
             else:
+                n = save_tracks(rec)
                 self.save_view()
+            rec._tracks_meta_changed = False
         except OSError as e:
             QMessageBox.critical(self, tr("Enregistrer le scorage"), str(e))
             return False
         if not quiet:
             self.statusBar().showMessage(f"{tr('Scorage enregistré')} ({n} {tr('piste(s) écrite(s)')})", 4000)
         return True
+
+    # ------------------------------------------------------------------ recalage (resynchronisation)
+    def _sync_writable(self) -> bool:
+        rec = self.ctx.rec
+        if rec is None:
+            return False
+        if not rec.meta.get("format", "").startswith("exp") or rec.meta.get("version", 1) < 2:
+            QMessageBox.information(self, tr("Recalage"),
+                                    tr("Le recalage est enregistré dans le .exp : enregistrez d'abord "
+                                       "l'enregistrement au format PySleep (Ctrl+S)."))
+            return False
+        return True
+
+    def toggle_sync_lock(self, target):
+        """Cadenas d'un groupe / d'une caméra (mémorisé dans le .exp)."""
+        if not self._sync_writable():
+            return
+        from ..io.exp import save_exp
+        target.locked = not getattr(target, "locked", True)
+        save_exp(self.ctx.rec, save_tracks=False)
+        self.nav._draw()
+        self.statusBar().showMessage(
+            f"{target.name} : " + (tr("verrouillé") if target.locked else
+                                   tr("déverrouillé — glisser sa ligne dans le navigateur pour le recaler "
+                                      "(Maj : un seul fichier)")), 6000)
+
+    def apply_time_shift(self, target, one, value):
+        """Recale un groupe d'acquisition ou une caméra (ou un de ses fichiers) ; value=None :
+        retour à la position d'origine. Les heures d'origine restent dans le .exp."""
+        if not self._sync_writable():
+            return
+        from ..io.exp import VideoGroup, reset_time_shifts, save_exp, set_time_shift
+        from .navigator import fmt_shift
+        rec = self.ctx.rec
+        video = isinstance(target, VideoGroup)
+        if not video and self.ctx.scoring.dirty():
+            r = QMessageBox.question(self, tr("Recalage"),
+                                     tr("Le recalage d'un groupe d'acquisition enregistre aussi le scorage "
+                                        "(les pistes suivent le groupe de référence). Continuer ?"),
+                                     QMessageBox.Yes | QMessageBox.Cancel)
+            if r != QMessageBox.Yes:
+                self.nav._draw()
+                return
+        if value is None:
+            delta = reset_time_shifts(rec, target)
+        else:
+            delta = set_time_shift(rec, target, value, one)
+        if abs(delta) < 1e-9:
+            return
+        what = target.name + (f" ({os.path.basename(one.path)})" if one is not None else "")
+        msg = f"{what} : {tr('recalé de')} {fmt_shift(delta)}" if value is not None else \
+            f"{what} : {tr('position d origine')}"
+        if video:
+            save_exp(rec, save_tracks=False)
+            d = self.docks.get("VideoPanel")
+            if d is not None:
+                d.widget()._on_open(rec)                 # décodeurs reconstruits avec les nouvelles positions
+            self.nav._draw()
+            self.ctx.cursorMoved.emit(self.ctx.cursor)
+        else:
+            try:
+                save_exp(rec)                            # pistes du groupe de référence décalées avec lui
+            except OSError as e:
+                QMessageBox.critical(self, tr("Recalage"), str(e))
+                return
+            self.save_view()
+            self.open_file(rec.path, save_current=False)  # fichiers replacés au chargement
+        self.statusBar().showMessage(msg, 8000)
 
     def _maybe_save_scoring(self) -> bool:
         if self.ctx.rec is None or not self.ctx.scoring.dirty():

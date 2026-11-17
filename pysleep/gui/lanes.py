@@ -153,22 +153,30 @@ def build_menu(ctx, lanes, parent=None, view=None) -> QMenu:
     if n == 1:
         m.addAction(tr("Renommer…") + "\tF2", lambda: rename(ctx, lanes[0], parent))
     m.addAction(tr("Dupliquer"), lambda: duplicate(ctx, lanes))
-    fill_color_menu(m.addMenu(_swatch(lanes[0].color), tr("Couleur")), ctx, lanes, parent)
-    acq = {id(l.traces[0].channel.group): l.traces[0].channel.group for l in lanes
-           if l.kind == "raw" and l.traces[0].channel.group in getattr(ctx.rec, "groups", [])}
-    if len(acq) == 1:
-        from .navigator import pick_group_color
-        g = next(iter(acq.values()))
-        m.addAction(f"{tr('Couleur du groupe d acquisition')} {g.name}…", lambda: pick_group_color(parent, ctx, g))
     m.addAction(tr("Masquer"), lambda: hide(ctx, lanes))
     if all(l.user or _has_twin(ctx, l) for l in lanes):
         m.addAction(tr("Supprimer"), lambda: ctx.remove_lanes(lanes))
     if n == 1 and len(lanes[0].traces) > 1:
         m.addAction(tr("Séparer les traces"), lambda: split(ctx, lanes[0]))
     m.addSeparator()
-    fill_display_menu(m.addMenu(tr("Affichage")), ctx, lanes, parent, view)
-    fill_process_menu(m.addMenu(tr("Traitement")), ctx, lanes, parent)
-    fill_group_menu(m.addMenu(tr("Groupe d'affichage")), ctx, lanes, parent)
+    d = fill_display_menu(m.addMenu(tr("Affichage")), ctx, lanes, parent, view)
+    d.addSeparator()
+    c = d.addMenu(_swatch(lanes[0].color), tr("Couleur"))
+    fill_color_menu(c, ctx, lanes, parent)
+    acq = {id(l.traces[0].channel.group): l.traces[0].channel.group for l in lanes
+           if l.kind == "raw" and l.traces[0].channel.group in getattr(ctx.rec, "groups", [])}
+    if len(acq) == 1:
+        from .navigator import pick_group_color
+        g = next(iter(acq.values()))
+        c.addSeparator()
+        c.addAction(f"{tr('Couleur du groupe d acquisition')} {g.name}…", lambda: pick_group_color(parent, ctx, g))
+    fill_group_menu(d.addMenu(tr("Groupe d'affichage")), ctx, lanes, parent)
+    from .filterbank import FilterChainDialog
+    m.addAction(tr("Chaîne de prétraitement…"), lambda: FilterChainDialog(ctx, lanes, parent).exec())
+    from .process import fill_combine_menu
+    if n >= 2:
+        fill_combine_menu(m.addMenu(tr("Combiner")), ctx, lanes)
+    fill_process_menu(m.addMenu(tr("Spectral")), ctx, lanes, parent)
     m.addSeparator()
     m.addAction(tr("Désélectionner") + "\tEsc", lambda: ctx.set_selected([]))
     return m

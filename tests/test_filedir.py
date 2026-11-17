@@ -44,7 +44,8 @@ def test_subfolders_and_custom_path(tmp_path):
     assert (exp_dir / "Events").is_dir()                                  # pistes créées : dossier Events
     assert len(list((exp_dir / "Events").glob("a_Hypno*.H"))) == 2        # un .H par .bin
     xml = open(p, encoding="utf-8").read()
-    assert "<FileDir>Events</FileDir>" in xml
+    assert "ScoringTracks" not in xml and "<UtcOffset>" in xml          # v3 : le .exp ne liste plus les pistes
+    assert len(list((exp_dir / "Events").glob("*.epochs.tsv"))) == 1   # hypnogramme auto-descriptif
     assert f"<FileDir>{os.path.relpath(other, exp_dir)}</FileDir>" in xml  # chemin indiqué dans FileDir
 
     rec2 = load_exp(p)

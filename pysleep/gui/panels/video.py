@@ -95,9 +95,17 @@ class _Decoder:
         if not os.path.isfile(f.path):
             return None, f"{tr('Introuvable')} : {os.path.basename(f.path)}"
         c, s = self._stream(f.path)
-        local = t - f.start
         fps = float(s.average_rate or self.group.fps or 25)
         half = 0.5 / fps
+        local = t - f.start
+        stamp = ""
+        if f.timestamps:                            # _Timers.txt : image dont l'heure correspond
+            from ...io.videotimers import frame_at, read_timers
+            times = read_timers(f.timestamps)
+            if times is not None and len(times):
+                i = frame_at(times, local)
+                stamp = f" · {tr('image')} {i}"
+                local = (i + 0.25) / fps            # temps dans le fichier vidéo de cette image
         last = self._last.get(f.path)               # (temps, image) de la dernière image décodée
         it = self._iters.get(f.path)
         if last is not None and abs(local - last[0]) <= half:
@@ -125,7 +133,7 @@ class _Decoder:
         rgb = np.ascontiguousarray(rgb)                  # lignes FFmpeg parfois alignées (padding)
         hh, ww, _ = rgb.shape
         img = QImage(rgb.data, ww, hh, 3 * ww, QImage.Format_RGB888).copy()
-        return img, f"{os.path.basename(f.path)} · {local:.2f} s"
+        return img, f"{os.path.basename(f.path)} · {local:.2f} s{stamp}"
 
 
 class _View(QLabel):
@@ -155,8 +163,10 @@ class VideoPanel(Panel):
         self.empty.setAlignment(Qt.AlignCenter)
         self.box.addWidget(self.empty)
 
-        self.b_play = QToolButton(text="▶")
-        self.b_play.setToolTip(tr("Lecture / pause (le curseur avance)"))
+        # lecture / vitesse / son : affichés dans la barre principale (lecture des signaux
+        # même sans vidéo) ; la logique de lecture reste ici
+        self.b_play = QToolButton(text="⏵")
+        self.b_play.setToolTip(tr("Lecture / pause : le curseur avance, la vidéo suit (Espace)"))
         self.b_play.setCheckable(True)
         self.b_play.toggled.connect(self._play)
         self.speed = QComboBox()
@@ -178,12 +188,10 @@ class VideoPanel(Panel):
         self.b_next = QToolButton(text="⏭")
         self.b_next.setToolTip(tr("Aller au début de la vidéo suivante"))
         self.b_next.clicked.connect(lambda: self.jump(+1))
+        self.speed.setToolTip(tr("Vitesse de lecture"))
         bar = QHBoxLayout()
         bar.addWidget(self.b_prev)
         bar.addWidget(self.b_next)
-        bar.addWidget(self.b_play)
-        bar.addWidget(self.speed)
-        bar.addWidget(self.b_sound)
         bar.addWidget(self.clock, 1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(2, 2, 2, 2)
@@ -299,7 +307,7 @@ class VideoPanel(Panel):
 
     # --- lecture
     def _play(self, on):
-        self.b_play.setText("⏸" if on else "▶")
+        self.b_play.setText("⏸" if on else "⏵")
         self._last_t = None
         if on:
             self.timer.start()

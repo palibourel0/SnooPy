@@ -81,11 +81,9 @@ class ChannelsPanel(Panel):
         top.addWidget(b_none)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
-        lay.addLayout(top)
-        lay.addWidget(self.list, 1)
         # pistes de scorage affichées sur les signaux (hypnogramme, événements, marqueurs)
         self.lbl_tracks = QLabel(tr("Scorage"))
-        self.lbl_tracks.setStyleSheet(css("color:#7f88b5; margin-top:4px;"))
+        self.lbl_tracks.setStyleSheet(css("color:#7f88b5;"))
         self.tracks = QListWidget()
         self.tracks.setIconSize(QSize(28, 12))
         self.tracks.setSelectionMode(QAbstractItemView.NoSelection)
@@ -94,8 +92,14 @@ class ChannelsPanel(Panel):
         from PySide6.QtWidgets import QButtonGroup
         self._active_group = QButtonGroup(self)
         self._active_group.setExclusive(True)
+        # scorage en haut, puis les canaux
         lay.addWidget(self.lbl_tracks)
         lay.addWidget(self.tracks)
+        self.lbl_chans = QLabel(tr("Canaux"))
+        self.lbl_chans.setStyleSheet(css("color:#7f88b5; margin-top:4px;"))
+        lay.addWidget(self.lbl_chans)
+        lay.addLayout(top)
+        lay.addWidget(self.list, 1)
 
         self._busy = False
         self.filter.textChanged.connect(self._apply_filter)
@@ -196,6 +200,7 @@ class ChannelsPanel(Panel):
             self.tracks.setItemWidget(it, row)
             self._rows.append((t, row, vis, act, lab, tag))
         self.lbl_tracks.setVisible(bool(tracks))
+        self.lbl_chans.setVisible(bool(tracks))
         self.tracks.setVisible(bool(tracks))
         row_h = self.tracks.sizeHintForRow(0) if tracks else 20
         self.tracks.setFixedHeight(min(6, max(1, len(tracks))) * max(row_h, 16) + 2 * self.tracks.frameWidth() + 4)

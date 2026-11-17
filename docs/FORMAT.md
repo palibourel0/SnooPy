@@ -1,0 +1,150 @@
+# Fichiers d'un enregistrement PySleep
+
+```
+26ses04/
+├── 26SES04.exp                     ← les données ENREGISTRÉES (XML, format v3)
+├── 26SES04.pysleep                 ← l'analyse : voies, prétraitements, groupes, navigateur (JSON)
+├── Events/                         ← le scorage : une piste = un fichier qui se décrit lui-même
+│   ├── 26SES04_Hypnogram.epochs.tsv    (+ ses .H binaires)
+│   ├── 26SES04_Breathing.events.tsv
+│   ├── 26SES04_Stims.markers.tsv
+│   └── Deleted/                        pistes retirées (récupérables)
+├── Bin/ …  FFBatch/ …              ← données brutes et vidéos, jamais déplacées ni modifiées
+```
+
+Chaque fichier a un seul rôle :
+
+| Fichier | Contenu | Écrit quand |
+|---|---|---|
+| `.exp` | voies, calibration, fichiers, vidéos, GPS, fuseau | import, *Fichier > Informations*, GPS ; seulement s'il change |
+| `Events/*.tsv` | une piste de scorage avec ses états | à l'enregistrement du scorage |
+| `.pysleep` | analyse partagée (montage, prétraitements, groupes, ordre des pistes) | changement d'affichage, fermeture |
+| `%LOCALAPPDATA%\PySleep\views\*.local.json` | état du poste : fenêtre, panneaux, position, curseur | fermeture |
+| `%LOCALAPPDATA%\PySleep\cache\` | pyramides multi-échelles (recalculables) | à la première ouverture |
+
+Effacer le `.pysleep` ne fait perdre que l'affichage, jamais le scorage. Un enregistrement
+s'ouvre sans `.pysleep` (EXP ou EDF) : ses pistes sont retrouvées dans `Events/`.
+
+## Le .exp (v3)
+
+XML UTF-8. Les chemins (`FileName`) sont relatifs au `<FileDir>` de leur bloc, lui-même
+relatif au `.exp` (ou absolu / UNC). Les dates (`TStart`) sont en ISO 8601 avec millisecondes
+et décalage : `2026-10-25T11:09:00.880+01:00`.
+
+```xml
+<Animal>
+  <FormatVersion>3</FormatVersion>
+  <Id>3f2a…</Id>                          <!-- identifiant unique : propriétaire des pistes de Events/ -->
+  <Name>PA</Name>
+  <UtcOffset>+01:00</UtcOffset>           <!-- fuseau de toutes les heures (modifiable) -->
+
+  <AcquisitionGroups>                     <!-- 1 groupe = 1 fréquence -->
+    <Group>
+      <Name>Ephy</Name>
+      <Format>bin</Format>                <!-- lecteur : bin (fichiers entrelacés) ; son, EDF… à venir -->
+      <TimeShift>12.5</TimeShift>         <!-- recalage du groupe (s), optionnel ; 0 = position d'origine -->
+      <Locked>false</Locked>              <!-- optionnel : déverrouillé = déplaçable dans le navigateur -->
+      <SamplingRate>256</SamplingRate>
+      <AcquisitionType>int16</AcquisitionType>  <!-- int16 uint16 int24 uint24 int32 uint32 float32 -->
+      <NbChan>16</NbChan>                 <!-- nb de colonnes du .bin -->
+      <HeaderOffset>0</HeaderOffset>      <!-- octets à sauter en début de fichier -->
+      <Files>
+        <FileDir>Bin</FileDir>
+        <File><FileName>PA_Ephy_….bin</FileName><TStart>…</TStart>
+              <TimeShift>-2</TimeShift></File>      <!-- recalage d'un seul fichier, optionnel -->
+      </Files>
+      <Channels>                          <!-- dans l'ordre des colonnes -->
+        <Channel>
+          <Name>D1</Name><Unit>V</Unit>
+          <Offset>0</Offset><Gain>1</Gain>
+          <AcquisitionRangeMax>0.0128</AcquisitionRangeMax>  <!-- plage totale -->
+          <AdcZero>0</AdcZero>
+        </Channel>
+      </Channels>
+    </Group>
+  </AcquisitionGroups>
+
+  <VideoGroups>                           <!-- 1 groupe = 1 caméra ; plusieurs en simultané -->
+    <Group>
+      <Name>Top</Name>
+      <FrameRate>30</FrameRate>
+      <Files>
+        <File><FileName>top_001.avi</FileName><TStart>…</TStart><Duration>…</Duration>
+              <TimestampFile>top_001_Timers.txt</TimestampFile></File>   <!-- optionnel -->
+      </Files>
+    </Group>
+  </VideoGroups>
+
+  <GpsTracks>…</GpsTracks>                <!-- CSV lus sur place -->
+  <ConfigFile>…</ConfigFile>              <!-- configuration d'acquisition d'origine (.cfg), optionnel -->
+</Animal>
+```
+
+**Fuseau** : `<UtcOffset>` fait foi. Modifié (à la main ou dans *Fichier > Informations*), il
+change le fuseau sans changer les heures affichées ; données, vidéos et pistes restent alignées.
+
+**Recalage (resynchronisation).** `TStart` (et le fichier d'horodatage d'une vidéo) restent
+les heures d'origine ; la position utilisée est `heure d'origine + TimeShift du groupe +
+TimeShift du fichier`. Dans le navigateur : clic droit sur la ligne d'un groupe ou d'une
+caméra > *Déverrouiller*, puis glisser la ligne (Maj : un seul fichier), ou saisir le
+recalage ; *Revenir à la position d'origine* remet les recalages à 0. Pour une caméra,
+*Repère* puis *Caler le repère sur le curseur* aligne une image sur un instant des signaux.
+Les pistes de scorage suivent le groupe de référence (le premier groupe d'acquisition) ;
+recaler un autre groupe ou une caméra ne les déplace pas. En rouge dans le navigateur :
+deux fichiers d'un même groupe (ou d'une même caméra) qui se superposent.
+
+**Conversion en unités physiques**
+
+    phys = ((ADC − AdcZero) × AcquisitionRangeMax / 2^bits − Offset) / Gain
+
+`bits` = 16, 24 ou 32 selon `AcquisitionType` (pour `float32` : `phys = (valeur − Offset) / Gain`).
+
+**Vidéos et fichier d'horodatage.** S'il existe un fichier d'horodatage (`<TimestampFile>`, ou
+`<vidéo>_Timers.txt` à côté de la vidéo), il fait foi : la vidéo commence à la **première date
+du fichier** et chaque image est affichée à sa propre heure. Sinon : `TStart` et la fréquence
+d'images. Formats lus : SlipAnalysis (`TimerCnt  ImageBuff  Image TimeStamp …`, « No Date »
+interpolé) et StreamPix / ViewPoint / PiCamera (2 lignes d'en-tête, puis `n°  date`), dates
+`yyyy-mm-dd_HH-MM-SS.FFF` en heure murale (fuseau de l'enregistrement).
+
+## Pistes de scorage (`Events/`)
+
+Trois types, un fichier TSV UTF-8 chacun. Les lignes `#` du début décrivent la piste ;
+viennent ensuite l'en-tête de colonnes et les données.
+
+```
+# PySleep events 1                       (events | markers | epochs)
+# name	Breathing
+# recording	3f2a…                            <Id> du .exp propriétaire (plusieurs .exp par dossier)
+# source	\\serveur\…\test.boris           fichier d'origine d'un import (informatif)
+# tstart	2026-01-24T11:50:00.566+01:00    origine des temps de la piste
+# display	band                             (events) all | channel | band
+# allow_overlap	true                     (events)
+# state	1	breathing	b	#ff0000	description	catégorie
+start_s	end_s	code	label	comment	start_time	channel
+529342.5420	529344.2750	1	breathing		2026-01-30T14:52:23.108+01:00
+```
+
+Les champs des `# state` (code, libellé, touche, couleur, description, catégorie) sont
+échappés (`\n`, `\\`). Les autres lignes `#` d'un import (offset BORIS…) sont conservées.
+
+* **Événements** (`.events.tsv`) : intervalles `[start_s, end_s)` en s depuis `tstart` ;
+  `channel` = voie(s) concernée(s), séparées par `,`, vide = toutes.
+* **Marqueurs** (`.markers.tsv`) : instants ; colonnes `time_s code label comment time`.
+* **Hypnogrammes** (`.epochs.tsv`) : l'en-tête ajoute `# epoch` (s), `# rate` (valeurs/s),
+  `# dtype` (int16…) et `# default` ; les lignes listent les fichiers binaires
+  (`file  tstart  n`, chemin relatif au `.epochs.tsv`). Chaque binaire (`.H`) contient une
+  valeur toutes les `1/rate` s et commence au premier multiple de l'époque sur une grille
+  ancrée à minuit : les grilles de tous les fichiers et de tous les jours coïncident.
+
+`label`, `start_time` et `time` sont informatifs (recalculés à chaque sauvegarde).
+Un fichier n'est jamais écrasé par une nouvelle piste (suffixe `_2`, `_v2`…). Une piste
+retirée part dans `Events/Deleted/` à l'enregistrement.
+
+## Imports et anciens fichiers
+
+* `.exp` v1 (SlipAnalysis) : lu, jamais modifié ; l'enregistrement propose un `.exp` v3 à côté.
+* `.exp` v2 : lu, puis migré en v3 au premier enregistrement (copie `<nom>.exp.v2.bak`) ;
+  ses pistes sont réécrites dans `Events/` (les `.H` existants sont référencés sur place).
+* Imports BORIS, `.mat` SlipAnalysis, hypnogrammes d'un autre `.exp` : convertis en pistes
+  PySleep dans `Events/` ; les fichiers d'origine ne sont pas modifiés.
+* Aucun fichier de données (`.bin`, vidéos, `.H` d'origine) n'est déplacé ni copié.
