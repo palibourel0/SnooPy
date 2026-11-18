@@ -321,6 +321,17 @@ Un code modifié l'est aussi dans les données déjà scorées. Rien n'est appli
 
 ![Définitions des événements](manual/img/eventdefs.png)
 
+**Charger une définition ▾** :
+- *Nouvelle piste avec cette définition* : une définition de la bibliothèque, ou
+  *Depuis un fichier…* (`.psstates`), ajoute **une nouvelle ligne à gauche** : une
+  nouvelle piste (type, nom et, pour un hypnogramme, durée d'époque demandés) avec ces
+  états, modifiables tout de suite. Elle est créée à *OK* / *Appliquer* (*Annuler* : rien
+  n'est créé) ; l'hypnogramme actif ne change pas.
+- *Remplacer les états de « piste »* : remplace les états de la piste choisie à gauche
+  par une définition, un fichier ou les états d'une autre piste (les codes identiques
+  gardent le lien avec les données déjà scorées).
+- *Supprimer une définition* : la retire de la bibliothèque.
+
 **Définition de piste ≠ préréglage.** Les états d'une piste sont enregistrés **dans son
 fichier** (local à l'enregistrement). Un **préréglage** est une liste d'états mise dans
 la bibliothèque de PySleep pour créer d'autres pistes sur d'autres enregistrements :
@@ -348,7 +359,7 @@ transporter sur un autre PC.
   importée qu'une fois ; un fichier illisible est signalé et ignoré.
 
 ### 7.9 Exporter le scorage
-**Scorage ▸ Exporter ▸ Toutes les pistes (.csv, format BORIS)…** : toutes les pistes
+**Scorage ▸ Exporter ▸ Exporter les pistes…** (*Scoring ▸ Export ▸ Export tracks…*) : toutes les pistes
 cochées dans **un seul fichier CSV**, avec les colonnes des exports d'événements BORIS
 (*Behavior*, *Behavior type*, *Start (s)*, *Stop (s)*, *Start abs*, *Stop abs*…) :
 
