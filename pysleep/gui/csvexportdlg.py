@@ -1,4 +1,4 @@
-"""Scorage ▸ Exporter ▸ Toutes les pistes (.csv, format BORIS)… : choix des pistes et du
+"""Scorage ▸ Exporter ▸ Exporter les pistes… (CSV au format BORIS) : choix des pistes et du
 fichier ; hypnogrammes exportés par épisodes (voir pysleep.io.csvexport)."""
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class ExportCsvDialog(QDialog):
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
         self.ctx, self.rec = ctx, ctx.rec
-        self.setWindowTitle(tr("Exporter les pistes (.csv, format BORIS)"))
+        self.setWindowTitle(tr("Exporter les pistes"))
         self.tracks = [t for t in self.rec.tracks if t.kind in TRACK_TYPE]
         self.table = QTableWidget(len(self.tracks), 3)
         self.table.setHorizontalHeaderLabels([tr("Piste"), tr("Type"), tr("Lignes")])

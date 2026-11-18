@@ -404,7 +404,7 @@ class MainWindow(QMainWindow):
                      .import_boris_csv_dialog(sc, self))
         em = m.addMenu(tr("Exporter"))
         em.setEnabled(bool(sc.tracks))
-        em.addAction(tr("Toutes les pistes (.csv, format BORIS)…"),
+        em.addAction(tr("Exporter les pistes…"),
                      lambda: __import__("pysleep.gui.csvexportdlg", fromlist=["x"]).export_csv_dialog(self.ctx, self))
         # nouvelle piste, renommer, époque, propriétés, décalage, dupliquer, supprimer
         m.addAction(tr("Gestionnaire des pistes d'événements…") + "\tCtrl+T", lambda: TrackManager(sc, self).exec())
