@@ -216,7 +216,9 @@ class ImportDialog(QDialog):
         if not out:
             return
         if os.path.exists(out) and QMessageBox.question(
-                self, tr("Importer"), f"{out}\n\n{tr('existe déjà. Le remplacer ?')}") != QMessageBox.Yes:
+                self, tr("Importer"), f"{out}\n\n{tr('existe déjà. Le remplacer ?')}\n\n"
+                + tr("Le scorage (dossier Events) et l'analyse (.pysleep) restent rattachés au fichier remplacé.")) \
+                != QMessageBox.Yes:
             return
         vids = self._video_items()                       # [(chemin, groupe vidéo)]
         try:

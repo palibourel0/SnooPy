@@ -1,7 +1,7 @@
 """Import du CSV d'événements BORIS (heures absolues corrigées)."""
 from datetime import datetime, timedelta, timezone
 
-from pysleep.io.boriscsv import behaviors, import_rows, read_boris_csv
+from pysleep.io.boriscsv import behaviors, import_rows, merge_boris_csv, read_boris_csv, read_many
 from pysleep.scoring.tracks import EventTrack, MarkerTrack, State
 
 TZ = timezone(timedelta(hours=1))
@@ -35,7 +35,7 @@ def test_read_and_import_new_tracks(tmp_path):
     assert bs["breathing"][1:4] == ("STATE", 2, "b") and bs["movement"][1] == "POINT"
     ev, mk = EventTrack("BORIS"), MarkerTrack("BORIS markers")
     st = import_rows(_Rec(), d, ev, mk)
-    assert st == {"states": 2, "points": 1, "outside": 1}            # la 2e respiration est après l'enregistrement
+    assert st == {"states": 2, "points": 1, "outside": 1, "created": 3}   # 2e respiration : après l'enregistrement
     eyes = next(s for s in ev.states if s.label == "eyesopened")
     assert eyes.key == "e" and eyes.description.startswith("When at least")
     e = next(x for x in ev.events if x.code == eyes.code)
@@ -50,3 +50,43 @@ def test_import_into_existing_track_reuses_states(tmp_path):
     assert [e.code for e in ev.events if e.code == 5]                 # même nom -> même état
     eyes = next(s for s in ev.states if s.label == "eyesopened")
     assert eyes.code == 7 and eyes.key == ""                          # touche « e » déjà prise
+
+
+def test_several_files_into_one_track_all_states_created(tmp_path):
+    """Plusieurs exports -> mêmes pistes ; les états de TOUS les fichiers sont créés,
+    même un comportement absent du 1er fichier, avec l'éthogramme du fichier qui le décrit."""
+    a = _csv(tmp_path)
+    b = tmp_path / "obs2_events.csv"
+    b.write_text(HEAD +
+                 "o2,eyesopened,Not defined,STATE,1,2,,,State event,e,When at least one eye is opened,"
+                 "2026-01-30 08:20:00.000000,2026-01-30 08:21:00.000000\n"
+                 "o2,yawning,Mouth,STATE,1,2,,,State event,y,mouth wide open,"
+                 "2026-01-30 08:30:00.000000,2026-01-30 08:30:05.000000\n"
+                 "o2,head shake,Not defined,POINT,1,1,,,Point event,,,"
+                 "2026-01-30 08:31:00.000000,2026-01-30 08:31:00.000000\n"
+                 "o1,breathing,Not defined,STATE,19.4,21.1,,,State event,b,one nostril opened,"   # doublon de a
+                 "2026-01-30 08:13:56.804000,2026-01-30 08:13:58.523000\n", encoding="utf-8")
+    d = read_many([str(a), str(b), str(a)])                           # fichier choisi deux fois : ignoré
+    assert len(d.files()) == 2 and d.duplicates == 1 and d.observations == ["o1", "o2"]
+    assert len(d.rows) == 4 + 4 - 1
+    bs = {(x[0], x[1]): x for x in behaviors(d)}
+    assert set(bs) == {("eyesopened", "STATE"), ("movement", "POINT"), ("breathing", "STATE"),
+                       ("yawning", "STATE"), ("head shake", "POINT")}
+    assert bs[("yawning", "STATE")][3:6] == ("y", "mouth wide open", "Mouth")
+    ev, mk = EventTrack("BORIS"), MarkerTrack("BORIS markers")
+    st = import_rows(_Rec(), d, ev, mk)
+    assert {s.label for s in ev.states} == {"eyesopened", "breathing", "yawning"}
+    assert {s.label for s in mk.states} == {"movement", "head shake"}
+    assert st["created"] == 5 and st["states"] == 4 and st["points"] == 2
+    assert len({s.code for s in ev.states}) == 3 and len({s.key for s in ev.states if s.key}) == 3
+    assert "obs2_events.csv" in ev.source and "obs_events" in ev.source
+    # importer à nouveau dans la même piste : aucune définition en double
+    st2 = import_rows(_Rec(), merge_boris_csv([read_boris_csv(str(b))]), ev, mk)
+    assert st2["created"] == 0 and len(ev.states) == 3
+
+
+def test_keep_by_name_and_type(tmp_path):
+    d = read_boris_csv(str(_csv(tmp_path)))
+    ev, mk = EventTrack("E"), MarkerTrack("M")
+    import_rows(_Rec(), d, ev, mk, keep={("breathing", "STATE")})
+    assert [s.label for s in ev.states] == ["breathing"] and not mk.states

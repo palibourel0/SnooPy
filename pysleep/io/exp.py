@@ -734,6 +734,15 @@ def events_dir(rec_or_path) -> str:
     return os.path.join(os.path.dirname(os.path.abspath(p)), DIR_EVENTS)
 
 
+def read_exp_id(path: str) -> str:
+    """<Id> d'un .exp existant ("" si absent ou illisible) : à garder quand on le remplace,
+    sinon les pistes de Events/ (qui portent cet identifiant) ne s'y rattachent plus."""
+    try:
+        return _txt(ET.parse(path).getroot(), "Id") or ""
+    except (OSError, ET.ParseError):
+        return ""
+
+
 def owner_id(rec: Recording) -> str:
     """Identifiant inscrit dans les pistes : <Id> du .exp ; EDF : son nom de fichier."""
     if not rec.meta.get("id"):

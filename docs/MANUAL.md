@@ -72,6 +72,9 @@ disposition et la recharge ; *Réinitialiser la disposition* revient à celle pa
 rouvre les derniers fichiers. À la réouverture, PySleep retrouve la vue, les réglages des
 voies, les groupes d'affichage et les pistes de scorage.
 
+**Fichier ▸ Fermer l'enregistrement** (Ctrl+W) : propose d'enregistrer le scorage
+modifié, mémorise la vue, puis laisse une fenêtre vide (comme au démarrage).
+
 ### 4.2 Importer des données Phynitty (.bin + .cfg)
 **Fichier ▸ Importer (Phynitty : .bin + .cfg)…** (Ctrl+I) crée un `.exp` v2 :
 
@@ -85,6 +88,13 @@ voies, les groupes d'affichage et les pistes de scorage.
    *Groupe par défaut* sert quand le nom ne dit rien.
 3. **Fichier .exp v2 créé** : proposé à la racine commune des fichiers. Option : créer un
    hypnogramme vide (durée d'époque), ouvrir après l'import.
+
+L'import **crée toujours un `.exp`** : il n'ajoute rien à l'enregistrement ouvert. Le nom
+proposé dépend des données (`<préfixe>_<date de début>.exp`) : d'autres `.bin` donnent un
+autre `.exp`. Réimporter les mêmes données propose de **remplacer** le `.exp` existant ;
+il garde alors son identifiant, donc le scorage déjà fait (`Events/`) et l'analyse
+(`.pysleep`) restent rattachés. Les réglages faits depuis dans *Informations sur
+l'enregistrement* et les recalages vidéo du `.exp` remplacé sont, eux, repris de zéro.
 
 ### 4.3 Convertir un ancien .exp (SlipAnalysis v1)
 **Fichier ▸ Convertir un ancien EXP (v1)…** : choisir ce que l'on reprend (vidéos,
@@ -157,6 +167,8 @@ d'acquisition (les trous sont visibles) et une ligne par caméra.
 - **Zone claire** = fenêtre affichée : la glisser déplace la vue ; tirer un bord l'étire
   (Ctrl + glisser si la zone est étroite).
 - **Clic** : centrer la vue ; **molette** : zoom de la frise ; **double-clic** : tout voir.
+- **Hauteur** : tirer le bord du panneau ; les lignes s'étirent (minimum : la hauteur
+  naturelle du contenu).
 - **Clic droit ▸ Ajouter une ligne…** (ou **Vue ▸ Navigateur**) : ajouter une ligne
   d'aperçu (temps-fréquence de toute une voie, ou une voie en courbe / en code couleur :
   température, lumière…), choisir quelles pistes y figurent, *Options du navigateur…*.
@@ -322,7 +334,13 @@ transporter sur un autre PC.
   événements, « Point » → marqueurs ; « time offset » lu dans le fuseau choisi, décalage
   par observation. Les observations hors de l'enregistrement sont signalées.
 - **Événements BORIS (.csv)…** : export « aggregated events » de BORIS avec heures
-  absolues ; vers une piste nouvelle ou existante.
+  absolues ; vers une piste nouvelle ou existante. **Plusieurs fichiers d'un coup**
+  (Ctrl / Maj + clic dans le sélecteur, ex. une observation par fichier) : ils vont dans
+  **les mêmes pistes**. Les états sont l'union des comportements de tous les fichiers
+  (un comportement présent dans un seul fichier a aussi sa définition ; touche et
+  description prises dans le fichier qui les donne) ; la colonne *Fichiers* indique dans
+  combien de fichiers chacun apparaît. Une ligne identique dans deux fichiers n'est
+  importée qu'une fois ; un fichier illisible est signalé et ignoré.
 
 ### 7.9 Enregistrer
 **Ctrl + S** (*Scorage ▸ Enregistrer le scorage*) écrit les pistes modifiées dans
@@ -339,6 +357,21 @@ transporter sur un autre PC.
   *Fichier ▸ Options ▸ Général ▸ Lecture* : le curseur avance (la page tourne au bord)
   ou la page défile.
 - Le décodage ne ralentit jamais le scorage : la vidéo saute au dernier instant demandé.
+
+**Réglages de chaque caméra** — la barre au-dessus de chaque image :
+
+| Commande | Effet |
+|---|---|
+| ☑ nom de la caméra | afficher / masquer cette caméra (une caméra masquée n'est pas décodée) |
+| ☀ | luminosité |
+| ◐ | contraste |
+| − ×1 + | zoom (jusqu'à ×8) |
+| ↺ | image d'origine (zoom, luminosité, contraste) |
+
+Sur l'image : **molette** = zoom autour de la souris, **glisser** = déplacer l'image
+zoomée, **double-clic** = image entière ; clic droit ▸ *Réinitialiser l'image* /
+*Masquer cette caméra*. Ces réglages sont mémorisés par caméra dans le `.pysleep`
+(retrouvés à la réouverture) et dans les layouts (*Fichier ▸ Layout*).
 
 ## 9. Synchroniser vidéo et signaux
 
@@ -450,6 +483,7 @@ sont propres à chaque PC ; pour les transporter, exporter / importer les prér�
 | Touches | Action |
 |---|---|
 | Ctrl+O / Ctrl+I | ouvrir / importer Phynitty |
+| Ctrl+W | fermer l'enregistrement |
 | Ctrl+Maj+I | informations sur l'enregistrement |
 | Ctrl+Maj+S | enregistrer la vue |
 | Ctrl+L / Ctrl+Maj+L | charger / enregistrer un layout |

@@ -265,10 +265,12 @@ def plan_import(folder, cfg_path) -> ImportPlan:
 
 
 def write_import(plan: ImportPlan, exp_path, video_files=(), video_group="Camera",
-                 name="", hypnogram_epoch=None, cfg_path=""):
+                 name="", hypnogram_epoch=None, cfg_path="", keep_id=True):
     """Écrit le .exp v2. Les fichiers (.bin, vidéos, .cfg) ne sont jamais déplacés
-    ni copiés : le .exp mémorise leur chemin (relatif au .exp quand c'est possible)."""
-    from .exp import load_exp, new_epoch_track, save_exp, write_exp_v2, VideoFile, VideoGroup
+    ni copiés : le .exp mémorise leur chemin (relatif au .exp quand c'est possible).
+    Un .exp remplacé garde son identifiant (keep_id) : le scorage de Events/ reste rattaché."""
+    from .exp import load_exp, new_epoch_track, read_exp_id, save_exp, write_exp_v2, VideoFile, VideoGroup
+    rec_id = read_exp_id(exp_path) if keep_id and os.path.exists(exp_path) else ""
     exp_dir = os.path.dirname(os.path.abspath(exp_path))
 
     groups = []
@@ -281,7 +283,7 @@ def write_import(plan: ImportPlan, exp_path, video_files=(), video_group="Camera
                           "Duration": os.path.getsize(p) / nb / gc.fs * 1000})
         groups.append({"Name": gc.name, "SamplingRate": gc.fs, "AcquisitionType": gc.dtype,
                        "NbChan": len(gc.channels), "Files": files, "Channels": gc.channels})
-    write_exp_v2(exp_path, groups, name=name or plan.prefix, config_file=cfg_path)
+    write_exp_v2(exp_path, groups, name=name or plan.prefix, config_file=cfg_path, rec_id=rec_id)
     rec = load_exp(exp_path)
     if video_files:
         # chaque vidéo : un chemin, ou (chemin, groupe vidéo) ; un groupe par nom (caméra)
