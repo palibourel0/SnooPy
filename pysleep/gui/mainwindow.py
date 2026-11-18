@@ -402,6 +402,10 @@ class MainWindow(QMainWindow):
         im.addAction(tr("Projet BORIS (.boris)…"), lambda: self._import_boris())
         im.addAction(tr("Événements BORIS (.csv)…"), lambda: __import__("pysleep.gui.boriscsvdlg", fromlist=["x"])
                      .import_boris_csv_dialog(sc, self))
+        em = m.addMenu(tr("Exporter"))
+        em.setEnabled(bool(sc.tracks))
+        em.addAction(tr("Toutes les pistes (.csv, format BORIS)…"),
+                     lambda: __import__("pysleep.gui.csvexportdlg", fromlist=["x"]).export_csv_dialog(self.ctx, self))
         # nouvelle piste, renommer, époque, propriétés, décalage, dupliquer, supprimer
         m.addAction(tr("Gestionnaire des pistes d'événements…") + "\tCtrl+T", lambda: TrackManager(sc, self).exec())
         a = m.addAction(tr("Définitions des événements…"), self.event_definitions)
@@ -760,6 +764,7 @@ class MainWindow(QMainWindow):
         self._restore_missing_groups()
         self.ctx.set_cursor(float(sess.get("cursor", t0)))
         self.nav.hidden_tracks = set(sess.get("nav_hidden_tracks", []))
+        self.nav.heights = {k: int(v) for k, v in (sess.get("nav_heights") or {}).items()}
         self.ctx.trace_hidden_tracks = set(sess.get("trace_hidden_tracks", []))
         self.ctx.tracksChanged.emit()
         self.nav.set_rows(sess.get("nav_rows", []))
@@ -835,6 +840,7 @@ class MainWindow(QMainWindow):
                 "nav_hidden_tracks": sorted(self.nav.hidden_tracks),
                 "trace_hidden_tracks": sorted(self.ctx.trace_hidden_tracks),
                 "nav_rows": self.nav.rows_to_json(),
+                "nav_heights": dict(self.nav.heights),
                 "sync_pairs": self.ctx.sync.to_json(),
                 "video": self._video_settings(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),

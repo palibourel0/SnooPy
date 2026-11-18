@@ -169,6 +169,11 @@ d'acquisition (les trous sont visibles) et une ligne par caméra.
 - **Clic** : centrer la vue ; **molette** : zoom de la frise ; **double-clic** : tout voir.
 - **Hauteur** : tirer le bord du panneau ; les lignes s'étirent (minimum : la hauteur
   naturelle du contenu).
+- **Hauteur de chaque ligne** : clic droit ▸ *Hauteur des lignes…* (ou *Vue ▸ Navigateur*) :
+  une hauteur en px par ligne (bandeau et marches de chaque hypnogramme, chaque piste
+  d'événements / marqueurs, fichiers de données, vidéos), appliquée en direct ;
+  *Hauteurs par défaut* revient à 16 px par piste. Utile pour une piste dont les états
+  se chevauchent (un état par tranche de hauteur). Mémorisé avec la vue (`.pysleep`).
 - **Clic droit ▸ Ajouter une ligne…** (ou **Vue ▸ Navigateur**) : ajouter une ligne
   d'aperçu (temps-fréquence de toute une voie, ou une voie en courbe / en code couleur :
   température, lumière…), choisir quelles pistes y figurent, *Options du navigateur…*.
@@ -342,7 +347,23 @@ transporter sur un autre PC.
   combien de fichiers chacun apparaît. Une ligne identique dans deux fichiers n'est
   importée qu'une fois ; un fichier illisible est signalé et ignoré.
 
-### 7.9 Enregistrer
+### 7.9 Exporter le scorage
+**Scorage ▸ Exporter ▸ Toutes les pistes (.csv, format BORIS)…** : toutes les pistes
+cochées dans **un seul fichier CSV**, avec les colonnes des exports d'événements BORIS
+(*Behavior*, *Behavior type*, *Start (s)*, *Stop (s)*, *Start abs*, *Stop abs*…) :
+
+- **hypnogrammes** : une ligne par **épisode** (époques consécutives de même état
+  regroupées), pas une ligne par époque ; colonne *Epochs* = nombre d'époques (une
+  fraction si l'hypnogramme est à la seconde et change d'état en cours d'époque). Les
+  époques non scorées sont omises, sauf si la case est cochée ;
+- **événements** : une ligne `STATE` (début, fin, commentaire, voie) ;
+- **marqueurs** : une ligne `POINT` (début = fin).
+
+*Subject* = nom de la piste, *Observation id* = nom de l'enregistrement, *Track type* =
+hypnogram / events / markers. Les heures absolues sont celles de l'enregistrement : le
+fichier se relit par *Importer ▸ Événements BORIS (.csv)*, et s'ouvre dans Excel ou R.
+
+### 7.10 Enregistrer
 **Ctrl + S** (*Scorage ▸ Enregistrer le scorage*) écrit les pistes modifiées dans
 `Events/`. PySleep demande à la fermeture s'il reste du scorage non enregistré.
 
