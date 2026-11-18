@@ -46,6 +46,7 @@ Scorage : touche d'un état = scorer l'époque puis avancer · Alt+E : fenêtre 
 
 WINDOWS = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800, 3600, 2 * 3600, 4 * 3600, 8 * 3600,
            12 * 3600, 24 * 3600, 48 * 3600]
+_WINDOWS = []          # fenêtres recréées par Fichier ▸ Fermer (référence Python)
 AREAS = {"left": Qt.LeftDockWidgetArea, "right": Qt.RightDockWidgetArea,
          "bottom": Qt.BottomDockWidgetArea, "top": Qt.TopDockWidgetArea}
 
@@ -231,6 +232,9 @@ class MainWindow(QMainWindow):
         # --- File
         m = mb.addMenu(tr("Fichier"))
         m.addAction(self._act(tr("Ouvrir…"), self.open_dialog, "Ctrl+O"))
+        self.close_act = self._act(tr("Fermer l'enregistrement"), self.close_file, "Ctrl+W")
+        m.addAction(self.close_act)
+        m.aboutToShow.connect(lambda: self.close_act.setEnabled(self.ctx.rec is not None))
         m.addAction(self._act(tr("Importer (Phynitty : .bin + .cfg)…"), self.import_dialog, "Ctrl+I"))
         m.addAction(self._act(tr("Vidéos (ajouter / retirer)…"), self.add_videos_dialog))
         m.addAction(self._act(tr("Convertir d'anciens EXP (v1)…"), self.convert_dialog))
@@ -564,7 +568,20 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ layouts (montages)
     def layout_json(self):
         return {"pysleep_layout": 1, "lanes": lanes_to_json(self.ctx.lanes),
-                "groups": [g.to_json() for g in self.ctx.groups], "clip": self.trace.clip}
+                "groups": [g.to_json() for g in self.ctx.groups], "clip": self.trace.clip,
+                "video": self._video_settings()}
+
+    def _video_settings(self, data=None):
+        """Réglages d'image par caméra (visible, zoom, luminosité, contraste) : lus sans
+        argument ; appliqués avec `data` ({nom de caméra: réglages})."""
+        d = self.docks.get("VideoPanel")
+        vp = d.widget() if d is not None else None
+        if vp is None or not hasattr(vp, "settings_json"):
+            return {}
+        if data is None:
+            return vp.settings_json()
+        vp.apply_settings(data)
+        return data
 
     def save_layout(self):
         if self.ctx.rec is None:
@@ -607,6 +624,8 @@ class MainWindow(QMainWindow):
         self.ctx.selected = []
         self.trace.clip = bool(data.get("clip", True))
         self.clip_act.setChecked(self.trace.clip)
+        if "video" in data:                                  # layouts anciens : vidéos inchangées
+            self._video_settings(data["video"])
         self.trace.invalidate()
         self.ctx.channelsChanged.emit()
         self.ctx.selectionChanged.emit()
@@ -745,6 +764,7 @@ class MainWindow(QMainWindow):
         self.ctx.tracksChanged.emit()
         self.nav.set_rows(sess.get("nav_rows", []))
         self.ctx.sync.load(sess.get("sync_pairs", []))
+        self._video_settings(sess.get("video", {}))
         if sess.get("state"):
             self.restoreState(QByteArray(base64.b64decode(sess["state"])))
             QTimer.singleShot(0, self.nav.apply_height)
@@ -761,6 +781,26 @@ class MainWindow(QMainWindow):
             info += f" · {tr('début')} {rec.start:%d/%m/%Y %H:%M:%S}"
         self.lbl_file.setText(info)
         self._update_progress()
+
+    def close_file(self):
+        """Fichier ▸ Fermer l'enregistrement : propose d'enregistrer le scorage, mémorise la vue,
+        puis remplace la fenêtre par une fenêtre vide (comme au démarrage) — aucun panneau ne
+        garde de données de l'enregistrement fermé."""
+        if self.ctx.rec is None:
+            return False
+        if not self._maybe_save_scoring():
+            return False
+        self.save_view()
+        new = MainWindow()
+        _WINDOWS.append(new)                              # garde la nouvelle fenêtre en vie
+        new.setGeometry(self.geometry())
+        new.showMaximized() if self.isMaximized() else new.show()
+        self._closing_for_new = True                      # pas de 2e question à la fermeture
+        self.close()
+        if self in _WINDOWS:
+            _WINDOWS.remove(self)
+        self.deleteLater()
+        return True
 
     @staticmethod
     def _track_key(rec, t):
@@ -796,6 +836,7 @@ class MainWindow(QMainWindow):
                 "trace_hidden_tracks": sorted(self.ctx.trace_hidden_tracks),
                 "nav_rows": self.nav.rows_to_json(),
                 "sync_pairs": self.ctx.sync.to_json(),
+                "video": self._video_settings(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),
                 "geometry": base64.b64encode(bytes(self.saveGeometry())).decode()}
         p = save_session(rec.path, data)
@@ -1390,9 +1431,10 @@ class MainWindow(QMainWindow):
                 break
 
     def closeEvent(self, e):
-        if not self._maybe_save_scoring():
-            e.ignore()
-            return
-        self.save_view()
+        if not getattr(self, "_closing_for_new", False):     # (Fermer : déjà demandé et mémorisé)
+            if not self._maybe_save_scoring():
+                e.ignore()
+                return
+            self.save_view()
         self.ctx.close()
         super().closeEvent(e)

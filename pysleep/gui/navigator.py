@@ -947,30 +947,18 @@ class Navigator(QWidget):
         self._cache_static()                 # cache neuf, à la nouvelle échelle
 
     def apply_height(self):
-        """Hauteur fixe quand le navigateur est seul dans son dock ; libre quand il est
-        regroupé en onglets avec d'autres panneaux (sinon il bloque la hauteur du groupe)."""
-        from PySide6.QtWidgets import QDockWidget, QMainWindow, QSizePolicy
+        """Panneau toujours redimensionnable (tirer le bord du dock) : au minimum sa hauteur
+        naturelle (_h, ou _h_min avec des lignes d'aperçu) ; plus haut, les lignes s'étirent."""
+        from PySide6.QtWidgets import QSizePolicy
         h = getattr(self, "_h", 46)
-        dock, win = self.parent(), self.window()
-        tabbed = (isinstance(dock, QDockWidget) and isinstance(win, QMainWindow)
-                  and not dock.isFloating() and bool(win.tabifiedDockWidgets(dock)))
-        if self.rows:                       # lignes d'aperçu : panneau redimensionnable
-            hmin = getattr(self, "_h_min", h)
-            self.plot.setMinimumHeight(hmin)
-            self.plot.setMaximumHeight(16777215)
-            self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
-            self.setMinimumHeight(hmin)
-            self.setMaximumHeight(16777215)
-            return
-        self._ov_scale = 1.0
-        self.plot.setFixedHeight(h)
-        if tabbed:
-            self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
-            self.setMinimumHeight(h)
-            self.setMaximumHeight(16777215)
-        else:
-            self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-            self.setFixedHeight(h)
+        hmin = getattr(self, "_h_min", h) if self.rows else h
+        if not self.rows:
+            self._ov_scale = 1.0
+        self.plot.setMinimumHeight(hmin)
+        self.plot.setMaximumHeight(16777215)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.setMinimumHeight(hmin)
+        self.setMaximumHeight(16777215)
 
     def sizeHint(self):
         from PySide6.QtCore import QSize

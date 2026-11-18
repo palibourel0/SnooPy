@@ -208,7 +208,8 @@ nav.remove_row(nav.rows[1])
 ok(len(nav.rows) == 2, "supprimer une ligne")
 nav.set_rows([])
 pump()
-ok(nav.maximumHeight() < 10000, "sans ligne d'aperçu : hauteur fixe compacte")
+ok(nav.minimumHeight() == nav._h and nav.maximumHeight() > 10000,
+   f"sans ligne d'aperçu : redimensionnable, au moins sa hauteur naturelle ({nav._h} px)")
 ctx.rec._tracks_meta_changed = False
 for t in ctx.rec.tracks:
     t.dirty = False

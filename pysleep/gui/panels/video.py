@@ -38,6 +38,7 @@ class _Decoder:
         self._open = {}                       # chemin -> (container, stream)
         self._last = {}                       # chemin -> temps (s) de la dernière image décodée
         self._iters = {}
+        self.opts = dict(DEFAULT_OPTS)        # réglages d'image (lus par le fil à chaque image)
         self.th = threading.Thread(target=self._run, daemon=True)
         self.th.start()
 
@@ -125,24 +126,175 @@ class _Decoder:
                 return None, tr("Fin du fichier vidéo")
             self._last[f.path] = (fr.time if fr.time is not None else local, fr)
         local = self._last[f.path][0]
+        return render_frame(fr, w, h, dict(self.opts)), f"{os.path.basename(f.path)} · {local:.2f} s{stamp}"
+
+
+# ---------------------------------------------------------------------------
+# réglages d'image par caméra : visible, zoom (+ centre), luminosité, contraste
+DEFAULT_OPTS = {"visible": True, "zoom": 1.0, "cx": 0.5, "cy": 0.5, "brightness": 0, "contrast": 100}
+ZOOM_MAX = 8.0
+
+
+def crop_rect(opts):
+    """Partie de l'image montrée, en coordonnées normalisées (x0, y0, largeur, hauteur)."""
+    z = min(max(float(opts.get("zoom", 1.0)), 1.0), ZOOM_MAX)
+    s = 1.0 / z
+    x0 = min(max(float(opts.get("cx", 0.5)) - s / 2, 0.0), 1.0 - s)
+    y0 = min(max(float(opts.get("cy", 0.5)) - s / 2, 0.0), 1.0 - s)
+    return x0, y0, s, s
+
+
+def _lut(opts):
+    """Table luminosité (−100…100) / contraste (%, 100 = inchangé) ; None si neutre."""
+    b, c = int(opts.get("brightness", 0)), int(opts.get("contrast", 100))
+    if b == 0 and c == 100:
+        return None
+    import numpy as np
+    x = np.arange(256, dtype=np.float32)
+    return np.clip((x - 128.0) * (c / 100.0) + 128.0 + b * 1.28, 0, 255).astype(np.uint8)
+
+
+def render_frame(fr, w, h, opts):
+    """Image PyAV -> QImage tenant dans w × h : zoom (recadrage), luminosité, contraste."""
+    import numpy as np
+    x0, y0, sw, sh = crop_rect(opts)
+    if sw >= 0.999:
         # mise à l'échelle par FFmpeg (bien plus rapide qu'en Qt), proportions conservées
         k = min(w / fr.width, h / fr.height, 1.0)
         rgb = fr.reformat(width=max(2, int(fr.width * k)) // 2 * 2, height=max(2, int(fr.height * k)) // 2 * 2,
                           format="rgb24").to_ndarray()
-        import numpy as np
-        rgb = np.ascontiguousarray(rgb)                  # lignes FFmpeg parfois alignées (padding)
-        hh, ww, _ = rgb.shape
-        img = QImage(rgb.data, ww, hh, 3 * ww, QImage.Format_RGB888).copy()
-        return img, f"{os.path.basename(f.path)} · {local:.2f} s{stamp}"
+    else:                                               # zoom : recadrage à la résolution d'origine
+        full = fr.to_ndarray(format="rgb24")
+        H, W = full.shape[:2]
+        a, b = int(round(x0 * W)), int(round(y0 * H))
+        rgb = full[b:b + max(2, int(round(sh * H))), a:a + max(2, int(round(sw * W)))]
+    lut = _lut(opts)
+    if lut is not None:
+        rgb = lut[rgb]
+    rgb = np.ascontiguousarray(rgb)                     # lignes FFmpeg parfois alignées (padding)
+    hh, ww, _ = rgb.shape
+    img = QImage(rgb.data, ww, hh, 3 * ww, QImage.Format_RGB888).copy()
+    if sw < 0.999:
+        img = img.scaled(max(2, int(w)), max(2, int(h)), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    return img
 
 
 class _View(QLabel):
-    def __init__(self):
+    """Image d'une caméra. Molette = zoom autour de la souris ; glisser = déplacer l'image
+    zoomée ; double-clic = image entière."""
+
+    def __init__(self, panel=None, gi=0):
         super().__init__()
+        self.panel, self.gi = panel, gi
+        self._drag = None
         self.setAlignment(Qt.AlignCenter)
         self.setMinimumSize(80, 60)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.setStyleSheet(css("background:#000; color:#565f89;"))
+
+    def _uv(self, pos):
+        """Position de la souris dans l'image affichée (0…1), ou None hors image."""
+        pm = self.pixmap()
+        if pm is None or pm.isNull():
+            return None
+        pw, ph = pm.width(), pm.height()
+        u = (pos.x() - (self.width() - pw) / 2) / max(pw, 1)
+        v = (pos.y() - (self.height() - ph) / 2) / max(ph, 1)
+        return min(max(u, 0.0), 1.0), min(max(v, 0.0), 1.0)
+
+    def wheelEvent(self, ev):
+        if self.panel is None:
+            return super().wheelEvent(ev)
+        uv = self._uv(ev.position()) or (0.5, 0.5)
+        self.panel.zoom_at(self.gi, 1.25 if ev.angleDelta().y() > 0 else 1 / 1.25, *uv)
+        ev.accept()
+
+    def mousePressEvent(self, ev):
+        if ev.button() == Qt.LeftButton and self.panel is not None:
+            self._drag = ev.position()
+            self.setCursor(Qt.ClosedHandCursor)
+        super().mousePressEvent(ev)
+
+    def mouseMoveEvent(self, ev):
+        if self._drag is not None and self.panel is not None:
+            pm = self.pixmap()
+            if pm is not None and not pm.isNull():
+                d = ev.position() - self._drag
+                self._drag = ev.position()
+                self.panel.pan(self.gi, -d.x() / max(pm.width(), 1), -d.y() / max(pm.height(), 1))
+        super().mouseMoveEvent(ev)
+
+    def mouseReleaseEvent(self, ev):
+        self._drag = None
+        self.unsetCursor()
+        super().mouseReleaseEvent(ev)
+
+    def mouseDoubleClickEvent(self, ev):
+        if self.panel is not None:
+            self.panel.set_opts(self.gi, zoom=1.0, cx=0.5, cy=0.5)
+
+
+class _CamBar(QWidget):
+    """Barre d'une caméra, juste au-dessus de son image : visible, nom / état, luminosité,
+    contraste, zoom, réinitialiser."""
+
+    def __init__(self, panel, gi, name):
+        super().__init__()
+        from PySide6.QtWidgets import QCheckBox, QSlider
+        self.panel, self.gi = panel, gi
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.vis = QCheckBox(name)
+        self.vis.setChecked(True)
+        self.vis.setToolTip(tr("Afficher / masquer cette caméra"))
+        self.vis.setStyleSheet(css("color:#c0caf5; font-weight:bold;"))
+        self.vis.toggled.connect(lambda on: panel.set_opts(gi, visible=bool(on)))
+        self.info = QLabel()
+        self.info.setStyleSheet(css("color:#a9b1d6;"))
+        self.info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        lay.addWidget(self.vis)
+        lay.addWidget(self.info, 1)
+
+        def slider(lo, hi, tip, key, icon):
+            lab = QLabel(icon)
+            lab.setToolTip(tip)
+            s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi)
+            s.setFixedWidth(64)
+            s.setToolTip(tip)
+            s.valueChanged.connect(lambda v: panel.set_opts(gi, **{key: int(v)}))
+            lay.addWidget(lab)
+            lay.addWidget(s)
+            return s, lab
+        self.bright, lb = slider(-100, 100, tr("Luminosité"), "brightness", "☀")
+        self.contrast, lc = slider(20, 300, tr("Contraste"), "contrast", "◐")
+
+        def tb(text, tip, fn):
+            b = QToolButton(text=text)
+            b.setToolTip(tip)
+            b.setAutoRaise(True)
+            b.clicked.connect(fn)
+            lay.addWidget(b)
+            return b
+        bm = tb("−", tr("Dézoomer"), lambda: panel.zoom_at(gi, 1 / 1.25))
+        self.zoom = QLabel("×1")
+        self.zoom.setToolTip(tr("Zoom : molette sur l'image ; glisser = déplacer ; double-clic = image entière"))
+        lay.addWidget(self.zoom)
+        bp = tb("+", tr("Zoomer"), lambda: panel.zoom_at(gi, 1.25))
+        br = tb("↺", tr("Réinitialiser l'image (zoom, luminosité, contraste)"), lambda: panel.reset_opts(gi))
+        self._adjust = [lb, self.bright, lc, self.contrast, bm, self.zoom, bp, br]
+
+    def show_opts(self, o):
+        """Réglages -> widgets, sans renvoyer de signal."""
+        for wdg, v in ((self.vis, o["visible"]), (self.bright, o["brightness"]), (self.contrast, o["contrast"])):
+            wdg.blockSignals(True)
+            (wdg.setChecked if wdg is self.vis else wdg.setValue)(v)
+            wdg.blockSignals(False)
+        self.zoom.setText(f"×{o['zoom']:.2g}")
+        for wdg in self._adjust:
+            wdg.setEnabled(bool(o["visible"]))
+        self.bright.setToolTip(f"{tr('Luminosité')} : {o['brightness']:+d}")
+        self.contrast.setToolTip(f"{tr('Contraste')} : {o['contrast']} %")
 
 
 @register
@@ -226,19 +378,74 @@ class VideoPanel(Panel):
         groups = [g for g in getattr(rec, "videos", []) if g.files]
         self.empty.setVisible(not groups)
         for gi, g in enumerate(groups):
-            info = QLabel(g.name)
-            info.setStyleSheet(css("color:#a9b1d6;"))
-            v = _View()
+            bar = _CamBar(self, gi, g.name)
+            v = _View(self, gi)
             v.setContextMenuPolicy(Qt.CustomContextMenu)
             v.customContextMenuRequested.connect(lambda _p, gi=gi: self._video_menu(gi))
-            self.box.addWidget(info)
+            self.box.addWidget(bar)
             self.box.addWidget(v, 1)
-            self.infos.append(info)
+            self.infos.append(bar)
             self.views.append(v)
             self.decoders.append(_Decoder(gi, g, self.bridge))
+            bar.show_opts(self.decoders[gi].opts)
         if groups:
             self.ctx.panelRequested.emit(type(self).__name__)
             self._pending.start()
+
+    # --- réglages d'image par caméra (mémorisés dans le .pysleep et les layouts)
+    def set_opts(self, gi, **kw):
+        if gi >= len(self.decoders):
+            return
+        d = self.decoders[gi]
+        o = dict(d.opts)
+        o.update(kw)
+        o["zoom"] = min(max(float(o["zoom"]), 1.0), ZOOM_MAX)
+        x0, y0, s, _s = crop_rect(o)                    # centre ramené dans l'image
+        o["cx"], o["cy"] = x0 + s / 2, y0 + s / 2
+        d.opts = o
+        self.views[gi].setVisible(bool(o["visible"]))
+        self.infos[gi].show_opts(o)
+        self._pending.start()
+
+    def reset_opts(self, gi):
+        self.set_opts(gi, **{k: v for k, v in DEFAULT_OPTS.items() if k != "visible"})
+
+    def zoom_at(self, gi, factor, u=0.5, v=0.5):
+        """Zoom ×factor en gardant sous la souris (u, v : position dans l'image affichée)
+        le même point de la vidéo."""
+        if gi >= len(self.decoders):
+            return
+        o = self.decoders[gi].opts
+        x0, y0, s, _s = crop_rect(o)
+        fx, fy = x0 + u * s, y0 + v * s                  # point de la vidéo sous la souris
+        z = min(max(o["zoom"] * factor, 1.0), ZOOM_MAX)
+        s2 = 1.0 / z
+        self.set_opts(gi, zoom=z, cx=fx - u * s2 + s2 / 2, cy=fy - v * s2 + s2 / 2)
+
+    def pan(self, gi, du, dv):
+        """Déplace l'image zoomée (du, dv : fraction de l'image affichée)."""
+        o = self.decoders[gi].opts
+        if o["zoom"] <= 1.0:
+            return
+        s = 1.0 / o["zoom"]
+        self.set_opts(gi, cx=o["cx"] + du * s, cy=o["cy"] + dv * s)
+
+    def settings_json(self):
+        """{nom de caméra: réglages} (seulement ceux qui diffèrent des réglages par défaut)."""
+        out = {}
+        for d in self.decoders:
+            o = {k: v for k, v in d.opts.items() if DEFAULT_OPTS.get(k) != v}
+            if o:
+                out[d.group.name] = o
+        return out
+
+    def apply_settings(self, data):
+        """Réglages mémorisés (par nom de caméra) ; caméra absente : réglages par défaut."""
+        data = data if isinstance(data, dict) else {}
+        for gi, d in enumerate(self.decoders):
+            o = dict(DEFAULT_OPTS)
+            o.update({k: v for k, v in (data.get(d.group.name) or {}).items() if k in DEFAULT_OPTS})
+            self.set_opts(gi, **o)
 
     def _video_menu(self, gi):
         from PySide6.QtGui import QCursor
@@ -249,6 +456,9 @@ class VideoPanel(Panel):
         a = m.addAction("⟷ " + tr("Synchro : marquer cette image"), lambda: self.ctx.sync.add_video(*vp))
         a.setEnabled(vp is not None)
         m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.ctx.sync.dialogRequested.emit)
+        m.addSeparator()
+        m.addAction(tr("Réinitialiser l'image (zoom, luminosité, contraste)"), lambda: self.reset_opts(gi))
+        m.addAction(tr("Masquer cette caméra"), lambda: self.set_opts(gi, visible=False))
         m.exec(QCursor.pos())
 
     def video_time(self):
@@ -296,7 +506,8 @@ class VideoPanel(Panel):
         t = self.video_time()
         self.clock.setText(fmt_clock(self.ctx.rec.start, t) if self.ctx.rec is not None else "")
         for d, v in zip(self.decoders, self.views):
-            d.request(t, max(16, v.width()), max(16, v.height()))
+            if d.opts.get("visible", True):              # caméra masquée : rien à décoder
+                d.request(t, max(16, v.width()), max(16, v.height()))
 
     def _show(self, gi, img, txt):
         if gi >= len(self.views):
@@ -309,7 +520,8 @@ class VideoPanel(Panel):
             v.setText(txt)
         else:
             v.setPixmap(QPixmap.fromImage(img))
-        self.infos[gi].setText(f"{self.decoders[gi].group.name} — {txt}")
+        self.infos[gi].info.setText(f"— {txt}")
+        self.infos[gi].info.setToolTip(txt)
 
     def showEvent(self, ev):
         super().showEvent(ev)
