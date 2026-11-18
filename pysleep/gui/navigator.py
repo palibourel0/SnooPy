@@ -92,6 +92,7 @@ class NavViewBox(pg.ViewBox):
 
 
 OVERLAP_COLOR = "#f7768e"
+PX_UNIT = 16                       # px d'une rangée (ligne de piste) à la hauteur naturelle
 
 
 def fmt_shift(s: float) -> str:
@@ -285,6 +286,7 @@ class Navigator(QWidget):
         self.plot.addItem(self.hyp_item)
         self.hyp_items = [self.hyp_item]          # un hypnogramme chiffré par piste d'époques affichée
         self.hidden_tracks = set()                # noms des pistes de scorage masquées (mémorisé avec la vue)
+        self.heights = {}                         # hauteur des lignes en px ({clé: px}, voir row_keys)
         self.region = NavRegion(brush=pg.mkBrush(255, 255, 255, 40),
                                           hoverBrush=pg.mkBrush(255, 255, 255, 70),
                                           pen=pg.mkPen(ink("#ff9e64"), width=1))
@@ -339,6 +341,7 @@ class Navigator(QWidget):
     # ------------------------------------------------------------------
     def _on_open(self, rec):
         self.hidden_tracks = set()                # rétabli ensuite depuis la vue mémorisée
+        self.heights = {}                         # idem (hauteurs des lignes en px)
         for rr in self.rows:
             rr.stop()
             rr.clear()
@@ -383,6 +386,45 @@ class Navigator(QWidget):
         QSettings("PySleep", "PySleep").setValue(f"nav/{key}", bool(on))
         self._draw()
 
+    # --- hauteur des lignes (px à la hauteur naturelle ; le panneau étiré les agrandit toutes)
+    def units(self, key, default):
+        px = (self.heights or {}).get(key) if key else None
+        return max(0.25, float(px) / PX_UNIT) if px else default
+
+    def row_keys(self):
+        """[(clé, libellé, px par défaut)] des lignes présentes dans le navigateur."""
+        from .hypnoplot import hypno_levels
+        rec = self.ctx.rec
+        if rec is None:
+            return []
+        out = []
+        for t in rec.tracks:
+            if t.kind == "Epoch":
+                if self.opt("hyp_colors"):
+                    out.append((f"hyp:{t.name}", f"{t.name} — {tr('bandeau')}", PX_UNIT))
+                if self.opt("hyp_steps"):
+                    out.append((f"steps:{t.name}", f"{t.name} — {tr('marches')}",
+                                round(PX_UNIT * max(2.0, 0.8 * max(2, len(hypno_levels(t)))))))
+        for t in rec.tracks:
+            if t.kind in ("Event", "Marker"):
+                out.append((f"track:{t.name}", t.name, PX_UNIT))
+        if self.opt("files") and rec.groups:
+            out.append(("files", tr("Fichiers de données (chaque groupe)"), PX_UNIT))
+        if self.opt("videos") and rec.videos:
+            out.append(("videos", tr("Vidéos (chaque caméra)"), PX_UNIT))
+        return out
+
+    def set_height(self, key, px, default=None):
+        if px is None or (default is not None and int(px) == int(default)):
+            self.heights.pop(key, None)
+        else:
+            self.heights[key] = int(px)
+        self._draw()
+        self.grow()
+
+    def heights_dialog(self):
+        HeightsDialog(self).exec()
+
     def set_track_shown(self, name, on):
         (self.hidden_tracks.discard if on else self.hidden_tracks.add)(name)
         self._draw()
@@ -415,6 +457,8 @@ class Navigator(QWidget):
             m.addSection(tr("Afficher"))
             for key, label in keys:
                 check(tr(label), self.opt(key), lambda on, key=key: self.set_opt(key, on))
+        if rec is not None:
+            m.addAction(tr("Hauteur des lignes…"), self.heights_dialog)
         return m
 
     def _menu(self, x=0.0, y=0.0):
@@ -777,12 +821,14 @@ class Navigator(QWidget):
         rects, ticks = [], []
         row = 0
 
-        def lane(label):
+        def lane(label, key=None):
+            """Une ligne de `units` rangées (1 rangée = PX_UNIT px à la hauteur naturelle)."""
             nonlocal row
-            y0 = -row - 0.88
-            ticks.append((-row - 0.5, label))
-            row += 1
-            return y0, y0 + 0.76
+            u = self.units(key, 1.0)
+            y0 = -row - 0.88 * u
+            ticks.append((-row - 0.5 * u, label))
+            row += u
+            return y0, y0 + 0.76 * u
 
         hyp_ticks = []
         from .hypnoplot import HypnoItem, hypno_levels
@@ -798,7 +844,7 @@ class Navigator(QWidget):
         n_steps = 0
         for ep in epochs:
             if self.opt("hyp_colors"):
-                y0, y1 = lane(ep.name[:12])
+                y0, y1 = lane(ep.name[:12], f"hyp:{ep.name}")
                 for a, b, code in ep.overview_segments(*hspan):
                     st = ep.state(code)
                     if code == ep.default and (st is None or st.label in ("ND", "")):
@@ -813,7 +859,7 @@ class Navigator(QWidget):
                 it = self.hyp_items[n_steps]
                 n_steps += 1
                 nlev = max(2, len(hypno_levels(ep)))
-                h = max(2.0, 0.8 * nlev)
+                h = self.units(f"steps:{ep.name}", max(2.0, 0.8 * nlev))
                 top, bot = -row - 0.05, -row - h + 0.05
                 it.set_track(ep, top, bot, span=hspan)
                 it.show()
@@ -844,7 +890,7 @@ class Navigator(QWidget):
         # pistes d'événements / marqueurs
         for tr_ in [t for t in rec.tracks if t.name not in self.hidden_tracks]:
             if tr_.kind == "Event":
-                y0, y1 = lane(tr_.name[:12])
+                y0, y1 = lane(tr_.name[:12], f"track:{tr_.name}")
                 # aperçu au pixel (des centaines de milliers d'événements restent instantanés) ;
                 # un état par tranche de hauteur : deux états qui se chevauchent restent visibles
                 from .scoring import event_slots
@@ -858,7 +904,7 @@ class Navigator(QWidget):
                         rects.append((a, b, s0, s0 + h, col))
             elif tr_.kind == "Marker":
                 # un marqueur est un instant : trait de 2 pixels quel que soit le zoom (pas une durée)
-                y0, y1 = lane(tr_.name[:12])
+                y0, y1 = lane(tr_.name[:12], f"track:{tr_.name}")
                 for m in tr_.markers:
                     st = tr_.state(m.code)
                     rects.append((m.time, m.time + px2, y0, y1, st.color if st else "#e0af68"))
@@ -872,9 +918,10 @@ class Navigator(QWidget):
             from .display import acq_color
             for gi, g in enumerate(rec.groups):
                 col = acq_color(g, rec)
-                y0, y1 = lane(self._sync_label(g, g.name, g.segments))
+                y0, y1 = lane(self._sync_label(g, g.name, g.segments), "files")
                 self._grp_rows.append((y0, y1, g))
-                ya, yb = y0 + 0.12, y1 - 0.12
+                m_ = 0.12 * self.units("files", 1.0)
+                ya, yb = y0 + m_, y1 - m_
                 rects.append((0.0, rec.duration, ya, yb, ink("#2a2e42")))          # fond : absence de données
                 files = []
                 for seg in g.segments:
@@ -886,7 +933,7 @@ class Navigator(QWidget):
                 self._sync_rows.append((y0, y1, g, files, col))
         if self.opt("videos"):
             for v in rec.videos:
-                y0, y1 = lane(self._sync_label(v, "▶ " + v.name, v.files))
+                y0, y1 = lane(self._sync_label(v, "▶ " + v.name, v.files), "videos")
                 files = []
                 for f in v.files:
                     rects.append((f.start, f.start + max(f.span, 1.0), y0, y1, ink("#565f89")))
@@ -905,8 +952,8 @@ class Navigator(QWidget):
         self.plot.getPlotItem().getAxis("left").setTicks([ticks + hyp_ticks, []])
         fixed_units = row - ov_units * self._ov_scale
         self._fixed_units, self._ov_units = fixed_units, ov_units
-        self._h = int(30 + 16 * (fixed_units + ov_units))
-        self._h_min = int(30 + 16 * (fixed_units + 1.0 * len(self.rows)))
+        self._h = int(30 + PX_UNIT * (fixed_units + ov_units))
+        self._h_min = int(30 + PX_UNIT * (fixed_units + 1.0 * len(self.rows)))
         self.apply_height()
         if rescale and self.rows:
             self._resize.start()
@@ -999,3 +1046,39 @@ class Navigator(QWidget):
         c = self.ctx
         if not (c.t0 <= c.cursor < c.t1):
             c.set_cursor((c.t0 + c.t1) / 2)
+
+
+class HeightsDialog:
+    """Navigateur ▸ Hauteur des lignes… : une hauteur en px par ligne (pistes de scorage,
+    hypnogrammes, fichiers, vidéos), appliquée en direct ; Annuler rétablit."""
+
+    def __new__(cls, nav):
+        from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QPushButton, QSpinBox,
+                                       QVBoxLayout as VL)
+        d = QDialog(nav)
+        d.setWindowTitle(tr("Hauteur des lignes du navigateur"))
+        orig = dict(nav.heights)
+        form = QFormLayout()
+        spins = []
+        for key, label, dflt in nav.row_keys():
+            sp = QSpinBox(minimum=4, maximum=400, singleStep=2, suffix=" px")
+            sp.setValue(int(nav.heights.get(key, dflt)))
+            sp.setToolTip(f"{tr('Par défaut')} : {dflt} px")
+            sp.valueChanged.connect(lambda v, key=key, dflt=dflt: nav.set_height(key, v, dflt))
+            form.addRow(label, sp)
+            spins.append((sp, dflt))
+        lay = VL(d)
+        lay.addLayout(form)
+        reset = QPushButton(tr("Hauteurs par défaut"))
+        reset.clicked.connect(lambda: [sp.setValue(dflt) for sp, dflt in spins])
+        lay.addWidget(reset)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        lay.addWidget(bb)
+
+        def cancel():
+            nav.heights = orig
+            nav._draw()
+        d.rejected.connect(cancel)
+        return d
