@@ -26,18 +26,8 @@ COLS = ("Code", "Nom", "Touche", "Couleur", "Description", "Catégorie")
 KINDS = {"Epoch": "hypnogramme", "Event": "événements", "Marker": "marqueurs"}
 
 
-class PendingTrack:
-    """Piste à créer (définition chargée) : ligne à gauche, créée à OK / Appliquer."""
-
-    def __init__(self, kind, name, epoch=30.0, rate=1.0):
-        self.kind, self.name, self.epoch, self.rate = kind, name, float(epoch), float(rate)
-        self.states = []
-
-
 def used_codes(track) -> dict:
     """{code: nombre d'époques / d'événements / de marqueurs} dans les données de la piste."""
-    if isinstance(track, PendingTrack):
-        return {}
     if isinstance(track, EpochTrack):
         v, n = np.unique(track.values, return_counts=True)
         return {int(a): int(b) for a, b in zip(v, n) if int(a) != int(track.default)}
@@ -86,7 +76,9 @@ class EventDefinitionsDialog(QDialog):
 
         self.list = QListWidget()
         for t in self.tracks:
-            self._add_list_item(t)
+            it = QListWidgetItem(f"{t.name}\n   {tr(KINDS.get(t.kind, t.kind))} · {len(t.states)} {tr('états')}")
+            it.setData(Qt.UserRole, t)
+            self.list.addItem(it)
         self.list.setMinimumWidth(200)
         self.list.currentRowChanged.connect(self._show_track)
 
@@ -126,13 +118,22 @@ class EventDefinitionsDialog(QDialog):
                               "données déjà scorées."))
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet(css("color:#565f89;"))
+        title_css = css("font-weight:bold; color:#c0caf5; padding:2px 0;")
+        self.left_title = QLabel(tr("Pistes"))
+        self.left_title.setStyleSheet(title_css)
+        self.right_title = QLabel()                       # « Définition de … » : piste choisie à gauche
+        self.right_title.setStyleSheet(title_css)
         right = QVBoxLayout()
+        right.addWidget(self.right_title)
         right.addWidget(self.table, 1)
         right.addLayout(tools)
         right.addWidget(self.msg)
         right.addWidget(self.hint)
+        left = QVBoxLayout()
+        left.addWidget(self.left_title)
+        left.addWidget(self.list, 1)
         top = QHBoxLayout()
-        top.addWidget(self.list)
+        top.addLayout(left)
         top.addLayout(right, 1)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Apply | QDialogButtonBox.Cancel)
         bb.accepted.connect(lambda: self.apply() and self.accept())
@@ -145,33 +146,18 @@ class EventDefinitionsDialog(QDialog):
         act = scoring.active
         self.list.setCurrentRow(self.tracks.index(act) if act in self.tracks else 0)
 
-    def _list_text(self, t):
-        n = len(self.work.get(id(t), [])) if id(t) in self.work else len(t.states)
-        new = f" · {tr('nouvelle')}" if isinstance(t, PendingTrack) else ""
-        return f"{t.name}\n   {tr(KINDS.get(t.kind, t.kind))} · {n} {tr('états')}{new}"
-
-    def _add_list_item(self, t):
-        it = QListWidgetItem(self._list_text(t))
-        it.setData(Qt.UserRole, t)
-        if isinstance(t, PendingTrack):
-            f = it.font()
-            f.setItalic(True)
-            it.setFont(f)
-            it.setForeground(QBrush(QColor("#9ece6a")))
-            it.setToolTip(tr("Nouvelle piste : elle sera créée à OK / Appliquer."))
-        self.list.addItem(it)
-        return it
-
-    def _refresh_list(self):
-        for i, t in enumerate(self.tracks):
-            self.list.item(i).setText(self._list_text(t))
-
     # ------------------------------------------------------------------ tableau
     def _rows(self):
         return self.work.get(id(self.cur), [])
 
     def _show_track(self, i):
         self.cur = self.tracks[i] if 0 <= i < len(self.tracks) else None
+        if self.cur is not None:
+            what = {"Epoch": tr("États de l'hypnogramme"), "Event": tr("Types d'événements de la piste"),
+                    "Marker": tr("Types de marqueurs de la piste")}.get(self.cur.kind, tr("Définition de la piste"))
+            self.right_title.setText(f"{what} « {self.cur.name} »")
+        else:
+            self.right_title.setText("")
         self._fill()
 
     def _fill(self):
@@ -190,8 +176,6 @@ class EventDefinitionsDialog(QDialog):
                 self.table.setItem(r, c, it)
         self._busy = False
         self._check()
-        if self.list.count() == len(self.tracks):
-            self._refresh_list()
 
     def _edited(self, it):
         if self._busy or self.cur is None:
@@ -277,47 +261,24 @@ class EventDefinitionsDialog(QDialog):
 
     # ------------------------------------------------------------------ définitions (préréglages)
     def _fill_load_menu(self):
-        """Charger une définition = nouvelle ligne à gauche (nouvelle piste) ; remplacer les
-        états de la piste choisie est un sous-menu à part."""
         from .presets import library
         m = self.b_load.menu()
         m.clear()
         lib = library("states")
-        m.addSection(tr("Nouvelle piste avec cette définition"))
         for name in sorted(lib):
-            m.addAction(f"{name}  ({len(lib[name])})", lambda n=name: self._load_new(lib[n], n))
-        m.addAction(tr("Depuis un fichier…"), self._import)
-        m.addSeparator()
-        if self.cur is not None:
-            rm = m.addMenu(f"{tr('Remplacer les états de')} « {self.cur.name} »")
-            for name in sorted(lib):
-                rm.addAction(f"{name}  ({len(lib[name])})", lambda n=name: self._load(lib[n]))
-            others = [t for t in self.tracks if t is not self.cur]
-            if others:
-                rm.addSection(tr("Copier d'une autre piste"))
-                for t in others:
-                    rm.addAction(t.name, lambda t=t: self._load([s for _o, s in self.work[id(t)]], states=True))
-            rm.addSeparator()
-            rm.addAction(tr("Depuis un fichier…"), lambda: self._import(replace_current=True))
+            m.addAction(f"{name}  ({len(lib[name])})", lambda n=name: self._load(lib[n]))
         if lib:
+            m.addSeparator()
             dm = m.addMenu(tr("Supprimer une définition"))
             for name in sorted(lib):
                 dm.addAction(name, lambda n=name: self._delete_preset(n))
-
-    def _load_new(self, data, name, states=False):
-        """Nouvelle ligne à gauche : piste (type, nom, époque) avec cette définition."""
-        from .presets import data_to_states
-        new = [replace(s) for s in data] if states else data_to_states(data)
-        d = _NewTrackFromDef(name, self.cur.kind if self.cur is not None else "Epoch", self)
-        if not d.exec():
-            return None
-        p = PendingTrack(d.kind.currentData(), d.name.text().strip() or name, d.epoch.value(), d.rate.value())
-        self.tracks.append(p)
-        self.work[id(p)] = [[None, s] for s in new]
-        self._add_list_item(p)
-        self.list.setCurrentRow(len(self.tracks) - 1)
-        self.msg.setText(tr("Nouvelle piste : elle sera créée à OK / Appliquer."))
-        return p
+            m.addSeparator()
+        m.addAction(tr("Depuis un fichier…"), self._import)
+        others = [t for t in self.tracks if t is not self.cur]
+        if others:
+            om = m.addMenu(tr("Copier d'une autre piste"))
+            for t in others:
+                om.addAction(t.name, lambda t=t: self._load([s for _o, s in self.work[id(t)]], states=True))
 
     def _load(self, data, states=False):
         from .presets import data_to_states
@@ -346,14 +307,11 @@ class EventDefinitionsDialog(QDialog):
         from .presets import delete_preset
         delete_preset("states", name)
 
-    def _import(self, replace_current=False):
+    def _import(self):
         from .presets import import_file
         r = import_file(self, "states")
         if r:
-            if replace_current:
-                self._load(r[1])
-            else:
-                self._load_new(r[1], r[0] if isinstance(r[0], str) and r[0] else tr("Définition"))
+            self._load(r[1])
 
     def _export(self):
         from .presets import export_file, states_to_data
@@ -361,39 +319,6 @@ class EventDefinitionsDialog(QDialog):
             export_file(self, "states", states_to_data([s for _o, s in self._rows()]), self.cur.name)
 
     # ------------------------------------------------------------------ appliquer
-    def _create_pending(self) -> int:
-        """Crée les pistes des définitions chargées (lignes « nouvelle ») ; la piste active
-        (hypnogramme scoré au clavier) ne change pas."""
-        from ..io.exp import new_epoch_track, new_event_track, new_marker_track
-        rec = self.sc.ctx.rec
-        n = 0
-        for i, p in enumerate(self.tracks):
-            if not isinstance(p, PendingTrack) or rec is None:
-                continue
-            states = sorted((replace(s) for _o, s in self.work[id(p)]), key=lambda s: s.code)
-            if p.kind == "Epoch":
-                t = new_epoch_track(rec, p.name, states, epoch=p.epoch, rate=p.rate)
-                t.ensure_covers(rec.duration)
-            elif p.kind == "Event":
-                t = new_event_track(rec, p.name, states)
-            else:
-                t = new_marker_track(rec, p.name, states)
-            t.dirty = True
-            self.work[id(t)] = [[s.code, s] for _o, s in self.work.pop(id(p))]
-            self.tracks[i] = t
-            it = self.list.item(i)
-            it.setData(Qt.UserRole, t)
-            f = it.font()
-            f.setItalic(False)
-            it.setFont(f)
-            it.setForeground(QBrush())
-            if self.cur is p:
-                self.cur = t
-            n += 1
-        if n:
-            self._refresh_list()
-        return n
-
     def apply(self) -> bool:
         bad = []
         for t in self.tracks:
@@ -420,7 +345,7 @@ class EventDefinitionsDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(),
                                 tr("Touche déjà utilisée par une piste active") + " :\n" + "\n".join(clashes[:12]))
             return False
-        changed = self._create_pending()
+        changed = 0
         for t in self.tracks:
             rows = self.work[id(t)]
             new = sorted((replace(s) for _o, s in rows), key=lambda s: s.code)
@@ -441,37 +366,3 @@ class EventDefinitionsDialog(QDialog):
             self.sc.activeChanged.emit()
             self.sc.ctx.tracksChanged.emit()
         return True
-
-
-class _NewTrackFromDef(QDialog):
-    """Type, nom (et époque) de la piste créée avec une définition chargée."""
-
-    def __init__(self, name, kind, parent=None):
-        super().__init__(parent)
-        from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QFormLayout, QLineEdit
-        self.setWindowTitle(tr("Nouvelle piste avec cette définition"))
-        self.kind = QComboBox()
-        self.kind.addItem(tr("Époques (hypnogramme)"), "Epoch")
-        self.kind.addItem(tr("Événements (de … à …)"), "Event")
-        self.kind.addItem(tr("Marqueurs (instants)"), "Marker")
-        self.kind.setCurrentIndex(max(0, self.kind.findData(kind)))
-        self.name = QLineEdit(name)
-        self.epoch = QDoubleSpinBox(decimals=2, minimum=0.1, maximum=3600, value=30, suffix=" s")
-        self.rate = QDoubleSpinBox(decimals=3, minimum=0.001, maximum=1000, value=1, suffix=" Hz")
-        form = QFormLayout()
-        form.addRow(tr("Type"), self.kind)
-        form.addRow(tr("Nom"), self.name)
-        form.addRow(tr("Durée d'époque"), self.epoch)
-        form.addRow(tr("Fréquence de stockage"), self.rate)
-
-        def upd(*_):
-            for w in (self.epoch, self.rate):
-                form.setRowVisible(w, self.kind.currentData() == "Epoch")
-        self.kind.currentIndexChanged.connect(upd)
-        upd()
-        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        lay = QVBoxLayout(self)
-        lay.addLayout(form)
-        lay.addWidget(bb)

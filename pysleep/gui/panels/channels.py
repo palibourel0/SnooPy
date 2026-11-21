@@ -16,7 +16,7 @@ from ..dialogs import settings
 from ..display import fmt_amp
 from ..i18n import tr
 from . import Panel, register
-from ..icons import eye_pixmap, keyboard_pixmap
+from ..icons import eye_pixmap, keyboard_pixmap, lock_pixmap
 from ..theme import css
 
 COL_W, COL_SPACING = 18, 4          # colonnes à cases des pistes (alignées sur l'en-tête)
@@ -112,7 +112,10 @@ class ChannelsPanel(Panel):
         self.tracks.setSelectionMode(QAbstractItemView.NoSelection)
         self.tracks_head = _header([(eye_pixmap(13), tr("Afficher sur les signaux")),
                                     (keyboard_pixmap(14), tr("Piste active : scorée au clavier. Hypnogrammes : "
-                                                             "un seul actif (cadre orange)"))], tr("Piste"))
+                                                             "un seul actif (cadre orange)")),
+                                    (lock_pixmap(13), tr("Verrouiller : la piste ne peut plus être modifiée "
+                                                         "(clavier, souris, liste des événements, Ctrl+Z)"))],
+                                   tr("Piste"))
         # scorage en haut, puis les canaux
         lay.addWidget(self.lbl_tracks)
         lay.addWidget(self.tracks_head)
@@ -135,6 +138,7 @@ class ChannelsPanel(Panel):
         ctx.recordingOpened.connect(lambda _r: self._build_tracks())
         ctx.tracksChanged.connect(self._build_tracks)
         ctx.scoring.activeChanged.connect(self._show_active)
+        ctx.scoring.lockChanged.connect(self._build_tracks)      # cadenas rétablis depuis la vue
         ctx.channelsChanged.connect(self._build)
         ctx.selectionChanged.connect(self._sel_from_ctx)
         ctx.settingsChanged.connect(self._build)
@@ -207,6 +211,13 @@ class ChannelsPanel(Panel):
             act.setToolTip(tr("Piste active : ses touches scorent au clavier. Hypnogrammes : un seul actif "
                               "(cadre orange). Événements, marqueurs : plusieurs possibles, sans touche en double."))
             act.toggled.connect(lambda on, t=t, cb=act: self._set_active(t, on, cb))
+            lock = QToolButton()
+            lock.setCheckable(True)
+            lock.setAutoRaise(True)
+            lock.setFixedWidth(COL_W)
+            lock.setChecked(self.ctx.scoring.is_locked(t))
+            self._lock_look(lock)
+            lock.toggled.connect(lambda on, t=t, b=lock: self._lock_toggled(t, on, b))
             sw = QLabel()
             pm = QPixmap(22, 10)
             pm.fill(QColor(col))
@@ -218,7 +229,7 @@ class ChannelsPanel(Panel):
             lab.setToolTip(tip)
             lab.setCursor(Qt.PointingHandCursor)
             lab.mousePressEvent = lambda _ev, t=t: self._make_current(t)
-            for w in (vis, act, sw):
+            for w in (vis, act, lock, sw):
                 h.addWidget(w)
             h.addWidget(lab, 1)
             it = QListWidgetItem()
@@ -236,6 +247,23 @@ class ChannelsPanel(Panel):
         self.tracks.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._busy = False
         self._show_active()
+
+    @staticmethod
+    def _lock_look(b):
+        """Cadenas : plein et orange = verrouillée ; estompé = modifiable."""
+        from PySide6.QtGui import QIcon
+        on = b.isChecked()
+        b.setIcon(QIcon(lock_pixmap(13, "#e0af68" if on else "#3b4261")))
+        b.setToolTip(tr("Piste verrouillée : aucune modification possible. Clic pour déverrouiller.") if on
+                     else tr("Clic pour verrouiller cette piste (plus aucune modification)"))
+
+    def _lock_toggled(self, t, on, b):
+        if self._busy:
+            return
+        self.ctx.scoring.set_locked(t, on)
+        self._lock_look(b)
+        self.ctx.status.emit(f"{'🔒' if on else '🔓'} {t.name} : "
+                             + (tr("piste verrouillée") if on else tr("piste déverrouillée")))
 
     def _show_active(self):
         """Pistes actives : case clavier cochée, nom en gras ; piste courante (panneau Scoring) surlignée."""

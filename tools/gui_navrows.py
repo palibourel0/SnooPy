@@ -168,18 +168,18 @@ seen = {}
 
 def drive(d_):
     d_.kind.setCurrentIndex(d_.kind.findData("color"))
-    d_.height.setValue(3)
+    d_.cmap.setCurrentText("magma")                   # (la hauteur se règle dans Hauteur des lignes…)
     t_ = time.perf_counter()
     while time.perf_counter() - t_ < 1.0:
         pump(2)
         time.sleep(0.02)
-    seen["kind"], seen["h"] = nav.rows[0].row.kind, nav.rows[0].row.height
+    seen["kind"], seen["cmap"] = nav.rows[0].row.kind, nav.rows[0].row.cmap
     return 0                                          # Annuler
 
 
 NV.run_row_dialog = drive
 nav.edit_row(rr0)
-ok(seen == {"kind": "color", "h": 3}, f"modification appliquée en direct pendant le dialogue : {seen}")
+ok(seen == {"kind": "color", "cmap": "magma"}, f"modification appliquée en direct pendant le dialogue : {seen}")
 ok(rr0.row.kind == "curve" and rr0.row.height == 2, "Annuler : ligne d'origine rétablie")
 NV.run_row_dialog = lambda d_: (d_.cmap.setCurrentText("viridis"), d_.kind.setCurrentIndex(d_.kind.findData("color")), 1)[2]
 nav.edit_row(rr0)

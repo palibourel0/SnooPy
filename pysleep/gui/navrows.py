@@ -42,7 +42,8 @@ KINDS = [("tf", "Temps-fréquence"), ("curve", "Courbe"), ("color", "Code couleu
 MEASURES = [("amp", "Amplitude brute"), ("band", "Puissance dans une bande"),
             ("ratio", "Ratio de bandes (A / B)"), ("fpower", "Puissance instantanée (signal filtré)")]
 VSCALES = [("lin", "Linéaire"), ("db", "dB (10·log10)"), ("log", "log10"), ("pct", "% puissance totale")]
-SCALES = [("db", "dB"), ("zscore", "z-score / fréquence"), ("relative", "% puissance totale")]
+SCALES = [("db", "dB"), ("white", "dB blanchi (× f^α)"), ("zscore", "z-score par fréquence"),
+          ("lin", "Linéaire"), ("relative", "% puissance totale")]      # = voies spectrogramme (+ %)
 FP_METHODS = [("rms", "RMS glissante"), ("hilbert", "Enveloppe de Hilbert")]
 FP_OUT = [("amp", "Amplitude"), ("power", "Puissance (amplitude²)")]
 NAV_CMAPS = ["inferno", "viridis", "magma", "plasma", "turbo", "cividis", "CET-L4", "CET-D1", "CET-R4", "grey"]
@@ -59,9 +60,10 @@ class NavRow:
     levels: list | None = None                   # [min, max] ou None = auto
     color: str = "#e0af68"                       # courbe
     tf: dict = field(default_factory=lambda: dict(FULL_TF_DEFAULT))
-    scale: str = "db"                            # ligne TF : dB / z-score / %
+    scale: str = "db"                            # ligne TF : dB / dB blanchi / z-score / linéaire / %
+    alpha: float = 1.0                           # ligne TF, dB blanchi : exposant α de f^α
     band: object = None                          # ligne TF : None | "stack" | [nom, fmin, fmax]
-    smooth: int = 15                             # ligne TF : lissage des bandes (pas)
+    smooth: int = 15                             # ligne TF : lissage de la courbe de bande (pas de temps)
     # --- courbe / code couleur
     measure: str = "amp"
     fa: list = field(default_factory=lambda: ["delta", 0.5, 4.0])     # bande A (ou filtre)
@@ -160,10 +162,8 @@ class TFJob(QRunnable):
 
 
 def cmap_of(name):
-    try:
-        return pg.colormap.get(name or "inferno")
-    except Exception:               # noqa: BLE001
-        return pg.colormap.get("inferno")
+    from .levelbar import get_cmap
+    return get_cmap(name)
 
 
 def smooth1d(y, k):
@@ -379,6 +379,8 @@ class RowRenderer:
 
     def _lb_done(self, lo, hi):
         self.nav.rows_changed()
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, self.draw_scale)          # barre recentrée sur les nouvelles limites
 
     def _range_values(self):
         if self.row.kind == "tf":
@@ -390,7 +392,7 @@ class RowRenderer:
     def unit(self):
         r = self.row
         if r.kind == "tf":
-            return {"db": " dB", "relative": " %", "zscore": " z"}.get(r.scale, "")
+            return {"db": " dB", "white": " dB", "relative": " %", "zscore": " z"}.get(r.scale, "")
         return {"db": " dB", "pct": " %"}.get(r.vscale, "")
 
     def draw_scale(self):
@@ -416,7 +418,7 @@ class RowRenderer:
             if self.lbar is None:
                 self.lbar = LevelBar(sv, self._lb_change, self._lb_done)
             if not self.lbar.dragging:
-                key = (id(self.tf), id(self.data), r.scale, r.kind)
+                key = (id(self.tf), id(self.data), r.scale, float(r.alpha), r.kind)
                 if getattr(self, "_drkey", None) != key:
                     self._drange = data_range(self._range_values(), (lo, hi))
                     self._drkey = key
@@ -559,9 +561,9 @@ class RowRenderer:
         if R is None:
             return
         t, f, S = R["t"], R["f"], R["S"]
-        key = (id(R), r.scale)
+        key = (id(R), r.scale, float(r.alpha))
         if self._dcache is None or self._dcache[0] != key:      # calcul de l'image une seule fois
-            D = tf_display(S, r.scale)
+            D = tf_display(S, r.scale, f, r.alpha)
             fin = D[np.isfinite(D)]
             al = ((float(np.percentile(fin, 2)), float(np.percentile(fin, 99.5))) if fin.size else (0.0, 1.0))
             self._dcache = (key, np.ascontiguousarray(np.nan_to_num(D.T, nan=al[0])), al)
@@ -730,12 +732,10 @@ class NavRowDialog(QDialog):
         self.vscale.setCurrentIndex(max(0, self.vscale.findData(r.vscale)))
         self.smooth_s = QDoubleSpinBox(decimals=1, minimum=0, maximum=86400, value=float(r.smooth_s), suffix=" s")
         self.smooth_s.setSpecialValueText(tr("aucun"))
-        self.smooth_s.setToolTip(tr("Moyenne glissante (secondes) avant affichage"))
+        self.smooth_s.setToolTip(tr("Moyenne glissante des valeurs de la ligne (en secondes) avant affichage"))
         self.name = QLineEdit(r.name)
         self.name.setPlaceholderText(tr("(automatique)"))
         self.name.textEdited.connect(lambda *_: setattr(self, "_name_auto", False))
-        self.height = QSpinBox(minimum=1, maximum=20, value=int(r.height))
-        self.height.setToolTip(tr("Hauteur relative de la ligne"))
         self.cmap = QComboBox()
         self.cmap.addItems(NAV_CMAPS)
         self.cmap.setCurrentText(r.cmap)
@@ -767,6 +767,17 @@ class NavRowDialog(QDialog):
         for k, lbl in SCALES:
             self.scale.addItem(tr(lbl), k)
         self.scale.setCurrentIndex(max(0, self.scale.findData(r.scale)))
+        self.alpha = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=4.0, singleStep=0.25,
+                                    value=float(r.alpha), prefix="α = ")
+        self.alpha.setToolTip(tr("dB blanchi : dB + 10·α·log10(f) redresse la pente en 1/f^α (basses et hautes "
+                                 "fréquences visibles dans la même palette)"))
+        scw = QWidget()
+        h = QHBoxLayout(scw)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.scale, 1)
+        h.addWidget(self.alpha)
+        self.scale.currentIndexChanged.connect(lambda *_: self.alpha.setVisible(self.scale.currentData() == "white"))
+        self.alpha.setVisible(r.scale == "white")
         from .process import get_bands
         self.band = QComboBox()
         self.band.addItem(tr("(aucune)"), None)
@@ -776,8 +787,10 @@ class NavRowDialog(QDialog):
         bi = 1 if r.band == "stack" else next((i for i in range(2, self.band.count())
                                                 if r.band and self.band.itemData(i)[0] == r.band[0]), 0)
         self.band.setCurrentIndex(bi)
-        self.smooth = QSpinBox(minimum=1, maximum=500, value=int(r.smooth))
-        self.smooth.setToolTip(tr("Lissage des bandes : moyenne glissante sur N pas de temps"))
+        self.smooth = QSpinBox(minimum=1, maximum=500, value=int(r.smooth), suffix=" " + tr("pas"))
+        self.smooth.setToolTip(tr("Courbe de bande tracée sur le temps-fréquence : moyenne glissante sur N pas de "
+                                  "temps (colonnes du temps-fréquence). 1 = pas de lissage. L'image n'est pas lissée."))
+        self.band.currentIndexChanged.connect(lambda *_: self._update())
 
         self.form = QFormLayout()
         self.form.addRow(tr("Voie"), self.source)
@@ -787,17 +800,20 @@ class NavRowDialog(QDialog):
         self.form.addRow(tr("Bande B"), self.fb)
         self.form.addRow(tr("Puissance"), fpw)
         self.form.addRow(tr("Temps-fréquence"), self.mw)
-        self.form.addRow(tr("Échelle"), self.scale)
-        self.form.addRow(tr("Bande"), self.band)
-        self.form.addRow(tr("Lissage"), self.smooth)
+        self.form.addRow(tr("Échelle"), scw)
+        self.form.addRow(tr("Courbe de bande"), self.band)
+        self.form.addRow(tr("Lissage de la courbe de bande"), self.smooth)
         self.form.addRow(tr("Valeurs"), self.vscale)
-        self.form.addRow(tr("Lissage"), self.smooth_s)
+        self.form.addRow(tr("Moyenne glissante"), self.smooth_s)
         self.form.addRow(tr("Palette"), self.cmap)
         self.form.addRow(tr("Couleur"), self.col_b)
         self.form.addRow(tr("Niveaux"), lvw)
         self.form.addRow(tr("Nom"), self.name)
-        self.form.addRow(tr("Hauteur"), self.height)
+        hint = QLabel(tr("Hauteur de la ligne : clic droit sur le navigateur ▸ Hauteur des lignes…"))
+        hint.setStyleSheet("color:#7f88b5;")
+        self.form.addRow(hint)
         self.fa_label = self.form.labelForField(self.fa)
+        self.mw_label = self.form.labelForField(self.mw)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -837,7 +853,7 @@ class NavRowDialog(QDialog):
             self.fb: not tfk and m == "ratio",
             self.fp_win.parentWidget(): not tfk and m == "fpower",
             self.mw: tfk or m in ("band", "ratio"),
-            self.scale: tfk, self.band: tfk, self.smooth: tfk,
+            self.scale.parentWidget(): tfk, self.band: tfk, self.smooth: tfk and self.band.currentData() is not None,
             self.vscale: not tfk, self.smooth_s: not tfk,
             self.cmap: k in ("tf", "color"),
             self.col_b: k == "curve",
@@ -848,8 +864,10 @@ class NavRowDialog(QDialog):
         if self.fa_label is not None:
             self.fa_label.setText(tr("Filtre passe-bande") if m == "fpower" else tr("Bande A") if m == "ratio"
                                   else tr("Bande"))
+        if self.mw_label is not None:                   # TF de la ligne, ou calcul de la puissance de bande
+            self.mw_label.setText(tr("Temps-fréquence") if tfk else tr("Puissance calculée par"))
         if self.row.spec == {} and k != self._kind0:   # nouvelle ligne : hauteur par défaut selon l'affichage
-            self.height.setValue({"tf": 4, "curve": 2, "color": 1}[k])
+            self.row.height = {"tf": 4, "curve": 2, "color": 1}[k]
         self._kind0 = k
         self.adjustSize()
 
@@ -884,13 +902,13 @@ class NavRowDialog(QDialog):
             r.vscale = "lin"
         r.smooth_s = self.smooth_s.value()
         r.name = self.name.text().strip() or r.auto_name(nm)
-        r.height = self.height.value()
         r.cmap = self.cmap.currentText()
         r.color = self._col
         k = getattr(self, "_lv_factor", 1.0)
         r.levels = None if self.auto.isChecked() else [self.vmin.value() * k, self.vmax.value() * k]
         r.tf = dict(r.tf, **self.tfp.values())
         r.scale = self.scale.currentData()
+        r.alpha = self.alpha.value()
         r.band = self.band.currentData()
         r.smooth = self.smooth.value()
         return r

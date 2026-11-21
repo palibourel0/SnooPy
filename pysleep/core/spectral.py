@@ -412,9 +412,18 @@ def psd_channel(channel, s0, s1, p, max_cols=256):
         return np.asarray(f), np.nanmean(S, axis=1)
 
 
-def tf_display(S, mode="db"):
-    """Transformation d'affichage : dB, z-score par fréquence, % de puissance totale."""
+def tf_display(S, mode="db", f=None, alpha=1.0):
+    """Transformation d'affichage d'un temps-fréquence entier (navigateur) : mêmes échelles que
+    les voies spectrogramme (dB, dB blanchi × f^α, z-score par fréquence, linéaire) + % de
+    puissance totale. z-score : moyenne / écart-type de chaque fréquence sur tout le TF."""
     S = np.asarray(S, np.float64)
+    if mode == "lin":
+        return S.astype(np.float32)
+    if mode == "white" and f is not None:
+        with np.errstate(all="ignore"):
+            L = 10 * np.log10(np.maximum(S, 1e-30))
+            L = L + 10 * float(alpha) * np.log10(np.maximum(np.asarray(f, np.float64), 1e-6))[:, None]
+        return L.astype(np.float32)
     if mode == "zscore":
         L = 10 * np.log10(np.maximum(S, 1e-30))
         m = np.nanmean(L, axis=1, keepdims=True)

@@ -81,7 +81,7 @@ class ImportDialog(QDialog):
         self.out_auto = True                # emplacement proposé automatiquement (tant qu'on ne le change pas)
         self.out.textEdited.connect(lambda *_: setattr(self, "out_auto", False))
         note = QLabel(tr("Les fichiers (.bin, vidéos, .cfg) restent où ils sont : le .exp mémorise leur chemin. "
-                         "Il est proposé à la racine commune de ces fichiers."))
+                         "Il est proposé dans le dossier parent du dossier des .bin."))
         note.setWordWrap(True)
         note.setStyleSheet(css("color:#808080;"))
         self.hyp = QCheckBox(tr("Créer un hypnogramme vide, époques de"))
@@ -200,14 +200,12 @@ class ImportDialog(QDialog):
         self.b_ok.setEnabled(bool(self.plan and self.plan.groups))
 
     def _propose_out(self):
-        """.exp proposé à la racine commune des .bin, vidéos et .cfg (sinon : dossier des .bin)."""
+        """.exp proposé dans le dossier PARENT du dossier des .bin (ex. 26ses04/bin -> 26ses04),
+        à côté des dossiers de données (bin, vidéos…). Les chemins restent relatifs au .exp."""
         if self.plan is None or not self.plan.groups or (self.out.text().strip() and not self.out_auto):
             return
-        from ..io.exp import data_root
-        files = [b.path for _gc, fl in self.plan.groups for b in fl]
-        files += [p for p, _g in self._video_items()]
-        files.append(self.cfg.text().strip())
-        root = data_root(files) or self.folder.text().strip()
+        folder = os.path.abspath(self.folder.text().strip() or os.path.dirname(self.plan.groups[0][1][0].path))
+        root = os.path.dirname(folder.rstrip("\\/")) or folder
         self.out.setText(os.path.join(root, f"{self.plan.prefix}_{self.plan.start:%Y-%m-%d_%H-%M-%S}.exp"))
         self.out_auto = True
 

@@ -53,9 +53,20 @@ def ask_name(parent, title, default=""):
     return name.strip() if ok and name.strip() else None
 
 
+def current_rec_dir(fallback: str = "") -> str:
+    """Dossier du .exp ouvert (dossier proposé pour tout export) ; sinon `fallback`."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    for w in (app.topLevelWidgets() if app else []):
+        rec = getattr(getattr(w, "ctx", None), "rec", None)
+        if rec is not None and getattr(rec, "path", "") and w.isVisible():
+            return os.path.dirname(os.path.abspath(rec.path))
+    return fallback
+
+
 def export_file(parent, kind, data, default_name="preset"):
     flt, ext = EXT[kind]
-    d = _s().value("presets_dir", "")
+    d = current_rec_dir(_s().value("presets_dir", ""))       # exports : à côté de l'enregistrement ouvert
     p, _ = QFileDialog.getSaveFileName(parent, tr("Exporter"), os.path.join(d, default_name + ext), flt)
     if not p:
         return None

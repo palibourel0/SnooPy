@@ -19,8 +19,7 @@ AUTHOR = "Paul-Antoine Libourel"
 EMAIL = "pa.libourel@cnrs.fr"
 WEBSITE = "http://palibourel.cnrs.fr"
 REPO = "https://github.com/palibourel0/PySleep"
-AFFILIATION = ("CNRS, Center for Functional and Evolutionary Ecology (CEFE)<br>"
-               "1919 route de Mende<br>34293 Montpellier<br>France")
+AFFILIATION = "CNRS, Center for Functional and Evolutionary Ecology (CEFE)"
 LICENSE_NAME = "GNU General Public License v3.0"
 LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
 
@@ -65,6 +64,7 @@ class AboutDialog(QDialog):
                                                 'les termes de la GPL v3. Il est fourni SANS AUCUNE GARANTIE.')}"
             f"</span><br><a {a} href='{LICENSE_URL}'>{LICENSE_URL}</a></p>"
             f"<p><b>{tr('Code source')}</b><br><a {a} href='{REPO}'>{REPO}</a></p>"
+            f"<p><b>{tr('Développement')}</b><br>{tr('Codé avec l’aide de Claude Opus 5.5 (Anthropic).')}</p>"
             f"<p>© {AUTHOR}, CNRS</p>")
         text.setTextFormat(Qt.RichText)
         text.setOpenExternalLinks(True)

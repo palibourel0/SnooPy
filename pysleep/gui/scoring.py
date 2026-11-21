@@ -49,6 +49,7 @@ class Scoring(QObject):
     changed = Signal()               # données de scorage modifiées
     activeChanged = Signal()
     pendingChanged = Signal()        # début d'événement posé au clavier (ou annulé)
+    lockChanged = Signal()           # pistes verrouillées (cadenas)
 
     def __init__(self, ctx):
         super().__init__()
@@ -60,6 +61,8 @@ class Scoring(QObject):
         self.open_events = {}            # (id piste, code) -> début : événements ouverts (comme BORIS)
         self.auto_advance = True          # toujours : un scorage passe à l'époque suivante
         self.undo_stack = []
+        self.locked = set()              # noms des pistes verrouillées (mémorisé avec la vue)
+        self.styles = {}                 # affichage des hypnogrammes / marqueurs, par piste (mémorisé avec la vue)
         ctx.recordingOpened.connect(self._on_open)
 
     @property
@@ -68,6 +71,8 @@ class Scoring(QObject):
 
     def _on_open(self, rec):
         self.undo_stack.clear()
+        self.locked = set()                         # rétabli ensuite depuis la vue mémorisée
+        self.styles = {}                            # idem
         self.actives = []
         self.open_events = {}
         self.pending = None
@@ -202,6 +207,27 @@ class Scoring(QObject):
             return track, list(track.events)
         return track, list(track.markers)
 
+    # --- verrouillage (cadenas du panneau Voies) : une piste verrouillée ne se modifie pas
+    def is_locked(self, track) -> bool:
+        return track is not None and track.name in getattr(self, "locked", set())
+
+    def set_locked(self, track, on):
+        if not hasattr(self, "locked"):
+            self.locked = set()
+        (self.locked.add if on else self.locked.discard)(track.name)
+        if on:                                     # états ouverts (touche d'événement) de cette piste : abandonnés
+            self.open_events = {k: v for k, v in self.open_events.items() if k[0] != id(track)}
+            self._pending_changed(track)
+        self.lockChanged.emit()
+        self.activeChanged.emit()
+
+    def _refuse_locked(self, track) -> bool:
+        """True (et message) si la piste est verrouillée."""
+        if self.is_locked(track):
+            self.ctx.status.emit(f"🔒 {track.name} : {tr('piste verrouillée (cadenas du panneau Voies)')}")
+            return True
+        return False
+
     def _snapshot(self, track):
         self.undo_stack.append(self._state_of(track))
         del self.undo_stack[:-200]
@@ -229,6 +255,10 @@ class Scoring(QObject):
     def undo(self):
         if not self.undo_stack:
             return
+        track, data = self.undo_stack[-1]
+        for t, _d in (data if isinstance(track, str) else [(track, data)]):
+            if self._refuse_locked(t):                 # annuler modifierait une piste verrouillée
+                return
         track, data = self.undo_stack.pop()
         for t, d in (data if isinstance(track, str) else [(track, data)]):
             self._restore(t, d)
@@ -258,6 +288,8 @@ class Scoring(QObject):
         if hit is None:
             return False
         t, st = hit
+        if self._refuse_locked(t):
+            return True                                # touche consommée : pas d'autre raccourci
         if t is not self.active:
             self.ctx.status.emit(f"{text} → {st.label} ({t.name})")
         if isinstance(t, EpochTrack):
@@ -313,6 +345,8 @@ class Scoring(QObject):
         tr_ = track if track is not None else self.active_epoch()
         if not isinstance(tr_, EpochTrack):
             return
+        if self._refuse_locked(tr_):
+            return
         t = self.target_time() if t is None else t
         a, b = tr_.epoch_bounds(t)
         self._snapshot(tr_)
@@ -338,7 +372,7 @@ class Scoring(QObject):
     def add_event(self, t0, t1, track=None, code=None):
         tr_ = track if track is not None else self.active
         code = self.current_code if code is None else code
-        if not isinstance(tr_, EventTrack) or code is None or abs(t1 - t0) < 1e-3:
+        if not isinstance(tr_, EventTrack) or code is None or abs(t1 - t0) < 1e-3 or self._refuse_locked(tr_):
             return None
         self._snapshot(tr_)
         e = tr_.add(min(t0, t1), max(t0, t1), code)
@@ -348,7 +382,7 @@ class Scoring(QObject):
     def add_marker(self, t, track=None, code=None):
         tr_ = track if track is not None else self.active
         code = self.current_code if code is None else code
-        if not isinstance(tr_, MarkerTrack) or code is None:
+        if not isinstance(tr_, MarkerTrack) or code is None or self._refuse_locked(tr_):
             return None
         self._snapshot(tr_)
         m = tr_.add(t, code)
@@ -362,8 +396,14 @@ class Scoring(QObject):
         """Supprime des événements / marqueurs [(piste, élément)] : une seule étape d'annulation,
         une seule passe par piste (rapide même pour des milliers d'éléments)."""
         by_track = {}
+        locked = set()
         for t, it in pairs:
+            if self.is_locked(t):                      # pistes verrouillées : rien n'est supprimé
+                locked.add(t.name)
+                continue
             by_track.setdefault(id(t), (t, set()))[1].add(id(it))
+        if locked:
+            self.ctx.status.emit(f"🔒 {', '.join(sorted(locked))} : {tr('piste verrouillée (cadenas du panneau Voies)')}")
         if not by_track:
             return 0
         self._snapshot_many([t for t, _ids in by_track.values()])
@@ -392,7 +432,7 @@ class Scoring(QObject):
         allowed = ("code", "start", "end", "channel", "comment") if isinstance(track, EventTrack) \
             else ("code", "time", "comment")
         changes = {k: v for k, v in changes.items() if k in allowed and getattr(item, k) != v}
-        if not changes:
+        if not changes or self._refuse_locked(track):
             return None
         new = replace(item, **changes)
         if isinstance(track, EventTrack):
@@ -588,12 +628,37 @@ class Scoring(QObject):
             self.set_active(made[-1])
         return made
 
+    def display_of(self, track) -> str:
+        """Affichage d'une piste sur les signaux : shade (ombrage) / band (bandeau) / both.
+        Événements : réglage de la piste (dans son fichier) ; hypnogrammes et marqueurs :
+        réglage par piste mémorisé avec la vue (défaut : Options ▸ Scorage)."""
+        from ..scoring.tracks import display_style
+        if isinstance(track, EventTrack):
+            return display_style(track.display)
+        st = self.styles.get(track.name)
+        if st in ("shade", "band", "both"):
+            return st
+        if isinstance(track, EpochTrack):
+            from .dialogs import score_style
+            return score_style()[0]
+        return "both"                                   # marqueurs : trait + repère dans le bandeau
+
     def set_display(self, track, mode):
-        if isinstance(track, EventTrack) and track.display != mode:
+        if mode not in ("shade", "band", "both"):
+            return
+        if isinstance(track, EventTrack):
+            if track.display == mode:
+                return
             track.display = mode
+            track.dirty = True
             if self.ctx.rec is not None:
                 self.ctx.rec._tracks_meta_changed = True
-            self.ctx.tracksChanged.emit()
+        else:
+            if self.styles.get(track.name) == mode:
+                return
+            self.styles[track.name] = mode
+        self.ctx.tracksChanged.emit()
+        self.changed.emit()
 
     def shift_track(self, track, parent=None):
         """Décale tous les temps d'une piste d'événements / de marqueurs (offset faux)."""
@@ -688,7 +753,7 @@ class Scoring(QObject):
             for key, lab in DISPLAY_CHOICES:
                 a = sm.addAction(tr(lab), lambda t=t, k=key: self.set_display(t, k))
                 a.setCheckable(True)
-                a.setChecked(t.display == key)
+                a.setChecked(self.display_of(t) == key)
         return m
 
     def edit_event_track(self, track, parent=None):
@@ -860,13 +925,14 @@ class ScoringOverlay(pg.GraphicsObject):
         if ctx.rec is None or not self.view.geo:
             return
         from .dialogs import score_style
-        style, _px, shade_a = score_style()
+        _style, _px, shade_a = score_style()
         band_u = getattr(self.view, "_band_u", 0.0)
         lay = getattr(self.view, "band_lay", None) or {"hyp": None, "rows": []}
         hidden = getattr(ctx, "trace_hidden_tracks", set())
         t0, t1 = ctx.t0, ctx.t1
         w = t1 - t0
         top, bottom = 0.5, self.view.geo[-1][2]
+        style = tuple(self.sc.display_of(t) for t in ctx.rec.tracks)     # affichage de chaque piste (cache)
         k = self._key
         if (k is not None and k[0] <= t0 and k[1] >= t1 and abs(k[2] - w) < 0.3 * w
                 and k[3:] == (top, bottom, style, band_u, shade_a)):
@@ -885,12 +951,13 @@ class ScoringOverlay(pg.GraphicsObject):
         ep = ae if ae is not None and ae in tracks else \
             next((t for t in tracks if isinstance(t, EpochTrack)), None)
         if ep is not None:
+            ep_style = self.sc.display_of(ep)
             for a, b, code in ep.segments(lo, hi):
                 st = ep.state(code)
                 if st is None or (code == ep.default and st.label.upper() in ("ND", "")):
                     continue
                 c = QColor(st.color)
-                if style in ("shade", "both"):           # ombrage sur toutes les voies
+                if ep_style in ("shade", "both"):        # ombrage sur toutes les voies
                     c.setAlpha(shade_a)
                     p.setBrush(QBrush(c))
                     p.drawRect(QRectF(a, bottom, b - a, top - bottom))
@@ -915,32 +982,29 @@ class ScoringOverlay(pg.GraphicsObject):
         band_rows = {}                                   # piste -> [(code, bas, haut)] : une ligne par type
         for t_, code, y0, y1 in lay["rows"]:
             band_rows.setdefault(id(t_), []).append((code, y0, y1))
+        sh_act = min(255, int(round(shade_a * 3.3)))     # ombrage des événements : suit « Intensité de l'ombrage »
         for tr_ in tracks:
             if not isinstance(tr_, EventTrack) or not tr_.events:
                 continue
-            mode = tr_.display
-            if mode == "channel" and rows is None:
-                rows = lane_rows(self.view.geo)
-            alpha = {"channel": (110, 70), "band": (220, 160)}.get(mode, (70, 35))[0 if self.sc.is_active(tr_) else 1]
+            mode = self.sc.display_of(tr_)               # shade / band / both
+            on = self.sc.is_active(tr_)
             brushes = {}
 
-            def brush(code, tr_=tr_, alpha=alpha, brushes=brushes):
-                b = brushes.get(code)
+            def brush(code, alpha, tr_=tr_, brushes=brushes):
+                b = brushes.get((code, alpha))
                 if b is None:
                     st = tr_.state(code)
                     c = QColor(st.color if st else "#808080")
                     c.setAlpha(alpha)
-                    b = brushes[code] = QBrush(c)
+                    b = brushes[(code, alpha)] = QBrush(c)
                 return b
             many = tr_.count_in(lo, hi) > 4000          # vue très large : aperçu réduit (rapide)
-            # plusieurs états dans la piste : chacun sa tranche de hauteur (pas de chevauchement)
-            slot = event_slots(tr_)
-
-            def sub(y0, y1, code, slot=slot):
-                k, n = slot.get(code, (0, 1))
-                h = (y1 - y0) / n
-                return y0 + k * h, y0 + (k + 1) * h
-            if mode == "channel":
+            slot = event_slots(tr_)                     # états de la piste (aperçu : un par état)
+            if mode in ("shade", "both"):
+                # ombrage : sur la voie de l'événement s'il en a une, sinon sur toutes les voies
+                if rows is None:
+                    rows = lane_rows(self.view.geo)
+                a_sh = sh_act if on else max(8, sh_act // 2)
                 for name, spans in rows.items():
                     if many:                              # aperçu par état (sinon un état masque l'autre)
                         items = [(a, b, c) for c in slot for a, b, _c in
@@ -948,37 +1012,29 @@ class ScoringOverlay(pg.GraphicsObject):
                     else:
                         items = [(e.start, e.end, e.code) for e in tr_.in_window(lo, hi)
                                  if not e.channel or name in e.channel.split(",")]
-                    for y0, y1 in spans:
-                        for a, b, code in items:
-                            s0, s1 = sub(y0, y1, code)
-                            p.setBrush(brush(code))
-                            p.drawRect(QRectF(a, s0, b - a, s1 - s0))
-                continue
-            items = tr_.overview(lo, hi, 3000) if many else [(e.start, e.end, e.code) for e in tr_.in_window(lo, hi)]
-            if mode == "band":
+                    for y0, y1 in spans:               # toute la hauteur de la voie (chevauchements :
+                        for a, b, code in items:       # les couleurs transparentes se superposent)
+                            p.setBrush(brush(code, a_sh))
+                            p.drawRect(QRectF(a, y0, b - a, y1 - y0))
+            if mode in ("band", "both"):
                 # au-dessus de la voie la plus haute, une ligne par type : pas de chevauchement
                 ys = {code: (y0, y1) for code, y0, y1 in band_rows.get(id(tr_), [])}
                 if many:                                  # aperçu : un aperçu par type (sinon un type masque l'autre)
-                    items = [(a, b, c) for c in ys for a, b, _c in
-                             tr_.overview(lo, hi, 3000, codes=[c])]
+                    items = [(a, b, c) for c in ys for a, b, _c in tr_.overview(lo, hi, 3000, codes=[c])]
+                else:
+                    items = [(e.start, e.end, e.code) for e in tr_.in_window(lo, hi)]
                 for a, b, code in items:
                     if code in ys:
                         y0, y1 = ys[code]
-                        p.setBrush(brush(code))
+                        p.setBrush(brush(code, 220 if on else 160))
                         p.drawRect(QRectF(a, y0, b - a, y1 - y0))
-                continue
-            if many and len(slot) > 1:
-                items = [(a, b, c) for c in slot for a, b, _c in tr_.overview(lo, hi, 3000, codes=[c])]
-            for a, b, code in items:
-                s0, s1 = sub(bottom, top, code)
-                p.setBrush(brush(code))
-                p.drawRect(QRectF(a, s0, b - a, s1 - s0))
-        # marqueurs : un repère plein dans leur ligne du bandeau (au-dessus des voies,
-        # toujours visible) + un trait fin sur toute la hauteur des voies
+        # marqueurs : trait fin sur toute la hauteur des voies (ombrage) et / ou repère plein
+        # dans leur ligne du bandeau au-dessus des voies (bandeau)
         mk_rows = {id(t_): (y0, y1) for t_, y0, y1 in lay.get("markers", [])}
         for tr_ in tracks:
             if isinstance(tr_, MarkerTrack):
                 band = mk_rows.get(id(tr_))
+                line = self.sc.display_of(tr_) in ("shade", "both")
                 for m in tr_.in_window(lo, hi):
                     st = tr_.state(m.code)
                     col = QColor(st.color if st else "#e0af68")
@@ -986,7 +1042,8 @@ class ScoringOverlay(pg.GraphicsObject):
                     pen.setCosmetic(True)
                     pen.setWidth(2 if self.sc.is_active(tr_) else 1)
                     p.setPen(pen)
-                    p.drawLine(pg.QtCore.QPointF(m.time, bottom), pg.QtCore.QPointF(m.time, top))
+                    if line:
+                        p.drawLine(pg.QtCore.QPointF(m.time, bottom), pg.QtCore.QPointF(m.time, top))
                     if band is not None:
                         pen.setWidth(4 if self.sc.is_active(tr_) else 3)
                         p.setPen(pen)
@@ -1161,8 +1218,8 @@ class ImportHypnoDialog(QDialog):
         self.accept()
 
 
-DISPLAY_CHOICES = (("channel", "Sur la voie de l'événement"), ("band", "Bandeau en haut des voies"),
-                   ("all", "Sur toute la hauteur"))
+DISPLAY_CHOICES = (("shade", "Ombrage sur les signaux"), ("band", "Bandeau en haut des voies"),
+                   ("both", "Ombrage + bandeau"))    # mêmes 3 choix pour hypnogrammes, événements, marqueurs
 
 
 class EventTrackDialog(QDialog):
@@ -1199,7 +1256,8 @@ class EventTrackDialog(QDialog):
         self.display = QComboBox()
         for key, lab in DISPLAY_CHOICES:
             self.display.addItem(tr(lab), key)
-        self.display.setCurrentIndex(max(0, self.display.findData(track.display)))
+        from ..scoring.tracks import display_style
+        self.display.setCurrentIndex(max(0, self.display.findData(display_style(track.display))))
         form.addRow(tr("Nom"), self.name)
         form.addRow(tr("Affichage sur les signaux"), self.display)
         lay.addLayout(form)
@@ -1605,7 +1663,7 @@ class ScoringPanel(Panel):
             self.info.setText(f"{tr('Époque')} {t.epoch:g} s · {t.rate:g} Hz · {len(t.files)} {tr('fichier(s)')}")
             self.help.setToolTip(tr("Touche d'un état = scorer l'époque (cadre orange) puis avancer · Ctrl+Z annuler · Ctrl+S enregistrer"))
         elif isinstance(t, EventTrack):
-            disp = dict(DISPLAY_CHOICES).get(t.display, "Sur toute la hauteur")
+            disp = dict(DISPLAY_CHOICES).get(self.sc.display_of(t), "Ombrage sur les signaux")
             src = os.path.basename(t.path) if t.path else "—"
             self.info.setText(f"{len(t.events)} {tr('événement(s)')} · {src} · {tr('affichage')} : {tr(disp).lower()}"
                               f" · <a href='#'>{tr('propriétés…')}</a>")
@@ -1756,6 +1814,58 @@ class ScoringPanel(Panel):
 
 
 # ---------------------------------------------------------------------------
+class MergeDialog(QDialog):
+    """Pistes à fusionner avec `base` : celles de même type ; seules celles de même
+    définition (états : codes et noms) se cochent, les autres disent pourquoi."""
+
+    def __init__(self, base, tracks, can_merge, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QListWidget, QListWidgetItem
+        self.setWindowTitle(tr("Fusionner des pistes"))
+        self.list = QListWidget()
+        self.items = []
+        for t in tracks:
+            if t.kind != base.kind:
+                continue
+            why = "" if t is base else can_merge(base, t)
+            it = QListWidgetItem(t.name if not why else f"{t.name}  —  {tr('incompatible')} : {why}")
+            it.setFlags((Qt.ItemIsEnabled | Qt.ItemIsUserCheckable) if not why else Qt.NoItemFlags)
+            it.setCheckState(Qt.Checked if t is base else Qt.Unchecked)
+            it.setToolTip(why or tr("Même type et même définition"))
+            self.list.addItem(it)
+            self.items.append((it, t))
+        self.name = QLineEdit()
+        self.name.setPlaceholderText(tr("(automatique : A + B)"))
+        form = QFormLayout()
+        form.addRow(tr("Nom de la nouvelle piste"), self.name)
+        hint = QLabel(tr("Une NOUVELLE piste reçoit le scorage des pistes cochées (les pistes d'origine ne changent "
+                         "pas). Hypnogrammes : une époque scorée remplit une époque non scorée ; si deux pistes "
+                         "diffèrent, la première de la liste est gardée. Événements / marqueurs : réunion, doublons "
+                         "gardés une fois. Il faut le même type et la même définition (codes et noms des états)."))
+        hint.setWordWrap(True)
+        hint.setStyleSheet(css("color:#565f89;"))
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText(tr("Fusionner"))
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel(f"{tr('Pistes de même type que')} « {base.name} »"))
+        lay.addWidget(self.list, 1)
+        lay.addLayout(form)
+        lay.addWidget(hint)
+        lay.addWidget(bb)
+        self.resize(560, 380)
+
+    def chosen(self):
+        return [t for it, t in self.items if it.checkState() == Qt.Checked]
+
+    def _ok(self):
+        if len(self.chosen()) < 2:
+            QMessageBox.information(self, self.windowTitle(), tr("Cochez au moins deux pistes compatibles."))
+            return
+        self.accept()
+
+
 class TrackManager(QDialog):
     """Toutes les pistes de scorage dans un tableau : choisir celle à rendre
     active, renommer (double-clic sur le nom), changer la durée d'époque,
@@ -1779,7 +1889,8 @@ class TrackManager(QDialog):
                 (tr("Durée d'époque…"), lambda: self._do(self.sc.set_epoch_length)),
                 (tr("Propriétés…"), lambda: self._do(self.sc.edit_event_track)),
                 (tr("Décaler les temps…"), lambda: self._do(self.sc.shift_track)),
-                (tr("Dupliquer"), self._duplicate), (tr("Supprimer…"), lambda: self._do(self.sc.delete_track))]
+                (tr("Dupliquer"), self._duplicate), (tr("Fusionner…"), self._merge),
+                (tr("Supprimer…"), lambda: self._do(self.sc.delete_track))]
         row = QHBoxLayout()
         for label, fn in btns:
             b = QPushButton(label)
@@ -1875,6 +1986,39 @@ class TrackManager(QDialog):
         if d.exec():
             t = d.create()
             self.fill(select=t)
+
+    def _merge(self):
+        """Fusionner la piste choisie avec d'autres pistes de même type et même définition
+        dans une NOUVELLE piste (les pistes d'origine ne changent pas)."""
+        from ..scoring.merge import can_merge, merge_into
+        t = self.current()
+        if t is None:
+            return
+        d = MergeDialog(t, self.tracks(), can_merge, self)
+        if not d.exec():
+            return
+        srcs = d.chosen()
+        if len(srcs) < 2:
+            return
+        states = [State(s.code, s.label, s.key, s.color, s.description, s.category) for s in t.states]
+        name = d.name.text().strip() or " + ".join(s.name for s in srcs)
+        if isinstance(t, EpochTrack):
+            c = self.sc.new_track("Epoch", name, states, t.epoch, t.rate)
+        else:
+            c = self.sc.new_track(t.kind, name, states)
+        st = merge_into(c, srcs)
+        c.dirty = True
+        self.sc.ctx.rec._tracks_meta_changed = True
+        self.sc.changed.emit()
+        self.sc.ctx.tracksChanged.emit()
+        unit = {"Epoch": tr("époque(s)"), "Event": tr("événement(s)"), "Marker": tr("marqueur(s)")}[t.kind]
+        msg = f"« {name} » : {st['items']} {unit}"
+        if st["conflicts"]:
+            msg += "\n" + f"{st['conflicts']} {tr('époque(s) scorée(s) différemment : la 1re piste de la liste est gardée')}"
+        if st["duplicates"]:
+            msg += "\n" + f"{st['duplicates']} {tr('doublon(s) gardé(s) une fois')}"
+        QMessageBox.information(self, tr("Fusionner des pistes"), msg + "\n\n" + tr("Ctrl+S pour enregistrer."))
+        self.fill(select=c)
 
     def _duplicate(self):
         t = self.current()

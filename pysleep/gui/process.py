@@ -276,7 +276,7 @@ def add_tf(ctx, lanes, parent=None, view=None):
     for l in [l for l in lanes if l.mode != "tf"]:
         lane = new_lane_from(ctx, l.traces[0].spec, l, f"TF {l.name}", mode="tf", height=3.0)
         if lane is not None:
-            lane.tf = dict(TF_DEFAULT, scale="white", alpha=1.0)   # nouvelle voie : basses et hautes fréquences lisibles
+            lane.tf = dict(TF_DEFAULT, scale="db", alpha=1.0)      # nouvelle voie : dB par défaut (blanchi au choix)
             new.append(lane)
     if not new:
         return
@@ -320,6 +320,7 @@ def fill_process_menu(m: QMenu, ctx, lanes, parent=None):
         return _none(m)
     m.addAction(tr("Puissance / amplitude de bande…"), lambda: band_power(ctx, lanes, parent))
     m.addAction(tr("Spectrogramme…"), lambda: add_tf(ctx, lanes, parent))
+    m.addAction(tr("Fréquence instantanée…"), lambda: instant_frequency(ctx, lanes, parent))
     return m
 
 
@@ -355,6 +356,30 @@ def band_power(ctx, lanes, parent=None):
     if src:
         b = (get_bands() or [("delta", 0.5, 4.0)])[0]
         band_amplitude(ctx, src, b, parent=parent, dialog=True, power=True)
+
+
+def instant_frequency(ctx, lanes, parent=None):
+    """Voie « fréquence instantanée » (Hz) : réglages de celles qui en sont déjà, sinon
+    nouvelle voie (bande thêta si elle est définie, sinon la 1re bande) avec réglages en direct."""
+    from .livedlg import InstFreqDialog, instfreq_spec, is_instfreq_lane, run_dialog
+    if lanes and all(is_instfreq_lane(l) for l in lanes):
+        run_dialog(InstFreqDialog(ctx, lanes, parent))
+        return
+    bands = get_bands() or [("theta", 6.0, 9.0)]
+    name, f1, f2 = next((b for b in bands if b[0].lower().startswith("theta")), bands[0])
+    new = []
+    for l in [l for l in lanes if l.mode != "tf" and not is_instfreq_lane(l)]:
+        lane = new_lane_from(ctx, instfreq_spec(l.traces[0].spec, f1, f2, 0.5), l, f"{l.name} f inst {name}")
+        if lane is not None:
+            from .display import acquisition_range
+            r = acquisition_range(lane.traces[0].channel)
+            if r is not None:
+                lane.set_range(*r)
+            new.append(lane)
+    if not new:
+        return
+    ctx.channelsChanged.emit()
+    run_dialog(InstFreqDialog(ctx, new, parent, created=True))
 
 
 def fill_display_menu(m: QMenu, ctx, lanes, parent=None, view=None):

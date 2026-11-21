@@ -13,6 +13,8 @@ Une voie est décrite par une « spec » JSON récursive :
     {"op": "hilbert", "args": [s], "p": {"win": 0.5}}        enveloppe de Hilbert, moyennée sur win s (0 = brute)
     {"op": "abs", "args": [s]}
     {"op": "sq", "args": [s]}                                carré (puissance instantanée)
+    {"op": "instfreq", "args": [s], "p": {"win": 0.5}}       fréquence instantanée (Hz) : dérivée de la
+        phase de Hilbert de s (à appliquer sur un signal filtré passe-bande), moyennée sur win s
     {"op": "despike", "args": [s], "p": {"amp": 1e-4, "width": 10, "sign": 0}}
         retrait des pics brefs (comme « Remove peaks » de SlipAnalysis) : pics de
         proéminence >= amp (unités du signal) et de largeur à mi-hauteur <= width (ms),
@@ -36,7 +38,7 @@ from scipy.ndimage import uniform_filter1d
 from ..io.base import Channel, Group, Segment
 
 COMBINE = {"diff", "sum", "mean", "norm", "roll", "pitch"}
-PROCESS = {"filter", "movavg", "dcremove", "rms", "hilbert", "abs", "sq", "despike"}
+PROCESS = {"filter", "movavg", "dcremove", "rms", "hilbert", "abs", "sq", "despike", "instfreq"}
 
 
 def channel_key(ch) -> str:
@@ -112,6 +114,7 @@ def process_label(op, p) -> str:
             return f"Notch {_hz(p['f1'])}"
     return {"movavg": f"MA {p.get('win', 0):g}s", "dcremove": "DC", "rms": f"RMS {p.get('win', 0):g}s",
             "hilbert": f"Hilbert {p.get('win', 0):g}s" if p.get("win") else "Hilbert",
+            "instfreq": f"f inst {p.get('win', 0):g}s" if p.get("win") else "f inst",
             "abs": "|x|", "sq": "x²"}.get(op, op)
 
 
@@ -149,9 +152,21 @@ def _pad_samples(op, p, fs) -> int:
         return int(p.get("win", 1) * fs / 2) + 1
     if op == "despike":
         return _despike_wlen(p, fs)
-    if op == "hilbert":
+    if op in ("hilbert", "instfreq"):
         return int(4 * fs) + int(float(p.get("win", 0) or 0) * fs / 2) + 1
     return 0
+
+
+def instantaneous_frequency(x, fs, win=0.0):
+    """Fréquence instantanée (Hz) = dérivée de la phase du signal analytique / 2π, bornée
+    à [0, fs/2], puis moyenne glissante sur `win` s. À appliquer sur un signal filtré
+    passe-bande (sinon la phase n'a pas de sens physique)."""
+    ph = np.unwrap(np.angle(ss.hilbert(x)))
+    f = np.empty_like(ph)
+    f[1:] = np.diff(ph) * fs / (2 * np.pi)
+    f[0] = f[1] if len(f) > 1 else 0.0
+    f = np.clip(f, 0.0, fs / 2)
+    return uniform_filter1d(f, max(1, int(round(win * fs))), mode="nearest") if win and win > 0 else f
 
 
 def _sos(p, fs):
@@ -217,6 +232,8 @@ def _apply_process(op, p, x, fs):
         return x * x
     if op == "filter":
         return ss.sosfiltfilt(_sos(p, fs), x)
+    if op == "instfreq":
+        return instantaneous_frequency(x, fs, float(p.get("win", 0) or 0))
     w = max(1, int(round(p.get("win", 1) * fs)))
     if op == "movavg":
         return uniform_filter1d(x, w, mode="nearest")
@@ -344,6 +361,8 @@ class DerivedFactory:
             unit = "deg"
         elif spec["op"] == "sq" and unit:
             unit = unit + "²"
+        elif spec["op"] == "instfreq":
+            unit = "Hz"
         ch = Channel(spec_label(spec), g, 0, unit, 1.0, 0.0)
         ch.spec = spec
         g.channels.append(ch)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
@@ -37,8 +37,7 @@ class ExportCsvDialog(QDialog):
             self.table.setItem(i, 1, QTableWidgetItem(tr(KIND[t.kind])))
         self._counts()
         stem = os.path.splitext(self.rec.path)[0] if self.rec.path else "pysleep"
-        d = QSettings("PySleep", "PySleep").value("export_csv_dir", os.path.dirname(stem))
-        self.path = QLineEdit(os.path.join(d, os.path.basename(stem) + "_events.csv"))
+        self.path = QLineEdit(stem + "_events.csv")                  # dossier du .exp ouvert
         b = QPushButton("…")
         b.clicked.connect(self._browse)
         row = QHBoxLayout()
@@ -96,7 +95,6 @@ class ExportCsvDialog(QDialog):
         except OSError as e:
             QMessageBox.critical(self, self.windowTitle(), f"{p}\n\n{e}")
             return
-        QSettings("PySleep", "PySleep").setValue("export_csv_dir", os.path.dirname(p))
         self.result = (p, st)
         QMessageBox.information(
             self, self.windowTitle(),

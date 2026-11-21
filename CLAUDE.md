@@ -4,12 +4,13 @@ Visualisation / scorage d'enregistrements longs (PySide6 + pyqtgraph), réécrit
 SlipAnalysis (MATLAB). Réponses en français. Interface : chaînes sources en français,
 traductions anglaises dans `pysleep/gui/i18n.py`.
 
-## Documentation : à tenir à jour avec le code
+## Documentation : seulement sur demande
 
-**Toute modification visible par l'utilisateur** (menu, dialogue, raccourci, panneau,
-comportement, import / export) **met à jour le manuel dans le même changement** :
+**Ne pas modifier le manuel** (`docs/MANUAL.md`, `docs/MANUAL.pdf`, captures
+`docs/manual/img/`) **sans que l'utilisateur le demande** : il demande lui-même quand le
+mettre à jour. Quand il le demande :
 
-1. `docs/MANUAL.md` (source, en français) : la section concernée, le tableau des
+1. `docs/MANUAL.md` (source, en français) : les sections concernées, le tableau des
    raccourcis (§ 14, aussi `SHORTCUTS` dans `pysleep/gui/mainwindow.py`), les
    « Problèmes fréquents » si besoin.
 2. Si l'interface a changé, les captures d'écran : `python tools/manual_shots.py

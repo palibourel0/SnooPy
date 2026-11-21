@@ -760,7 +760,7 @@ class StateSpectrumDialog(QDialog):
         if self.res is None:
             return
         from ..analysis.statespectrum import save
-        d = self.st.value("statespec/dir", os.path.dirname(self.rec.path))
+        d = os.path.dirname(os.path.abspath(self.rec.path))
         stem = os.path.splitext(os.path.basename(self.rec.path))[0] + "_state_spectra"
         p, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer l'analyse…"), os.path.join(d, stem + ".psspec"),
                                            "PySleep (*.psspec)")
@@ -769,12 +769,11 @@ class StateSpectrumDialog(QDialog):
         if not p.lower().endswith(".psspec"):
             p += ".psspec"
         save(self.res, p, self._settings())
-        self.st.setValue("statespec/dir", os.path.dirname(p))
         self.msg.setText(f"{tr('Analyse enregistrée')} : {p}")
 
     def _open(self):
         from ..analysis.statespectrum import load
-        d = self.st.value("statespec/dir", os.path.dirname(self.rec.path))
+        d = os.path.dirname(os.path.abspath(self.rec.path))
         p, _ = QFileDialog.getOpenFileName(self, tr("Ouvrir une analyse…"), d, "PySleep (*.psspec)")
         if not p:
             return
@@ -793,7 +792,7 @@ class StateSpectrumDialog(QDialog):
         if self.res is None:
             return
         from ..analysis.statespectrum import to_xlsx
-        d = self.st.value("statespec/dir", os.path.dirname(self.rec.path))
+        d = os.path.dirname(os.path.abspath(self.rec.path))
         stem = os.path.splitext(os.path.basename(self.rec.path))[0] + "_state_spectra"
         p, _ = QFileDialog.getSaveFileName(self, tr("Exporter (Excel)…"), os.path.join(d, stem + ".xlsx"),
                                            "Excel (*.xlsx)")
@@ -806,5 +805,4 @@ class StateSpectrumDialog(QDialog):
         except OSError as e:
             QMessageBox.critical(self, self.windowTitle(), f"{p}\n\n{e}")
             return
-        self.st.setValue("statespec/dir", os.path.dirname(p))
         self.msg.setText(f"{tr('Exporté')} : {p}")

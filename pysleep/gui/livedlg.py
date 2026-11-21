@@ -406,6 +406,105 @@ def is_band_lane(lane):
     return len(lane.traces) == 1 and parse_band_spec(lane.traces[0].spec) is not None
 
 
+# ---------------------------------------------------------------------------
+# voies « fréquence instantanée » : filtre passe-bande -> phase de Hilbert dérivée (Hz) -> lissage
+def instfreq_spec(base, f1, f2, win=0.5):
+    s = wrap(base, "filter", type="bp", f1=float(f1), f2=float(f2), order=4)
+    return wrap(s, "instfreq", win=float(win)) if win and win > 0 else wrap(s, "instfreq")
+
+
+def parse_instfreq_spec(spec):
+    """Paramètres d'une voie de fréquence instantanée, ou None."""
+    if spec.get("op") != "instfreq":
+        return None
+    win = float(spec.get("p", {}).get("win", 0.0) or 0.0)
+    s = spec["args"][0]
+    p = s.get("p", {})
+    if s.get("op") != "filter" or p.get("type") != "bp":
+        return None
+    return {"base": s["args"][0], "f1": float(p["f1"]), "f2": float(p["f2"]), "win": win}
+
+
+def is_instfreq_lane(lane):
+    return len(lane.traces) == 1 and parse_instfreq_spec(lane.traces[0].spec) is not None
+
+
+class InstFreqDialog(QDialog):
+    """Fréquence instantanée : bande du filtre passe-bande et lissage, appliqués en direct
+    (Annuler retire une voie qui vient d'être créée)."""
+
+    def __init__(self, ctx, lanes, parent=None, created=False):
+        super().__init__(parent)
+        from .navrows import _BandEdit
+        self.ctx, self.lanes, self.created = ctx, lanes, created
+        self.orig = [(l.traces[0].spec, l.traces[0].channel, l.name, l.amp, l.base, l.gain) for l in lanes]
+        info = parse_instfreq_spec(lanes[0].traces[0].spec)
+        self.setWindowTitle(f"{tr('Fréquence instantanée')} — "
+                            f"{lanes[0].name if len(lanes) == 1 else f'{len(lanes)} voies'}")
+        self.band = _BandEdit(["", info["f1"], info["f2"]])
+        self.win = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=600, value=info["win"], suffix=" s")
+        self.win.setSpecialValueText(tr("aucun"))
+        self.win.setToolTip(tr("Moyenne glissante de la fréquence instantanée (0 = brute, très bruitée)"))
+        form = QFormLayout()
+        form.addRow(tr("Bande"), self.band)
+        form.addRow(tr("Lissage"), self.win)
+        note = QLabel(tr("Fréquence instantanée (Hz) = dérivée de la phase du signal analytique (Hilbert) du "
+                         "signal filtré dans la bande. Elle n'a de sens que pour une bande étroite où une "
+                         "oscillation domine (ex. thêta) ; hors oscillation, elle varie au hasard dans la bande."))
+        note.setWordWrap(True)
+        note.setStyleSheet(css("color:#7f88b5;"))
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(note)
+        lay.addWidget(_hint())
+        lay.addWidget(bb)
+        self._timer = QTimer(self, singleShot=True, interval=350)
+        self._timer.timeout.connect(self._apply_spec)
+        for sp in (self.band.f1, self.band.f2, self.win):
+            sp.valueChanged.connect(lambda *_: self._timer.start())
+        self.band.preset.currentIndexChanged.connect(lambda *_: self._timer.start())
+
+    def _apply_spec(self):
+        self._timer.stop()
+        name, f1, f2 = self.band.value()
+        for l in self.lanes:
+            info = parse_instfreq_spec(l.traces[0].spec)
+            spec = instfreq_spec(info["base"], f1, f2, self.win.value())
+            ch = self.ctx.factory.channel(spec)
+            if ch is None:
+                continue
+            t = l.traces[0]
+            t.spec, t.channel = spec, ch
+            self.ctx._ensure_pyramid(ch.group)
+            if not l.user_named:
+                l.name = f"{spec_label(base_spec(spec))} f inst {name or f'{f1:g}–{f2:g} Hz'}"
+            l.amp, l.gain = 0.0, 1.0
+            from .display import acquisition_range
+            r = acquisition_range(ch)
+            if r is not None:
+                l.set_range(*r)                  # plage = la bande (Hz)
+        self.ctx.channelsChanged.emit()
+
+    def accept(self):
+        if self._timer.isActive():
+            self._apply_spec()
+        super().accept()
+
+    def reject(self):
+        self._timer.stop()
+        if self.created:
+            self.ctx.remove_lanes(self.lanes)
+        else:
+            for l, (spec, ch, name, amp, base, gain) in zip(self.lanes, self.orig):
+                l.traces[0].spec, l.traces[0].channel = spec, ch
+                l.name, l.amp, l.base, l.gain = name, amp, base, gain
+            self.ctx.channelsChanged.emit()
+        super().reject()
+
+
 class BandLaneDialog(QDialog):
     def __init__(self, ctx, lanes, parent=None, created=False):
         super().__init__(parent)

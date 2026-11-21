@@ -104,7 +104,8 @@ def shade_phases(plot, spans, y0=None, y1=None):
 
 def heatmap(plot, M, labels, fmt="{:.2f}", cmap="viridis"):
     img = pg.ImageItem(np.asarray(M, float).T, axisOrder="col-major")
-    img.setLookupTable(pg.colormap.get(cmap).getLookupTable(nPts=256))
+    from .levelbar import get_cmap
+    img.setLookupTable(get_cmap(cmap, "viridis").getLookupTable(nPts=256))
     img.setLevels((0, max(1e-9, float(np.nanmax(M)))))
     plot.addItem(img)
     K = len(labels)
