@@ -42,11 +42,8 @@ _CMAPS: dict[str, object] = {}
 
 def lut(name):
     if name not in _CMAPS:
-        try:
-            cm = pg.colormap.get(name)
-        except Exception:       # noqa: BLE001
-            cm = pg.colormap.get("viridis")
-        _CMAPS[name] = cm.getLookupTable(nPts=256)
+        from .levelbar import get_cmap
+        _CMAPS[name] = get_cmap(name, "viridis").getLookupTable(nPts=256)
     return _CMAPS[name]
 
 
@@ -457,17 +454,23 @@ class TraceView(pg.PlotWidget):
         if not self.geo or rec is None or not rec.tracks:
             return lay
         hidden = getattr(self.ctx, "trace_hidden_tracks", set())
-        style, px, _a = score_style()
+        _style, px, _a = score_style()
+        sc = self.ctx.scoring
         shown = [t for t in rec.tracks if t.name not in hidden]
-        hyp_px = px if style != "shade" and any(t.kind == "Epoch" for t in shown) else 0
+        band = lambda t: sc.display_of(t) in ("band", "both")     # noqa: E731
+        ae = sc.active_epoch()                       # hypnogramme dessiné : l'actif, sinon le 1er affiché
+        ep = ae if ae is not None and ae in shown else next((t for t in shown if t.kind == "Epoch"), None)
+        hyp_px = px if ep is not None and band(ep) else 0
+        # « Hauteur du bandeau » (Options ▸ Scorage) : pour toutes les pistes
+        ev_px, mk_px = max(4, round(px * self.EV_ROW_PX / 12)), max(5, round(px * self.MK_ROW_PX / 12))
         rows = []
         for t in shown:
-            if t.kind == "Event" and getattr(t, "display", "") == "band" and t.events:
+            if t.kind == "Event" and band(t) and t.events:
                 present = set(np.unique(t.arrays()[2]).tolist())
                 rows += [(t, s.code) for s in t.states if s.code in present]
                 rows += [(t, c) for c in sorted(present - {s.code for s in t.states})]
-        mks = [t for t in shown if t.kind == "Marker" and getattr(t, "markers", None)]
-        tot_px = hyp_px + len(rows) * self.EV_ROW_PX + len(mks) * self.MK_ROW_PX + (2 if rows or mks else 0)
+        mks = [t for t in shown if t.kind == "Marker" and getattr(t, "markers", None) and band(t)]
+        tot_px = hyp_px + len(rows) * ev_px + len(mks) * mk_px + (2 if rows or mks else 0)
         if tot_px == 0:
             return lay
         total = 0.5 - self.geo[-1][2]
@@ -475,11 +478,11 @@ class TraceView(pg.PlotWidget):
         u = total / max(10.0, hpx - tot_px)          # unités Y par pixel
         y = 0.5 + (2 * u if rows or mks else 0.0)
         for t in mks:                                # marqueurs : juste au-dessus des voies
-            lay["markers"].append((t, y, y + (self.MK_ROW_PX - 1) * u))
-            y += self.MK_ROW_PX * u
+            lay["markers"].append((t, y, y + (mk_px - 1) * u))
+            y += mk_px * u
         for t, c in rows:
-            lay["rows"].append((t, c, y, y + (self.EV_ROW_PX - 1) * u))
-            y += self.EV_ROW_PX * u
+            lay["rows"].append((t, c, y, y + (ev_px - 1) * u))
+            y += ev_px * u
         if hyp_px:
             lay["hyp"] = (y + 0.12 * hyp_px * u, y + 0.94 * hyp_px * u)
             y += hyp_px * u
@@ -600,7 +603,9 @@ class TraceView(pg.PlotWidget):
             dr = (min(r["drange"][0], clim[0]), max(r["drange"][1], clim[1]))
             bar = self.cbars.get(l.uid)
             if bar is None:
-                bar = self.cbars[l.uid] = LevelBar(self.cbox, partial(self._cbar_change, l))
+                from PySide6.QtCore import QTimer
+                bar = self.cbars[l.uid] = LevelBar(self.cbox, partial(self._cbar_change, l),
+                                                   lambda *_: QTimer.singleShot(0, self._update_cbars))   # recentrer
             pad = 0.05 * h
             bar.set(bot + pad, top - pad, dr, clim, (l.tf or {}).get("cmap", "inferno"), labels=h * ppu >= 45)
         for uid in list(self.cbars):

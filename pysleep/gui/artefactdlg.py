@@ -269,7 +269,7 @@ class ArtefactDialog(QDialog):
             while name in names:
                 name, k = f"{base} {k}", k + 1
             t = new_event_track(rec, name, states, allow_overlap=True)
-        t.display = "channel"
+        t.display = "shade"                          # ombrage sur la voie concernée
         what = tr("Détection d'artefacts")
         t.source = f"{what} : {p.epoch:g} s, {', '.join(eeg)}"
         t.events = [Event(a, b, c, cm, ch) for a, b, c, ch, cm in ev]

@@ -2,10 +2,11 @@
 temps-fréquence (voies TF de la vue principale, lignes TF et codes couleur du
 navigateur).
 
-La barre couvre la plage des données (un peu élargie) ; deux poignées
-horizontales placent la limite basse et la limite haute de la palette. Glisser
-une poignée = nouvelle limite (appliquée en direct) ; double-clic sur la barre =
-limites automatiques (géré par l'appelant via le signal de sa ViewBox).
+La barre couvre les limites CHOISIES (min en bas, max en haut, valeurs écrites à
+côté), plus une petite marge ; deux poignées horizontales placent la limite basse
+et la limite haute de la palette. Glisser une poignée = nouvelle limite (appliquée
+en direct), la barre se recentre ensuite ; double-clic sur la barre = limites
+automatiques (géré par l'appelant via le signal de sa ViewBox).
 """
 from __future__ import annotations
 
@@ -29,6 +30,9 @@ def data_range(values, levels):
     lo, hi = min(lo, levels[0]), max(hi, levels[1])
     pad = 0.08 * max(hi - lo, 1e-12)
     return lo - pad, hi + pad
+
+
+BAR_MARGIN = 0.15          # marge (fraction de max − min) au-dessus et au-dessous des limites choisies
 
 
 def _fmt(v):
@@ -80,9 +84,13 @@ class LevelBar:
         if y1 <= y0:
             return
         self.y0, self.y1, self.unit = y0, y1, unit
-        self.drange = (float(drange[0]), float(drange[1]))
         lo, hi = float(levels[0]), float(levels[1])
         self.levels = (lo, hi)
+        # la barre montre les limites CHOISIES (pas la plage possible des données) : min et max
+        # aux deux bouts, avec une marge pour glisser les poignées au-delà ; recentrée ensuite
+        m = BAR_MARGIN * max(hi - lo, 1e-12)
+        self.drange = (lo - m, hi + m)
+        del drange
         cm = cmap if not isinstance(cmap, str) else _cmap(cmap)
         img = pg.ImageItem(axisOrder="row-major")
         img.setImage(np.linspace(*self.drange, 128)[:, None], autoLevels=False, levels=(lo, hi))
@@ -133,8 +141,16 @@ class LevelBar:
             self.on_finish(*self.levels)
 
 
-def _cmap(name):
+CMAP_ALIASES = {"grey": "CET-L1", "gray": "CET-L1"}      # « grey » n'existe pas dans pyqtgraph : noir -> blanc
+
+
+def get_cmap(name, default="inferno"):
+    """Palette pyqtgraph par nom (alias « grey » = niveaux de gris) ; inconnue -> `default`."""
+    name = name or default
     try:
-        return pg.colormap.get(name or "inferno")
+        return pg.colormap.get(CMAP_ALIASES.get(name, name))
     except Exception:       # noqa: BLE001
-        return pg.colormap.get("inferno")
+        return pg.colormap.get(default)
+
+
+_cmap = get_cmap

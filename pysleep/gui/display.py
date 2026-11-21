@@ -185,6 +185,12 @@ def acquisition_range(channel) -> tuple[float, float] | None:
             return -180.0, 180.0
         if op == "pitch":
             return -90.0, 90.0
+        if op == "instfreq":                     # fréquence instantanée : la bande du filtre (Hz)
+            inner = spec["args"][0]
+            p = inner.get("p", {}) if inner.get("op") == "filter" else {}
+            if p.get("type") == "bp":
+                return float(p["f1"]), float(p["f2"])
+            return 0.0, channel.fs / 2
         ops = getattr(channel.group, "operands", [])
         if not ops:
             return None

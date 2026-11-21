@@ -103,11 +103,10 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(page([("Langue (au prochain démarrage)", self.lang),
                                 ("Thème (au prochain démarrage)", self.theme),
                                 ("Lecture", self.play_mode), ("", self.details)]), tr("Général"))
-        self.tabs.addTab(page([("Unité d'amplitude", self.amp), ("Largeur max. des noms de voies", self.label_px),
+        self.tabs.addTab(page([("Unité de tension", self.amp), ("Largeur max. des noms de voies", self.label_px),
                                ("", self.rscale), ("", self.gl)]), tr("Affichage"))
-        sp = page([("Époques scorées", self.sstyle), ("Hauteur du bandeau", self.band_px),
-                   ("Intensité de l'ombrage", self.shade)])
-        self._event_rows(sp.layout())
+        sp = page([])
+        self._track_rows(sp.layout())
         self.tabs.addTab(sp, tr("Scorage"))
         self.tabs.addTab(page([("Hypnogramme", self.hyp), ("", self.nav_files),
                                ("", self.nav_videos)]), tr("Navigateur"))
@@ -122,40 +121,51 @@ class SettingsDialog(QDialog):
         lay.addWidget(self.tabs)
         lay.addWidget(bb)
 
-    def _event_rows(self, form):
-        """Pistes d'événements de l'enregistrement ouvert : affichage + propriétés."""
+    def _track_rows(self, form):
+        """Onglet Scorage : 1) affichage de CHAQUE piste (hypnogrammes, événements, marqueurs)
+        sur les signaux : ombrage / bandeau / les deux ; 2) apparence commune à toutes les
+        pistes : hauteur du bandeau, intensité de l'ombrage."""
         from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton
+        from .scoring import DISPLAY_CHOICES
         self._ev_combos = []
         ctx = getattr(self.parent(), "ctx", None)
+        self._ctx = ctx
         rec = getattr(ctx, "rec", None)
-        from ..scoring.tracks import EventTrack
-        evs = [t for t in (rec.tracks if rec is not None else []) if isinstance(t, EventTrack)]
-        title = QLabel(f"<b>{tr('Pistes d’événements')}</b>")
-        form.addRow(title)
-        if not evs:
-            lab = QLabel(tr("Aucune dans cet enregistrement (Scorage > Importer > Événements)."))
+        tracks = list(rec.tracks) if rec is not None else []
+        kinds = {"Epoch": tr("hypnogramme"), "Event": tr("événements"), "Marker": tr("marqueurs")}
+        form.addRow(QLabel(f"<b>{tr('Affichage des pistes sur les signaux')}</b>"))
+        if not tracks:
+            lab = QLabel(tr("Aucune piste : ouvrez un enregistrement."))
             lab.setStyleSheet(css("color:#7f88b5;"))
             form.addRow(lab)
-            return
-        from .scoring import DISPLAY_CHOICES
-        for t in evs:
+        for t in tracks:
             cb = QComboBox()
             for key, lbl in DISPLAY_CHOICES:
                 cb.addItem(tr(lbl), key)
-            cb.setCurrentIndex(max(0, cb.findData(t.display)))
-            b = QPushButton(tr("Propriétés…"))
-            b.clicked.connect(lambda _=False, t=t: ctx.scoring.edit_event_track(t, self))
+            cb.setCurrentIndex(max(0, cb.findData(ctx.scoring.display_of(t))))
             h = QHBoxLayout()
             h.addWidget(cb, 1)
-            h.addWidget(b)
-            form.addRow(f"{t.name}  ({len(t.events)})", h)
+            if t.kind == "Event":
+                b = QPushButton(tr("Propriétés…"))
+                b.clicked.connect(lambda _=False, t=t: ctx.scoring.edit_event_track(t, self))
+                h.addWidget(b)
+            form.addRow(f"{t.name}  ({kinds.get(t.kind, t.kind)})", h)
             self._ev_combos.append((t, cb))
-        self._ctx = ctx
+        note = QLabel(tr("Ombrage : couleur sur les signaux (événements : sur leur voie s'ils en ont une ; "
+                         "marqueurs : trait vertical). Bandeau : ligne colorée au-dessus des voies."))
+        note.setWordWrap(True)
+        note.setStyleSheet(css("color:#7f88b5;"))
+        form.addRow(note)
+        sep = QLabel(f"<b>{tr('Apparence (toutes les pistes)')}</b>")
+        sep.setStyleSheet("margin-top:10px;")
+        form.addRow(sep)
+        form.addRow(tr("Hauteur du bandeau"), self.band_px)
+        form.addRow(tr("Intensité de l'ombrage"), self.shade)
+        form.addRow(tr("Nouveaux hypnogrammes"), self.sstyle)
+        self.sstyle.setToolTip(tr("Affichage par défaut d'un hypnogramme qui n'a pas encore de réglage"))
 
     def _vis(self):
-        st = self.sstyle.currentData()
-        self.band_px.setEnabled(st in ("band", "both"))
-        self.shade.setEnabled(st in ("shade", "both"))
+        pass                                          # hauteur et intensité : toujours (toutes les pistes)
 
     def save(self) -> bool:
         """Enregistre ; renvoie True si la langue a changé."""
@@ -179,8 +189,8 @@ class SettingsDialog(QDialog):
         s.setValue("nav/hyp_steps", h in ("both", "steps"))
         s.setValue("nav/files", self.nav_files.isChecked())
         s.setValue("nav/videos", self.nav_videos.isChecked())
-        for t, cb in getattr(self, "_ev_combos", []):           # affichage des pistes d'événements
-            if cb.currentData() != t.display:
+        for t, cb in getattr(self, "_ev_combos", []):           # affichage de chaque piste
+            if cb.currentData() != self._ctx.scoring.display_of(t):
                 self._ctx.scoring.set_display(t, cb.currentData())
         return self.lang.currentData() != self._lang0
 

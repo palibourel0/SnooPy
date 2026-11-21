@@ -268,8 +268,9 @@ class QuantWindow(QMainWindow):
     def export_dialog(self):
         if self.res is None:
             return
-        d = QFileDialog.getExistingDirectory(self, tr("Dossier d'export"),
-                                             os.path.dirname(self.subjects[0]["path"]) if self.subjects else "")
+        from .presets import current_rec_dir
+        d = QFileDialog.getExistingDirectory(self, tr("Dossier d'export"), current_rec_dir(
+            os.path.dirname(self.subjects[0]["path"]) if self.subjects else ""))
         if not d:
             return
         files = export(self.res, d, "pysleep")

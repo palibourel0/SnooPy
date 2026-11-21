@@ -405,7 +405,14 @@ class EpochTrack(ScoringTrack):
 
 
 # ---------------------------------------------------------------------------
-DISPLAY_MODES = ("all", "channel", "band")   # toute la hauteur | sur la voie de l'événement | bandeau en haut
+# affichage sur les signaux : ombrage (sur la voie de l'événement s'il en a une, sinon toute la
+# hauteur) | bandeau en haut des voies | les deux. « all » / « channel » : anciens noms d'« ombrage ».
+DISPLAY_MODES = ("shade", "band", "both", "all", "channel")
+
+
+def display_style(mode) -> str:
+    """Mode d'affichage ramené à shade / band / both (anciens fichiers : all, channel -> shade)."""
+    return mode if mode in ("shade", "band", "both") else "shade"
 _NONE = -(1 << 40)
 
 

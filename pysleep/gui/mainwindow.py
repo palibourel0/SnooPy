@@ -271,8 +271,6 @@ class MainWindow(QMainWindow):
         v.addAction(self.clip_act)
         tm = v.addMenu(tr("Affichage du temps"))
         tm.aboutToShow.connect(lambda: self._time_menu(tm))
-        am = v.addMenu(tr("Unité d'amplitude"))
-        am.aboutToShow.connect(lambda: self._amp_menu(am))
         v.addAction(self._act(tr("Échelle automatique (Alt+A)"), self.trace.autoscale_all))
         v.addAction(self._act(tr("Afficher toutes les voies"), self._show_all_lanes))
         if self.settings.value("opengl", False, type=bool):
@@ -321,20 +319,18 @@ class MainWindow(QMainWindow):
             m.addAction(tr("(sélectionner des voies : clic / Ctrl+clic)")).setEnabled(False)
         m.addSection(tr("Prétraitement"))
         a = m.addAction(tr("Chaîne de prétraitement…"), lambda: FilterChainDialog(self.ctx, sel, self).exec())
-        a.setEnabled(bool(sel))
-        m.addAction(tr("Banque de prétraitements…"), lambda: FilterChainDialog(self.ctx, [], self).exec())
+        a.setEnabled(bool(sel))                  # (la banque de prétraitements est dans cette fenêtre)
         m.addSection(tr("Spectral"))
         a = m.addAction(tr("Puissance / amplitude de bande…"), lambda: proc.band_power(self.ctx, sel, self))
         a.setEnabled(bool(sel))
         a = m.addAction(tr("Spectrogramme…"), lambda: proc.add_tf(self.ctx, sel, self))
         a.setEnabled(bool(sel))
+        a = m.addAction(tr("Fréquence instantanée…"), lambda: proc.instant_frequency(self.ctx, sel, self))
+        a.setEnabled(bool(sel))
         m.addAction(tr("Définition des bandes de fréquence…"), lambda: proc.BandsDialog(self).exec())
         if len(sel) >= 2:
             m.addSection(tr("Combiner"))
             proc.fill_combine_menu(m, self.ctx, sel)
-        m.addSection(tr("Synchronisation"))
-        a = m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.open_sync)
-        a.setEnabled(bool(self.ctx.rec is not None and self.ctx.rec.videos))
         m.addSection(tr("Groupes d'affichage"))
         fill_group_menu(m, self.ctx, sel, self)
 
@@ -436,6 +432,9 @@ class MainWindow(QMainWindow):
         a.setEnabled(self.ctx.rec is not None)
         a = m.addAction(tr("Détection d'artefacts…"), self.artefact_detection)
         a.setEnabled(self.ctx.rec is not None)
+        m.addSeparator()
+        a = m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.open_sync)
+        a.setEnabled(bool(self.ctx.rec is not None and self.ctx.rec.videos))
 
     def _fill_gps_menu(self):
         m = self.m_gps
@@ -590,7 +589,7 @@ class MainWindow(QMainWindow):
     def save_layout(self):
         if self.ctx.rec is None:
             return
-        d = self.settings.value("layout_dir", os.path.dirname(self.ctx.rec.path))
+        d = os.path.dirname(os.path.abspath(self.ctx.rec.path))      # exports : dossier du .exp ouvert
         p, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer le layout sous…"), d, "PySleep layout (*.pslayout)")
         if not p:
             return
@@ -759,9 +758,17 @@ class MainWindow(QMainWindow):
         self.trace.clip = bool(sess.get("clip", True))
         self.clip_act.setChecked(self.trace.clip)
         self._pyr_done, self._pyr_prog = set(), {}
-        self.ctx.open(rec, lanes, factory)
+        # groupes d'affichage AVANT l'ouverture : les panneaux (Voies…) se construisent à
+        # recordingOpened et doivent déjà les voir (sinon voies affichées sans leur groupe)
         self.ctx.groups = [DisplayGroup.from_json(g) for g in sess.get("groups", [])]
+        self.ctx.open(rec, lanes, factory)
         self._restore_missing_groups()
+        self.ctx.channelsChanged.emit()
+        names = {t.name for t in rec.tracks}
+        self.ctx.scoring.locked = {n for n in sess.get("locked_tracks", []) if n in names}   # cadenas
+        self.ctx.scoring.styles = {n: v for n, v in (sess.get("track_display") or {}).items()
+                                   if n in names and v in ("shade", "band", "both")}     # hypnogrammes, marqueurs
+        self.ctx.scoring.lockChanged.emit()
         self.ctx.set_cursor(float(sess.get("cursor", t0)))
         self.nav.hidden_tracks = set(sess.get("nav_hidden_tracks", []))
         self.nav.heights = {k: int(v) for k, v in (sess.get("nav_heights") or {}).items()}
@@ -841,6 +848,8 @@ class MainWindow(QMainWindow):
                 "trace_hidden_tracks": sorted(self.ctx.trace_hidden_tracks),
                 "nav_rows": self.nav.rows_to_json(),
                 "nav_heights": dict(self.nav.heights),
+                "locked_tracks": sorted(self.ctx.scoring.locked),
+                "track_display": dict(self.ctx.scoring.styles),
                 "sync_pairs": self.ctx.sync.to_json(),
                 "video": self._video_settings(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),

@@ -398,14 +398,18 @@ class Navigator(QWidget):
         if rec is None:
             return []
         out = []
-        for t in rec.tracks:
+        shown = [t for t in rec.tracks if t.name not in self.hidden_tracks]
+        for t in shown:
             if t.kind == "Epoch":
                 if self.opt("hyp_colors"):
                     out.append((f"hyp:{t.name}", f"{t.name} — {tr('bandeau')}", PX_UNIT))
                 if self.opt("hyp_steps"):
                     out.append((f"steps:{t.name}", f"{t.name} — {tr('marches')}",
                                 round(PX_UNIT * max(2.0, 0.8 * max(2, len(hypno_levels(t)))))))
-        for t in rec.tracks:
+        for i, rr in enumerate(self.rows):                # lignes d'aperçu (hauteur gardée dans la ligne)
+            out.append((f"nav:{i}", f"{rr.row.name or rr.label()} — {tr('aperçu')}",
+                        PX_UNIT * {"tf": 4, "curve": 2, "color": 1}.get(rr.row.kind, 2)))
+        for t in shown:
             if t.kind in ("Event", "Marker"):
                 out.append((f"track:{t.name}", t.name, PX_UNIT))
         if self.opt("files") and rec.groups:
@@ -414,7 +418,22 @@ class Navigator(QWidget):
             out.append(("videos", tr("Vidéos (chaque caméra)"), PX_UNIT))
         return out
 
+    def height_px(self, key, default):
+        """Hauteur actuelle (px) d'une ligne de row_keys()."""
+        if key.startswith("nav:"):
+            i = int(key[4:])
+            return int(round(self.rows[i].row.height * PX_UNIT)) if i < len(self.rows) else default
+        return int(self.heights.get(key, default))
+
     def set_height(self, key, px, default=None):
+        if key.startswith("nav:"):                        # ligne d'aperçu : hauteur dans la ligne (nav_rows)
+            i = int(key[4:])
+            if i < len(self.rows):
+                self.rows[i].row.height = max(0.25, float(px if px is not None else default) / PX_UNIT)
+                self._draw()
+                self.grow()
+                self.rows_changed()
+            return
         if px is None or (default is not None and int(px) == int(default)):
             self.heights.pop(key, None)
         else:
@@ -1049,8 +1068,9 @@ class Navigator(QWidget):
 
 
 class HeightsDialog:
-    """Navigateur ▸ Hauteur des lignes… : une hauteur en px par ligne (pistes de scorage,
-    hypnogrammes, fichiers, vidéos), appliquée en direct ; Annuler rétablit."""
+    """Navigateur ▸ Hauteur des lignes… : une hauteur en px pour CHAQUE ligne du navigateur
+    (hypnogrammes, lignes d'aperçu, pistes de scorage, fichiers, vidéos), appliquée en
+    direct ; Annuler rétablit."""
 
     def __new__(cls, nav):
         from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QPushButton, QSpinBox,
@@ -1058,11 +1078,12 @@ class HeightsDialog:
         d = QDialog(nav)
         d.setWindowTitle(tr("Hauteur des lignes du navigateur"))
         orig = dict(nav.heights)
+        orig_rows = [rr.row.height for rr in nav.rows]
         form = QFormLayout()
         spins = []
         for key, label, dflt in nav.row_keys():
-            sp = QSpinBox(minimum=4, maximum=400, singleStep=2, suffix=" px")
-            sp.setValue(int(nav.heights.get(key, dflt)))
+            sp = QSpinBox(minimum=4, maximum=600, singleStep=2, suffix=" px")
+            sp.setValue(nav.height_px(key, dflt))
             sp.setToolTip(f"{tr('Par défaut')} : {dflt} px")
             sp.valueChanged.connect(lambda v, key=key, dflt=dflt: nav.set_height(key, v, dflt))
             form.addRow(label, sp)
@@ -1079,6 +1100,9 @@ class HeightsDialog:
 
         def cancel():
             nav.heights = orig
+            for rr, h in zip(nav.rows, orig_rows):
+                rr.row.height = h
             nav._draw()
+            nav.rows_changed()
         d.rejected.connect(cancel)
         return d

@@ -39,6 +39,9 @@ construction s'arrête.
 | `<nom>.pysleep` | l'analyse : ordre et réglages des voies, prétraitements, groupes d'affichage, lignes du navigateur, paires de synchronisation | automatique |
 
 Les données ne sont **jamais copiées ni déplacées** : le `.exp` mémorise leur chemin.
+Tout **export** (définitions d'états, layouts, CSV des pistes, spectres par état,
+quantification, artefacts, vidéos générées) propose par défaut **le dossier du `.exp`
+ouvert**.
 Le dossier `Events/` et le `.pysleep` sont à côté du `.exp` et voyagent avec lui. La
 disposition des fenêtres et la position dans l'enregistrement sont propres à chaque PC
 (`%LOCALAPPDATA%\PySleep\views`). Détail des formats : [FORMAT.md](FORMAT.md).
@@ -321,16 +324,6 @@ Un code modifié l'est aussi dans les données déjà scorées. Rien n'est appli
 
 ![Définitions des événements](manual/img/eventdefs.png)
 
-**Charger une définition ▾** :
-- *Nouvelle piste avec cette définition* : une définition de la bibliothèque, ou
-  *Depuis un fichier…* (`.psstates`), ajoute **une nouvelle ligne à gauche** : une
-  nouvelle piste (type, nom et, pour un hypnogramme, durée d'époque demandés) avec ces
-  états, modifiables tout de suite. Elle est créée à *OK* / *Appliquer* (*Annuler* : rien
-  n'est créé) ; l'hypnogramme actif ne change pas.
-- *Remplacer les états de « piste »* : remplace les états de la piste choisie à gauche
-  par une définition, un fichier ou les états d'une autre piste (les codes identiques
-  gardent le lien avec les données déjà scorées).
-- *Supprimer une définition* : la retire de la bibliothèque.
 
 **Définition de piste ≠ préréglage.** Les états d'une piste sont enregistrés **dans son
 fichier** (local à l'enregistrement). Un **préréglage** est une liste d'états mise dans
