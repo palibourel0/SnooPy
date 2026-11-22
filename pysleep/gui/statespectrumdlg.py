@@ -49,6 +49,23 @@ class _Worker(QThread):
             self.failed.emit(f"{e}\n{traceback.format_exc()}")
 
 
+def _fit_rows(w, min_rows=3, max_rows=6):
+    """Hauteur d'une liste : au moins min(n, max_rows) lignes visibles (le panneau de gauche
+    défile au lieu d'écraser la liste à une ligne), au plus max_rows lignes."""
+    row = w.sizeHintForRow(0) if w.count() else 0
+    row = max(row, w.fontMetrics().height() + 6)
+    n = max(min_rows, min(max_rows, w.count()))
+    frame = 2 * w.frameWidth() + 4
+    w.setMinimumHeight(row * n + frame)
+    w.setMaximumHeight(row * max(n, max_rows) + frame)
+    w.setTextElideMode(Qt.ElideMiddle)                 # noms longs abrégés (nom complet en infobulle)
+    w.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    for i in range(w.count()):
+        it = w.item(i)
+        if not it.toolTip():
+            it.setToolTip(it.text())
+
+
 def _checklist(items, checked=lambda _d: True):
     w = QListWidget()
     for label, data in items:
@@ -57,7 +74,7 @@ def _checklist(items, checked=lambda _d: True):
         it.setCheckState(Qt.Checked if checked(data) else Qt.Unchecked)
         it.setData(Qt.UserRole, data)
         w.addItem(it)
-    w.setMaximumHeight(140)
+    _fit_rows(w)
     return w
 
 
@@ -83,7 +100,6 @@ class StateSpectrumDialog(QDialog):
         if act in self.epochs:
             self.hyp.setCurrentIndex(self.epochs.index(act))
         self.states = QListWidget()
-        self.states.setMaximumHeight(140)
         self.hyp.currentIndexChanged.connect(lambda *_: self._fill_states())
 
         self.lanes = [l for l in ctx.lanes if len(l.traces) == 1 and l.mode != "tf"]
@@ -109,7 +125,6 @@ class StateSpectrumDialog(QDialog):
                   and "artef" in self.art.itemText(k).lower()), 0)
         self.art.setCurrentIndex(i)
         self.art_types = QListWidget()
-        self.art_types.setMaximumHeight(110)
         self.art.currentIndexChanged.connect(lambda *_: self._fill_art_types())
 
         from .livedlg import TFParamsEdit
@@ -386,11 +401,13 @@ class StateSpectrumDialog(QDialog):
             it.setData(Qt.UserRole, (s.code, s.label, s.color))
             it.setForeground(pg.mkColor(s.color))
             self.states.addItem(it)
+        _fit_rows(self.states)
 
     def _fill_art_types(self):
         self.art_types.clear()
         t = self.art.currentData()
         self.art_types.setEnabled(t is not None)
+        _fit_rows(self.art_types, min_rows=1 if t is None else 3)
         if t is None:
             return
         used = {e.code for e in t.events}
@@ -400,6 +417,7 @@ class StateSpectrumDialog(QDialog):
             it.setCheckState(Qt.Checked if s.code in used else Qt.Unchecked)
             it.setData(Qt.UserRole, s.code)
             self.art_types.addItem(it)
+        _fit_rows(self.art_types)
 
     def _run(self):
         hyp = self.hyp.currentData()
@@ -638,8 +656,11 @@ class StateSpectrumDialog(QDialog):
                 elif e is not None:
                     e = (np.maximum(y - e, y * 1e-3) if ys == "log" else y - e, y + e)
                 if e is not None:                       # SEM / écart-type : bande ombrée sous la courbe
-                    c1 = p.plot(f, e[0], pen=None)
-                    c2 = p.plot(f, e[1], pen=None)
+                    # bornes avec un stylo TRANSPARENT (pen=None : pyqtgraph ne remplit pas la courbe
+                    # interne et la bande reste vide)
+                    nopen = pg.mkPen((0, 0, 0, 0))
+                    c1 = p.plot(f, e[0], pen=nopen)
+                    c2 = p.plot(f, e[1], pen=nopen)
                     qc = pg.mkColor(col)
                     qc.setAlpha(70)
                     fill = pg.FillBetweenItem(c1, c2, brush=pg.mkBrush(qc))

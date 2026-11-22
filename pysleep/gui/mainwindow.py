@@ -661,6 +661,13 @@ class MainWindow(QMainWindow):
 
     def _connect(self):
         c = self.ctx
+        # enregistrement automatique du scorage (Options > Scorage, activé par défaut)
+        self._autosave_t = QTimer(self, singleShot=True)
+        self._autosave_t.timeout.connect(self._autosave)
+        self._autosave_since = None
+        self._autosave_warned = False
+        c.scoring.changed.connect(self._schedule_autosave)
+        c.tracksChanged.connect(self._schedule_autosave)
         c.viewChanged.connect(self._on_view)
         c.cursorMoved.connect(self._show_cursor)
         c.pyramidProgress.connect(self._on_pyr_progress)
@@ -722,6 +729,7 @@ class MainWindow(QMainWindow):
             self.open_file(p)
 
     def open_file(self, path, save_current=True):
+        self._autosave_warned = False
         try:
             rec = open_recording(path)
         except Exception as e:      # noqa: BLE001
@@ -1189,7 +1197,47 @@ class MainWindow(QMainWindow):
             return True
         return any(d.isFloating() and d.isActiveWindow() for d in self.docks.values())
 
-    def save_scoring(self, quiet=False):
+    # ------------------------------------------------------------------ enregistrement automatique
+    AUTOSAVE_MAX_WAIT = 60.0           # s : en scorage continu, au moins un enregistrement par minute
+
+    def _autosave_cfg(self):
+        s = self.settings
+        return s.value("score/autosave", True, type=bool), max(2, int(s.value("score/autosave_s", 10, type=int)))
+
+    def _schedule_autosave(self, *_):
+        """Après une modification du scorage : enregistrer après `délai` s sans nouvelle
+        modification, et au plus tard AUTOSAVE_MAX_WAIT s après la première. Aucun calcul
+        ni écriture à chaque touche (le scorage reste rapide)."""
+        import time
+        on, delay = self._autosave_cfg()
+        rec = self.ctx.rec
+        if not on or rec is None:
+            return
+        if rec.meta.get("format", "").startswith("exp") and rec.meta.get("version", 1) < 2:
+            if not self._autosave_warned:            # ancien .exp : il faut choisir le nom une fois
+                self._autosave_warned = True
+                self.statusBar().showMessage(tr("Enregistrement automatique impossible sur un ancien .exp (v1) : "
+                                                "Ctrl+S pour l'enregistrer une fois au format PySleep"), 10000)
+            return
+        now = time.monotonic()
+        if self._autosave_since is None:
+            self._autosave_since = now
+        if now - self._autosave_since >= self.AUTOSAVE_MAX_WAIT:
+            self._autosave_t.stop()
+            self._autosave()
+            return
+        self._autosave_t.start(delay * 1000)
+
+    def _autosave(self):
+        from datetime import datetime
+        self._autosave_since = None
+        if self.ctx.rec is None or not self.ctx.scoring.dirty():
+            return
+        if self.save_scoring(quiet=True, auto=True):
+            self.statusBar().showMessage(f"{tr('Scorage enregistré automatiquement')} ({datetime.now():%H:%M:%S})",
+                                         4000)
+
+    def save_scoring(self, quiet=False, auto=False):
         """Enregistre les pistes dans Events/ (chacune se décrit elle-même) ; le .exp n'est
         réécrit que s'il a changé (GPS, informations...). Un .exp v1 (SlipAnalysis) n'est
         jamais modifié : un .exp au format actuel est proposé à côté."""
@@ -1202,10 +1250,12 @@ class MainWindow(QMainWindow):
                 if rec.meta.get("version", 1) >= 2:
                     n = save_tracks(rec)
                     save_exp(rec)
+                elif auto:                               # ancien .exp : jamais de dialogue en automatique
+                    return False
                 else:
+                    from ..io.exp import converted_path
                     p, _ = QFileDialog.getSaveFileName(
-                        self, tr("Enregistrer au format PySleep (.exp)"),
-                        os.path.splitext(rec.path)[0] + "_v2.exp", "EXP (*.exp)")
+                        self, tr("Enregistrer au format PySleep (.exp)"), converted_path(rec.path), "EXP (*.exp)")
                     if not p:
                         return False
                     n = save_tracks(rec, os.path.join(os.path.dirname(p), "Events"))
@@ -1217,8 +1267,13 @@ class MainWindow(QMainWindow):
                 self.save_view()
             rec._tracks_meta_changed = False
         except OSError as e:
-            QMessageBox.critical(self, tr("Enregistrer le scorage"), str(e))
+            if auto:                                     # pas de fenêtre bloquante pendant le scorage
+                self.statusBar().showMessage(f"{tr('Enregistrement automatique impossible')} : {e}", 10000)
+            else:
+                QMessageBox.critical(self, tr("Enregistrer le scorage"), str(e))
             return False
+        self._autosave_t.stop()
+        self._autosave_since = None
         if not quiet:
             self.statusBar().showMessage(f"{tr('Scorage enregistré')} ({n} {tr('piste(s) écrite(s)')})", 4000)
         return True

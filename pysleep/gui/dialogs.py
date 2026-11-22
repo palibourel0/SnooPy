@@ -79,6 +79,14 @@ class SettingsDialog(QDialog):
         self.sstyle.setCurrentIndex(max(0, self.sstyle.findData(st)))
         self.band_px = QSpinBox(minimum=4, maximum=40, value=bpx, suffix=" px")
         self.shade = QSpinBox(minimum=3, maximum=60, value=int(s.value("score/shade_pct", 13, type=int)), suffix=" %")
+        self.autosave = QCheckBox(tr("Enregistrement automatique du scorage"))
+        self.autosave.setChecked(s.value("score/autosave", True, type=bool))
+        self.autosave_s = QSpinBox(minimum=2, maximum=600, value=int(s.value("score/autosave_s", 10, type=int)),
+                                   suffix=" s")
+        self.autosave_s.setToolTip(tr("Enregistré après ce délai sans nouvelle modification ; en scorage continu, "
+                                      "au moins une fois par minute"))
+        self.autosave.toggled.connect(self.autosave_s.setEnabled)
+        self.autosave_s.setEnabled(self.autosave.isChecked())
         # --- Navigateur
         self.hyp = QComboBox()
         for k, lbl in (("both", "Couleur + hypnogramme chiffré"), ("colors", "Couleur seule"),
@@ -163,6 +171,11 @@ class SettingsDialog(QDialog):
         form.addRow(tr("Intensité de l'ombrage"), self.shade)
         form.addRow(tr("Nouveaux hypnogrammes"), self.sstyle)
         self.sstyle.setToolTip(tr("Affichage par défaut d'un hypnogramme qui n'a pas encore de réglage"))
+        sep2 = QLabel(f"<b>{tr('Enregistrement')}</b>")
+        sep2.setStyleSheet("margin-top:10px;")
+        form.addRow(sep2)
+        form.addRow(self.autosave)
+        form.addRow(tr("après"), self.autosave_s)
 
     def _vis(self):
         pass                                          # hauteur et intensité : toujours (toutes les pistes)
@@ -184,6 +197,8 @@ class SettingsDialog(QDialog):
         s.setValue("score/style", self.sstyle.currentData())
         s.setValue("score/band_px", self.band_px.value())
         s.setValue("score/shade_pct", self.shade.value())
+        s.setValue("score/autosave", self.autosave.isChecked())
+        s.setValue("score/autosave_s", self.autosave_s.value())
         h = self.hyp.currentData()
         s.setValue("nav/hyp_colors", h in ("both", "colors"))
         s.setValue("nav/hyp_steps", h in ("both", "steps"))

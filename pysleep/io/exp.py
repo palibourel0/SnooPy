@@ -197,6 +197,18 @@ def resolve_path(exp_dir: str, name: str, file_dir: str | None = None) -> str:
     return os.path.join(file_dir or exp_dir, name)   # introuvable (ou à créer) : chemin attendu
 
 
+def converted_path(path: str) -> str:
+    """Nom proposé pour la version convertie d'un ancien .exp : MÊME DOSSIER que l'original,
+    <nom>_v2.exp ; un fichier sans nom (« .exp ») prend le nom de son dossier."""
+    folder = os.path.dirname(os.path.abspath(path))
+    stem = os.path.basename(path)
+    if stem.lower().endswith(".exp"):
+        stem = stem[:-4]
+    if not stem.strip(" ."):
+        stem = os.path.basename(folder) or "recording"
+    return os.path.join(folder, f"{stem}_v2.exp")
+
+
 def data_root(paths) -> str | None:
     """Dossier commun le plus profond des fichiers (.bin, vidéos, .H, .cfg) : c'est
     là qu'on propose de placer le .exp, pour que tous les chemins partent de lui.
@@ -1173,7 +1185,7 @@ def convert_to_v2(path: str, out: str | None = None) -> str:
     sont réutilisés tels quels, aucun fichier de données n'est modifié). L'original est
     conservé ; le résultat est <nom>_v2.exp par défaut."""
     rec = load_exp(path)
-    out = out or os.path.splitext(path)[0] + "_v2.exp"
+    out = out or converted_path(path)
     save_exp(rec, out, save_tracks=False)
     return out
 

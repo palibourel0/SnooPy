@@ -927,7 +927,7 @@ class ScoringOverlay(pg.GraphicsObject):
         from .dialogs import score_style
         _style, _px, shade_a = score_style()
         band_u = getattr(self.view, "_band_u", 0.0)
-        lay = getattr(self.view, "band_lay", None) or {"hyp": None, "rows": []}
+        lay = getattr(self.view, "band_lay", None) or {"hyp": None, "hyps": [], "rows": []}
         hidden = getattr(ctx, "trace_hidden_tracks", set())
         t0, t1 = ctx.t0, ctx.t1
         w = t1 - t0
@@ -950,21 +950,27 @@ class ScoringOverlay(pg.GraphicsObject):
         ae = self.sc.active_epoch()
         ep = ae if ae is not None and ae in tracks else \
             next((t for t in tracks if isinstance(t, EpochTrack)), None)
-        if ep is not None:
-            ep_style = self.sc.display_of(ep)
+        if ep is not None and self.sc.display_of(ep) in ("shade", "both"):
+            # ombrage sur toutes les voies : l'hypnogramme ACTIF seulement (plusieurs ombrages
+            # superposés seraient illisibles)
             for a, b, code in ep.segments(lo, hi):
                 st = ep.state(code)
                 if st is None or (code == ep.default and st.label.upper() in ("ND", "")):
                     continue
                 c = QColor(st.color)
-                if ep_style in ("shade", "both"):        # ombrage sur toutes les voies
-                    c.setAlpha(shade_a)
-                    p.setBrush(QBrush(c))
-                    p.drawRect(QRectF(a, bottom, b - a, top - bottom))
-                if lay["hyp"] is not None:                    # bandeau au-dessus des voies
-                    c.setAlpha(255)
-                    p.setBrush(QBrush(c))
-                    p.drawRect(QRectF(a, lay["hyp"][0], b - a, lay["hyp"][1] - lay["hyp"][0]))
+                c.setAlpha(shade_a)
+                p.setBrush(QBrush(c))
+                p.drawRect(QRectF(a, bottom, b - a, top - bottom))
+        for hy, y0, y1 in lay.get("hyps", []):          # bandeaux : une ligne par hypnogramme
+            for a, b, code in hy.segments(lo, hi):
+                st = hy.state(code)
+                if st is None or (code == hy.default and st.label.upper() in ("ND", "")):
+                    continue
+                c = QColor(st.color)
+                c.setAlpha(255 if hy is ep else 200)
+                p.setBrush(QBrush(c))
+                p.drawRect(QRectF(a, y0, b - a, y1 - y0))
+        if ep is not None:
             if w / ep.epoch <= 120:                          # grille d'époques
                 pen = QPen(QColor(122, 162, 247, 60))
                 pen.setCosmetic(True)

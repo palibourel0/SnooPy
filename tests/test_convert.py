@@ -57,3 +57,13 @@ def test_convert_v1(tmp_path):
     assert t.value_at(t.origin + 150) == 1 and t.value_at(t.origin + 350) == 2
     xml = open(out, encoding="utf-8").read()
     assert "<AcquisitionGroups>" in xml and "<Acquisition>" not in xml and "<ScoringTracks>" not in xml
+
+
+def test_converted_path_same_folder(tmp_path):
+    """Le .exp converti est proposé dans le MÊME dossier que l'ancien ; un ancien .exp sans
+    nom (« .exp ») prend le nom de son dossier."""
+    from pysleep.io.exp import converted_path
+    d = tmp_path / "4"
+    d.mkdir()
+    assert converted_path(str(d / ".exp")) == str(d / "4_v2.exp")
+    assert converted_path(str(d / "rat12.exp")) == str(d / "rat12_v2.exp")

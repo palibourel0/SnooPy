@@ -208,8 +208,9 @@ class RecordingInfoDialog(QDialog):
         # où écrire : .exp v2 sur place, v1 -> nouveau fichier v2
         out = rec.path
         if rec.meta.get("version", 1) < 2:
-            out, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer un .exp v2"),
-                                                 os.path.splitext(rec.path)[0] + "_v2.exp", "EXP (*.exp)")
+            from ..io.exp import converted_path
+            out, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer un .exp v2"), converted_path(rec.path),
+                                                 "EXP (*.exp)")
             if not out:
                 return
         from ..io.exp import edit_recording, rename_keys_in_session, save_exp
