@@ -853,8 +853,17 @@ class TraceView(pg.PlotWidget):
             self.schedule()
 
     def scroll(self, frac):
-        w = self.ctx.t1 - self.ctx.t0
-        self.ctx.set_view(self.ctx.t0 + frac * w, self.ctx.t1 + frac * w)
+        """Défilement (molette, fenêtre précédente / suivante) : le curseur, donc le cadre de
+        l'époque de scorage, avance avec la vue et garde sa place à l'écran."""
+        c = self.ctx
+        t0, t1 = c.t0, c.t1
+        w = t1 - t0
+        cur = c.cursor
+        inside = t0 <= cur <= t1
+        c.set_view(t0 + frac * w, t1 + frac * w)
+        dt = c.t0 - t0                                 # décalage réel (bornes de l'enregistrement)
+        if inside and dt:
+            c.set_cursor(min(max(cur + dt, c.t0), c.t1))
 
     def zoom(self, factor, pivot=None):
         t0, t1 = self.ctx.t0, self.ctx.t1
