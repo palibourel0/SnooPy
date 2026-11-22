@@ -143,13 +143,13 @@ le fichier a des positions (la barre s'interrompt après 2 min sans position).
 ### 5.1 Dans les signaux
 | Action | Effet |
 |---|---|
-| Molette | défiler dans le temps |
+| Molette | défiler dans le temps (le curseur et le cadre orange de l'époque gardent leur place à l'écran) |
 | Ctrl + molette | zoom temporel |
 | Maj + molette | amplitude |
 | Glisser dans les tracés | se déplacer |
 | Clic | placer le curseur |
 | ← / → | époque précédente / suivante |
-| Ctrl + ← / → | fenêtre précédente / suivante |
+| Ctrl + ← / → | fenêtre précédente / suivante (même chose : le cadre de l'époque garde sa place) |
 | Maj + ← / → | petit pas |
 | + / − | durée de fenêtre |
 | ↑ / ↓ | amplitude × 2 / ÷ 2 |
@@ -504,76 +504,185 @@ exclure ces fenêtres des spectres ; option : CSV avec l'heure de chaque fenêtr
 
 ### 10.4 Scorage automatique
 **Outils ▸ Scorage automatique…** : apprend sur des enregistrements scorés à la main, puis
-score d'autres animaux **à la seconde**. Méthode : forêt aléatoire (spectre EEG complet
-de 0,5 à 45 Hz et composante 1/f, EMG, accéléromètre, sur une fenêtre de 2 s centrée sur
-chaque seconde) puis modèle de Markov caché pour la continuité (aucune transition
-interdite, aucun seuil sur un signal). Indépendant de la fréquence d'échantillonnage
-(128 ou 256 Hz…).
+score d'autres animaux **à la seconde**.
 
 ![Scorage automatique](manual/img/autoscore.png)
 
+**La fenêtre**
+
 - **Apprentissage** : les enregistrements scorés (*Ajouter des fichiers…*, *Ajouter un
   dossier…*, *Ajouter l'enregistrement ouvert*), la **piste de référence** de chacun, la
-  **période apprise** (N h au milieu du jour + N h au milieu de la nuit — jour = les 12 h
-  les plus riches en sommeil —, les N premières heures scorées, ou tout le scoré) et les
-  **états appris**. Les heures scorées non apprises servent à mesurer la concordance.
-  *Enregistrer le modèle…* (`.psmodel`) / *Utiliser un modèle enregistré* : scorer de
-  nouveaux animaux sans réapprendre.
+  **période apprise** et les **états appris** (un état absent de la période apprise est
+  écarté). Périodes : *N h au milieu du jour + N h au milieu de la nuit* (jour = les 12 h
+  les plus riches en sommeil, d'après les états cochés « Sommeil »), *les N premières
+  heures scorées*, ou *tout le scoré*. Les heures scorées non apprises servent à mesurer
+  la concordance. *Enregistrer le modèle…* (`.psmodel`) / *Utiliser un modèle enregistré* :
+  scorer de nouveaux animaux sans réapprendre.
 - **Animaux à scorer** : les fichiers, et le **résultat** : nouvelles pistes dans
   l'enregistrement, ou nouveau fichier `<nom>_autoscored.exp` (avec, au choix, la copie
   de la piste de référence pour comparer). Un ancien `.exp` (v1) donne toujours un
-  nouveau fichier.
-- **Voies** : EEG (une ou plusieurs : spectres moyennés), EMG, accéléromètre X / Y / Z
-  pour chaque enregistrement ; proposées d'après les noms (`eeg…`, `emg…`, `accX…`).
-  *Appliquer les voies de la ligne choisie aux autres fichiers (par nom)*.
-- **Règles** : fenêtre spectrale (2 s), nombre d'arbres, **lissage temporel** (0,1 :
-  plus fort = moins de changements d'état, épisodes brefs effacés).
+  nouveau fichier. Case *Hypnodensité*.
+- **Voies** : EEG (une ou plusieurs : leurs spectres sont moyennés), EMG, accéléromètre
+  X / Y / Z pour chaque enregistrement ; proposées d'après les noms (`eeg…`, `emg…`,
+  `accX…`). *Appliquer les voies de la ligne choisie aux autres fichiers (par nom)*. Si
+  un enregistrement appris n'a pas d'accéléromètre, le modèle ne s'en sert pas.
+- **Règles** : fenêtre spectrale (2 s), nombre d'arbres (400), **lissage temporel** (0,1).
 - **Rapport** : précision hors échantillon, kappa par fichier et global, F1 par état,
-  matrice de confusion.
+  matrice de confusion (en heures).
 
-**Résultat** : deux pistes à la seconde, **Automatic hypnogram** (la séquence d'états la
-plus probable) et **Automatic hypnodensity** (la probabilité de chaque état, seconde par
-seconde, en aires empilées aux couleurs des états : on voit les passages ambigus et les
-transitions progressives). On affiche l'une, l'autre ou les deux (case œil du panneau
-Voies ; cases du navigateur). *Options ▸ Scorage ▸ Afficher l'hypnodensité* : décocher
-pour voir la piste d'hypnodensité en couleurs simples.
+**Comment ça marche**
 
-À vérifier à l'écran avant d'utiliser les résultats : l'éveil calme (QW) est l'état le
-moins bien reconnu. Pour un lot d'animaux avec rapport détaillé (matrices de confusion
-en %, kappa, sensibilité, spécificité, épisodes par état), voir le script
-`tools/autoscore_rat.py`.
+1. **Signaux.** EEG, EMG et accéléromètre sont rééchantillonnés à 128 Hz (filtre
+   anti-repliement) : le même modèle sert pour des enregistrements à 128, 256 Hz…
+2. **Une décision par seconde.** Pour chaque seconde, les mesures sont calculées sur une
+   fenêtre de **2 s centrée sur cette seconde** (une fenêtre plus longue dilue les
+   épisodes d'1 à 2 s), complétées par des mesures sur **la seconde elle-même**.
+3. **Mesures (descripteurs) de chaque seconde :**
+   - **EEG** : **spectre complet** de 0,5 à 45 Hz par pas de 1 Hz (log-puissance,
+     multitaper), moyenné sur les voies EEG ; **composante apériodique 1/f** (pente et
+     niveau d'une droite log-log sur 20–40 Hz) ; pic de thêta (6–9 Hz : hauteur au-dessus
+     du fond 2–15 Hz et fréquence), rapport thêta / delta ; delta, thêta et rapide
+     (20–45 Hz) sur la seconde exacte.
+   - **EMG** : log-puissance dans cinq bandes de 20 à 45 Hz, amplitude (RMS au-dessus de
+     20 Hz), indice de **twitches** (rapport entre le 95e percentile et la médiane de
+     l'amplitude sur des tranches de 250 ms), amplitude sur la seconde exacte, et **EMG
+     relatif** : son niveau moins sa médiane des ±2,5 min (le tonus dépend de la
+     posture ; c'est la variation qui compte, notamment l'atonie du sommeil paradoxal).
+   - **Accéléromètre** : **posture** (direction de la gravité : X, Y, Z filtrés sous
+     0,5 Hz et normalisés), **mouvement** (norme filtrée au-dessus de 1 Hz : moyenne,
+     part du temps en mouvement, valeur sur la seconde exacte).
+   - **Contexte** : moyennes glissantes sur ±7 s de quelques mesures clés (thêta / delta,
+     pente 1/f, EMG, twitches, mouvement, puissance à 1,5 / 2,5 / 7,5 / 12,5 Hz).
+   - **Écarts au niveau local** (médiane des ±30 s) des mesures « seconde exacte » :
+     un changement bref ressort même si le niveau de base varie.
+4. **Normalisation par enregistrement** : chaque mesure est centrée sur sa médiane et
+   divisée par son écart interquartile (robuste aux artefacts). Un animal à l'EEG plus
+   ample ou à l'EMG plus fort reste comparable aux autres.
+5. **Classifieur : forêt aléatoire** (400 arbres). Elle apprend, sur les secondes de la
+   période apprise, la probabilité de chaque état à partir de toutes les mesures. Les
+   classes rares (sommeil paradoxal…) sont pondérées pour ne pas être noyées. Chaque
+   seconde reçoit l'état de la piste de référence au milieu de la seconde (un scorage
+   par époques de 5 s donne 5 secondes du même état).
+6. **Continuité dans le temps : modèle de Markov caché (HMM).** Les probabilités de
+   passer d'un état à l'autre d'une seconde à la suivante sont apprises sur le scorage
+   de référence, avec un **pseudo-compte** : **aucune transition n'est interdite**, même
+   celles que le scorage manuel ne contient jamais. Les probabilités de la forêt servent
+   d'observations.
+   - **Automatic hypnogram** = la **séquence d'états la plus probable** (algorithme de
+     Viterbi). Le **lissage** règle le poids des transitions : 0 = chaque seconde
+     décidée seule (beaucoup d'épisodes d'1 s) ; plus fort = moins de changements, mais
+     les épisodes brefs disparaissent. 0,1 garde les épisodes d'1–2 s.
+   - **Automatic hypnodensity** = pour chaque seconde, la **probabilité de chaque état**
+     compte tenu de toute la séquence (algorithme avant-arrière). La séquence la plus
+     probable et l'état le plus probable seconde par seconde diffèrent sur environ 1 %
+     des secondes (aux transitions).
+7. **Aucun seuil** n'est fixé sur un signal : tout ce qui sépare les états est appris sur
+   le scorage de référence.
 
-### 10.5 Détection des micro-éveils
-**Outils ▸ Détection des micro-éveils…** : cherche les **micro-éveils** du sommeil, en
-continu (pas de 0,25 s), sans seuil sur un signal. Chaque enregistrement apprend sa
-propre signature éveil / sommeil d'après son hypnogramme (manuel ou automatique) :
-mesures EEG (bandes de 2 Hz, pente 1/f), EMG et mouvement, rapportées au sommeil
-environnant.
+**Performances mesurées** (rats scorés par époques de 5 s, appris sur 2 h de jour + 2 h de
+nuit de 3 rats) : kappa 0,81 à 0,87 sur les heures non apprises (exactitude 90 %), 0,76 à
+0,79 sur un animal jamais vu. Éveil actif, sommeil lent et sommeil paradoxal sont bien
+reconnus (F1 0,90 à 0,95) ; l'**éveil calme (QW)** l'est moins (F1 ≈ 0,58 : il est
+confondu avec l'éveil actif ou le sommeil lent, comme souvent entre deux scoreurs).
+Ajouter des heures scorées de l'animal à l'apprentissage améliore nettement le transfert.
+Pour un lot d'animaux avec rapport détaillé (matrices de confusion en %, kappa,
+sensibilité, spécificité, épisodes par état), voir le script `tools/autoscore_rat.py`.
+
+**Résultat** : deux pistes à la seconde, **Automatic hypnogram** et **Automatic
+hypnodensity** (aires empilées aux couleurs des états : passages ambigus et transitions
+progressives). On affiche l'une, l'autre ou les deux (case œil du panneau Voies ; cases du
+navigateur). *Options ▸ Scorage ▸ Afficher l'hypnodensité* : décocher pour voir la piste
+d'hypnodensité en couleurs simples.
+
+### 10.5 Détection des micro-éveils et des micromouvements
+**Outils ▸ Détection des micro-éveils…** : cherche dans le sommeil les **micro-éveils**
+(éveil cortical bref) et les **micromouvements** (mouvement bref sans éveil cortical),
+sous forme d'**événements**, en continu. C'est un outil séparé du scorage : l'hypnogramme
+garde les grands états, les micro-éveils se comptent comme des événements.
 
 ![Détection des micro-éveils](manual/img/microarousal.png)
 
-- **Enregistrements** : les fichiers et l'hypnogramme de chacun ; nom de la piste
-  d'événements créée (*Micro-arousals*).
-- **Voies** : comme pour le scorage automatique (l'EMG et l'accéléromètre sont
-  facultatifs).
-- **Réglages** :
-  - *Chercher les micro-éveils pendant* (ex. SWS, PS) ; *Éveil (signature corticale)*
-    (ex. AW, QW) ; *Éveil actif (signature motrice)* (ex. AW) ;
-  - *Exiger aussi une hausse de l'EMG ou du mouvement pendant* : utile pour le sommeil
-    paradoxal, dont l'EEG ressemble à l'éveil (critère inspiré de la règle AASM humaine ;
-    pas de standard équivalent chez le rongeur). Vide par défaut : micro-éveil purement
-    cortical ;
-  - **durées** (définition) : minimale (1 s), maximale (15 s : au-delà, c'est un épisode
-    d'éveil), fusion de deux événements proches (0,5 s), **sommeil stable minimal avant
-    un micro-éveil** (0 s ; 10 s = critère AASM humain) ;
-  - *Détecter aussi les micromouvements*.
-- **Rapport** : par état, nombre de micro-éveils par heure, part avec mouvement, durée
-  médiane, micromouvements par heure.
+**La fenêtre**
 
-**Résultat** : une piste d'événements avec deux types : **Micro-arousal** (éveil
-cortical, avec ou sans mouvement ; commentaire : probabilité `p=` et « with movement ») et
-**Micro-movement** (mouvement ou EMG **sans** éveil cortical : ce n'est pas un
-micro-éveil).
+- **Enregistrements** : les fichiers et l'hypnogramme de chacun (manuel ou
+  automatique) ; nom de la piste d'événements créée (*Micro-arousals*).
+- **Voies** : comme pour le scorage automatique (EMG et accéléromètre facultatifs).
+- **Réglages** :
+  - *Chercher les micro-éveils pendant* (ex. SWS, PS) ;
+  - *Éveil (signature corticale)* (ex. AW, QW) et *Éveil actif (signature motrice)*
+    (ex. AW) : les états qui servent d'exemples d'éveil ;
+  - *Exiger aussi une hausse de l'EMG ou du mouvement pendant* : voir plus bas (sommeil
+    paradoxal) ;
+  - **durées** (ce sont des choix de définition, pas des seuils sur un signal) : minimale
+    (1 s), maximale (15 s : au-delà, c'est un épisode d'éveil), fusion de deux
+    événements séparés de moins de 0,5 s, **sommeil stable minimal avant un
+    micro-éveil** (0 s ; 10 s = critère AASM humain) ;
+  - *Détecter aussi les micromouvements*.
+- **Rapport** : par état de sommeil, heures, nombre de micro-éveils par heure, part avec
+  mouvement, durée médiane, micromouvements par heure.
+
+**Comment ça marche**
+
+1. **Mesures continues, tous les 0,25 s** (signaux rééchantillonnés à 128 Hz), sur une
+   fenêtre de Hann d'1 s centrée :
+   - **EEG** (moyenne des voies choisies, log-puissance) : delta 1–4 Hz, thêta 6–9 Hz,
+     sigma 10–15 Hz (fuseaux), bêta 16–30 Hz, gamma 30–45 Hz, puissance totale, spectre
+     détaillé par bandes de 2 Hz de 1 à 45 Hz, pente 1/f (20–45 Hz) ;
+   - **EMG** : amplitude (RMS au-dessus de 20 Hz) sur les 0,25 s ;
+   - **mouvement** : norme de l'accéléromètre filtrée au-dessus de 1 Hz (sans la gravité,
+     donc sans la posture) sur les 0,25 s.
+
+   Chaque mesure est utilisée de trois façons : **normalisée** sur l'enregistrement
+   (médiane / écart interquartile), **lissée sur 1 s**, et **rapportée au sommeil
+   environnant** (moins la médiane des secondes de sommeil des ±30 s) : c'est la
+   *variation* par rapport au sommeil de ce moment qui compte.
+2. **Apprentissage sur l'enregistrement lui-même**, d'après son hypnogramme : seuls les
+   instants **sûrs** servent d'exemples, au cœur des épisodes d'au moins 20 s et à plus
+   de 3 s d'une transition (les bords d'épisodes et les épisodes courts sont ambigus).
+   Chaque animal a ainsi sa propre référence : pas de seuil commun à tous.
+3. **Signature corticale** : **une forêt aléatoire par état de sommeil**, qui apprend
+   *éveil contre cet état* avec les mesures **EEG seulement** (150 arbres, au plus 60 000
+   instants par classe, classes équilibrées). Pour le SWS, elle oppose l'éveil au
+   sommeil lent ; pour le PS, l'éveil au sommeil paradoxal. Elle donne, tous les
+   0,25 s, la probabilité que l'EEG soit celui de l'éveil.
+4. **Signature motrice** : une autre forêt aléatoire apprend *éveil actif contre
+   sommeil* avec les mesures **EMG et mouvement seulement**. Elle donne la probabilité
+   que l'activité motrice soit celle de l'éveil actif.
+5. **Où chercher** : dans le sommeil (états cochés), et aussi dans les **épisodes d'éveil
+   courts** (au plus la durée maximale) entourés de sommeil : un éveil bref scoré à la
+   main est un candidat. Chacun est rattaché à l'état de sommeil qui le précède.
+6. **Micro-éveil** : un passage où la probabilité d'éveil cortical (lissée sur 0,5 s)
+   dépasse 0,5, c'est-à-dire où l'EEG ressemble plus à l'éveil qu'au sommeil de ce
+   moment. Passages séparés de moins de la durée de fusion : réunis ; durée gardée
+   entre le minimum et le maximum ; **rejeté** s'il touche (à 1 s près) un épisode
+   d'éveil (c'est alors le début ou la fin d'un vrai éveil) ou le bord de
+   l'enregistrement ; avec un *sommeil stable minimal avant*, rejeté si le sommeil n'a
+   pas été continu (et sans autre micro-éveil) pendant ce temps.
+   - **Avec mouvement** : si la signature motrice dépasse aussi 0,5 pendant
+     l'événement, noté en commentaire (*with movement*).
+   - Commentaire `p=` : la probabilité d'éveil cortical la plus haute de l'événement.
+7. **Micromouvement** : un passage du sommeil où la **signature motrice** dépasse 0,5
+   **sans** éveil cortical au même moment, avec les mêmes règles de durée. Ce n'est
+   **pas** un micro-éveil. Sans accéléromètre, seul l'EMG est utilisé ; sans EMG ni
+   accéléromètre, il n'y a pas de micromouvements. Les **twitches** du sommeil
+   paradoxal qui durent au moins 1 s peuvent apparaître comme micromouvements en PS.
+
+**Le cas du sommeil paradoxal.** L'EEG du PS (thêta régulier, peu de delta) ressemble à
+celui de l'éveil. Le classifieur *éveil contre PS* s'appuie sur ce qui les distingue chez
+cet animal (régularité et amplitude du thêta, delta, hautes fréquences), mais il se
+trompe plus souvent qu'en SWS : on trouve davantage de micro-éveils en PS. Pour
+n'accepter en PS que les éveils accompagnés d'une hausse du tonus musculaire, cocher PS
+dans **Exiger aussi une hausse de l'EMG ou du mouvement pendant** (critère inspiré de la
+règle AASM humaine pour le REM ; il n'existe pas de standard équivalent chez le rongeur).
+
+**Limites.** Le scorage manuel par époques de 5 s ne contient pas d'éveils de moins de
+5 s : la détection retrouve 86 à 95 % des éveils brefs scorés à la main dans le sommeil,
+mais le nombre de fausses détections ne peut pas être mesuré sans micro-éveils annotés à
+la seconde. Vérifier à l'écran ; pour une validation, marquer quelques dizaines de
+micro-éveils à la main et comparer les deux pistes d'événements.
+
+**Résultat** : une piste d'événements (*Micro-arousals*) avec deux types :
+**Micro-arousal** et **Micro-movement**.
 
 ## 11. Générer une vidéo
 **Outils ▸ Générer une vidéo…** (équivalent de VideoGeneration de SlipAnalysis) :
