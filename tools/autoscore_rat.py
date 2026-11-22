@@ -127,7 +127,7 @@ for a in animals:
         by = {s.label.upper(): s.code for s in hyp.states}
         codes = M.frame_states(hyp, len(F))
         sl, wk, ac = ([by[c] for c in lst if c in by] for lst in (SLEEP, WAKE, ACTIVE))
-        ev, info = M.detect(F, fn, codes, sl, wk, ac)
+        ev, info = M.detect(F, fn, codes, sl, wk, ac, **{k: v for k, v in M.DEFAULTS.items() if k != "micro"})
         st = M.summary(ev, info["context"], sl, labels={v: k for k, v in by.items()})
         trk = new_event_track(rec, M.TRACK_NAME, [State(*s) for s in M.TYPES])
         M.add_events(trk, ev)
@@ -186,8 +186,9 @@ L.append("- Evaluation: (1) *held-out hours*: the scored hours of each rat not u
 L.append("- Manual scoring has 5-s epochs, automatic scoring 1-s: comparison second by second; episode counts and "
          "durations differ partly because of this resolution.")
 L.append("- Micro-arousals: continuous detection (0.25-s steps), learned on each recording from its hypnogram; "
-         "event types Micro-arousal (cortical, with or without movement) and Micro-movement (movement without "
-         "cortical arousal); duration 1–15 s; no stable-sleep requirement before; searched with the automatic "
+         "event types Micro-arousal (cortical, with or without movement) and Micro-movement (motor signature, "
+         "detected independently of micro-arousals); minimum duration 1 s (micro-arousal) / 0.5 s "
+         "(micro-movement), maximum 15 s; no stable-sleep requirement before; searched with the automatic "
          "hypnogram.")
 L.append("- Hypnodensity: probability of each state, second by second, in its own track (Automatic "
          "hypnodensity), next to the automatic hypnogram (most probable sequence).")

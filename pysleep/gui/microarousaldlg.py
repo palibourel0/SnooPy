@@ -146,13 +146,16 @@ class MicroArousalDialog(FilesChannelsMixin, QDialog):
         self.max_s = dur(self.prm["max_s"], 1, 120)
         self.merge_s = dur(self.prm["merge_s"], 0, 5)
         f.addRow(tr("Durée minimale d'un micro-éveil"), self.min_s)
+        self.micro_min_s = dur(self.prm.get("micro_min_s", M.DEFAULTS["micro_min_s"]), 0.25, 10)
+        f.addRow(tr("Durée minimale d'un micromouvement"), self.micro_min_s)
         f.addRow(tr("Durée maximale (au-delà : épisode d'éveil)"), self.max_s)
         f.addRow(tr("Fusionner deux événements séparés de moins de"), self.merge_s)
         self.before_s = dur(self.prm.get("sleep_before_s", 0.0), 0, 60)
         self.before_s.setToolTip(tr("Sommeil ininterrompu, sans autre micro-éveil, exigé avant chaque "
                                     "micro-éveil. Critère AASM humain : 10 s ; 0 = pas d'exigence."))
         f.addRow(tr("Sommeil stable minimal avant un micro-éveil"), self.before_s)
-        self.micro = QCheckBox(tr("Détecter aussi les micromouvements (mouvement / EMG sans éveil cortical)"))
+        self.micro = QCheckBox(tr("Détecter aussi les micromouvements (mouvement / EMG, indépendamment des "
+                                  "micro-éveils)"))
         self.micro.setChecked(bool(self.prm.get("micro", True)))
         f.addRow("", self.micro)
         b = QPushButton(tr("Valeurs par défaut"))
@@ -163,6 +166,7 @@ class MicroArousalDialog(FilesChannelsMixin, QDialog):
     def _defaults(self):
         d = M.DEFAULTS
         self.min_s.setValue(d["min_s"])
+        self.micro_min_s.setValue(d["micro_min_s"])
         self.max_s.setValue(d["max_s"])
         self.merge_s.setValue(d["merge_s"])
         self.micro.setChecked(d["micro"])
@@ -235,7 +239,8 @@ class MicroArousalDialog(FilesChannelsMixin, QDialog):
             self.tabs.setCurrentIndex(2)
             return
         prm = {"min_s": self.min_s.value(), "max_s": self.max_s.value(), "merge_s": self.merge_s.value(),
-               "micro": self.micro.isChecked(), "sleep_before_s": self.before_s.value()}
+               "micro": self.micro.isChecked(), "sleep_before_s": self.before_s.value(),
+               "micro_min_s": self.micro_min_s.value()}
         self.st.setValue("microarousal/params", json.dumps(prm))
         name = self.track_name.text().strip() or M.TRACK_NAME
         self.st.setValue("microarousal/track_name", name)
@@ -280,7 +285,7 @@ class MicroArousalDialog(FilesChannelsMixin, QDialog):
                 w.log.emit(f"{base} :")
                 ev, info = M.detect(F[:n], fn, codes[:n], sl, wk, ac, min_s=prm["min_s"], max_s=prm["max_s"],
                                     merge_s=prm["merge_s"], micro=prm["micro"], motor_required=aasm,
-                                    sleep_before_s=prm["sleep_before_s"],
+                                    sleep_before_s=prm["sleep_before_s"], micro_min_s=prm["micro_min_s"],
                                     log=lambda m: w.log.emit("  " + m))
                 st = M.summary(ev, info["context"], sl, labels=labels)
                 for lab, v in st.items():
