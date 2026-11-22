@@ -1,0 +1,729 @@
+# PySleep — User manual
+
+*Version 0.9.2. This manual follows the code: it is updated with every change of
+functionality (see "Updating this manual" at the end). The screenshots are taken on a real
+rat recording (EEG, EMG, accelerometer) with the interface in English; this recording has
+no video, so the video panel and the video dialogs appear empty. The French manual
+(`MANUAL.md`) is the reference text.*
+
+PySleep is used to **view**, **score** and **analyse** long recordings (several days) of
+electrophysiology and sensors (EEG, EMG, accelerometer, temperature, GPS…) together with
+their **videos**. It replaces SlipAnalysis (MATLAB) and reads its files. Data are never
+loaded entirely into memory: you go from one second to one week without waiting.
+
+The interface is in English or French (**File ▸ Options… ▸ General ▸ Language (next
+start)**, applied at the next start). **Help ▸ User manual (PDF)…** opens this manual in
+the language of the interface.
+
+---
+
+## 1. Installing and starting
+
+**With Python (development computer).** Once the `pysleep` conda environment is created
+(see the README): double-click **`PySleep.bat`**, or drop a `.exp` / `.edf` file on it to
+open it directly.
+
+**Standalone version (no Python).** Unzip `PySleep-<version>-win64.zip` and start
+`PySleep.exe`. To build this version: `Build_PySleep.bat` (PyInstaller). **Close
+PySleep.exe before rebuilding**, otherwise its files are locked and the build stops.
+
+## 2. Files
+
+| File | Content | Written by |
+|---|---|---|
+| `*.bin` + `*.cfg` | raw logger data (Phynitty) | the logger — **never modified** |
+| videos (`.avi`, `.mp4`…) + `_Timers.txt` | frames and time stamps | the camera — **never modified** |
+| `<name>.exp` | description of the recording: acquisition groups, channels, videos, time zone, resynchronisations | import, Recording info, Synchronisation |
+| `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | the scoring: one track per file, with its states (`*_density.bin`: hypnodensity of an automatic scoring) | Ctrl+S, automatic save, automatic scoring tools |
+| `<name>_autoscored.exp` | a recording scored automatically in a new file (same data) | Tools ▸ Automatic scoring |
+| `<name>.pysleep` | the analysis: order and settings of the channels, preprocessing, display groups, navigator rows, synchronisation pairs | automatic |
+
+Data are **never copied or moved**: the `.exp` stores their path. Every **export**
+(state definitions, layouts, track CSV, state spectra, quantification, artefacts,
+generated videos) suggests **the folder of the open `.exp`** by default. The `Events/`
+folder and the `.pysleep` file sit next to the `.exp` and travel with it. The window
+layout and the position in the recording are specific to each computer
+(`%LOCALAPPDATA%\PySleep\views`). File formats in detail: [FORMAT.md](FORMAT.md).
+
+## 3. The main window
+
+![Main window: channels on the left, signals in the centre, video and scoring on the right, navigator at the bottom](manual/img_en/main.png)
+
+- **Toolbar** (top): start / previous epoch / window length / next epoch / end, play ▶
+  and speed, sound, **Auto** (automatic range), − / + (amplitude), **Clip**, time mode,
+  **Go to** field (`hh:mm[:ss]` or a date).
+- **Channels** (left): scoring tracks and list of channels.
+- **Signals** (centre): the stacked channels; above them, the **band** (one row per
+  hypnogram, event track or marker track shown as a band, in the order of the track
+  list, **with its name on the left**, elided in the middle when too long); the current
+  epoch framed in orange; the scale of each channel on the right.
+- **Video** and **Scoring** (right).
+- **Navigator** (bottom): the whole recording.
+- **Status bar** (bottom): file, number of groups and channels, duration, cursor time,
+  displayed range.
+
+Each panel can be moved, floated or closed; the top of the **View** menu shows them again
+(Navigator, Scoring, Channels, GPS, Power spectrum, Video, Event list) and **View ▸ Panels
+position** places them. **View ▸ Workspaces** saves a layout and reloads it; *Reset
+layout* goes back to the default one.
+
+![View menu](manual/img_en/menu_vue.png)
+
+## 4. Opening or importing a recording
+
+### 4.1 Open
+**File ▸ Open…** (Ctrl+O): a `.exp` (v2) or a `.edf`. **File ▸ Recent** reopens the last
+files. When a file is reopened, PySleep restores the view, the channel settings, the
+display groups and the scoring tracks.
+
+**File ▸ Close recording** (Ctrl+W): offers to save modified scoring, stores the view,
+then leaves an empty window (as at start).
+
+### 4.2 Import Phynitty data (.bin + .cfg)
+**File ▸ Import (Phynitty: .bin + .cfg)…** (Ctrl+I) creates a v2 `.exp`:
+
+![Phynitty import](manual/img_en/import_phynitty.png)
+
+1. **Folder of the .bin files** and **configuration file** (`.cfg`): the table shows the
+   acquisition groups found (sampling rate, channels, number of files, duration).
+2. **Videos (optional)**: *Add…* the files. The **Video group** column (one camera) is
+   suggested from the name (`cam1` → `Cam1`) and can be edited in the list; the
+   *default group* is used when the name says nothing.
+3. **v2 .exp file created**: suggested at the common root of the files. Options: create an
+   empty hypnogram (epoch length), open after import.
+
+The import **always creates a `.exp`**: it adds nothing to the open recording. The
+suggested name depends on the data (`<prefix>_<start date>.exp`): other `.bin` files give
+another `.exp`. Importing the same data again offers to **replace** the existing `.exp`;
+it then keeps its identifier, so the scoring already done (`Events/`) and the analysis
+(`.pysleep`) stay attached. Settings made since in *Recording info* and the video
+resynchronisations of the replaced `.exp` start from scratch.
+
+### 4.3 Convert an old .exp (SlipAnalysis v1)
+**File ▸ Convert old EXP (v1)…**: choose what to keep (videos, hypnogram, state list) and
+the name of the new `.exp`, suggested **in the same folder** as the old one
+(`<name>_v2.exp`; a file named only `.exp` takes the name of its folder). The old file is
+not modified.
+
+### 4.4 Recording info
+**File ▸ Recording info…** (Ctrl+Shift+I): what the `.exp` describes, and what can be
+corrected: time zone / clock, name, names and sampling rates of the groups, names and
+units of the channels. Only the `.exp` is rewritten.
+
+![Recording info](manual/img_en/recinfo.png)
+
+### 4.5 Adding or removing videos
+**File ▸ Videos (add / remove)…**:
+
+![Video manager](manual/img_en/videos.png)
+
+- **Add files…**: for each video, the start comes from the `_Timers.txt` file if it
+  exists (it is then authoritative: start and frame rate greyed out), otherwise from the
+  date in the file name. The frame rate can be corrected row by row or *Apply to all*.
+- **Video group**: each new video goes into the chosen group (camera); typing a new name
+  creates the group. One camera = one row in the navigator and one image in the Video
+  panel.
+- **Remove**: removes the selected videos from the recording (the files stay on disk).
+- Nothing is copied. To resynchronise afterwards: see § 9.
+
+### 4.6 GPS
+**GPS ▸ Import GPS track (CSV)…**: choice of the columns (time, latitude, longitude…) and
+of the time zone. Each track then has its submenu: *File time reference…* (UTC offset) and
+*Remove…*. The **GPS** panel shows the position at the cursor time. In the
+**navigator**, one row "⌖ name" per track shows where the file has positions (the bar is
+interrupted after 2 min without a position).
+
+## 5. Navigating
+
+### 5.1 In the signals
+| Action | Effect |
+|---|---|
+| Wheel | scroll in time (the cursor and the orange epoch frame keep their place on screen) |
+| Ctrl + wheel | time zoom |
+| Shift + wheel | amplitude |
+| Drag in the traces | move |
+| Click | place the cursor |
+| ← / → | previous / next epoch |
+| Ctrl + ← / → | previous / next window (same: the epoch frame keeps its place) |
+| Shift + ← / → | small step |
+| + / − | window length |
+| ↑ / ↓ | amplitude × 2 / ÷ 2 |
+| PgUp / PgDn | previous / next file |
+| Home / End | start / end of the recording |
+| Alt + E | window = one epoch |
+| Alt + A | automatic range |
+| Alt + C | clip (clips the traces to their lane) |
+| Alt + T | next time mode |
+| Ctrl + G | go to a time (*Go to* field) |
+| Space | play / pause |
+
+**Time mode** (list in the toolbar, or **View ▸ Time display**): clock time, or time since
+the start (h:min:s, hours, minutes, seconds). The **Go to** field (Ctrl+G) accepts a time
+in that format (`hh:mm[:ss]`, a date, or a number of hours, minutes… depending on the
+mode). **View ▸ Amplitude unit**: automatic, µV, mV, V.
+
+### 5.2 The navigator
+
+![Navigator: hypnogram, data files](manual/img_en/panel_navigator.png)
+
+The navigator shows the whole recording: at the top each hypnogram (colour band and
+steps; a **hypnodensity** as stacked probabilities), then the event tracks, the data
+files of each acquisition group (gaps are visible), one row per camera and one row per
+GPS track.
+
+- **Light area** = displayed window: drag it to move the view; drag an edge to stretch
+  it (Ctrl + drag if the area is narrow).
+- **Click**: centre the view; **wheel**: scroll in time; **Ctrl + wheel**: zoom of the
+  strip around the mouse (as in the signals); **double-click**: see everything.
+- **Height**: drag the edge of the panel; the rows stretch (minimum: the natural height
+  of the content).
+- **Height of each row**: right-click ▸ *Row heights…* (or *View ▸ Navigator*): one height
+  in px per row (band and steps of each hypnogram, each event / marker track, data files,
+  videos), applied live; *Default heights* goes back to 16 px per track. Useful for a
+  track whose states overlap (one state per height slice). Stored with the view
+  (`.pysleep`).
+- **Right-click ▸ Add row…** (or **View ▸ Navigator**): add an overview row
+  (time-frequency of a whole channel, or a channel as a curve / as a colour code:
+  temperature, light…), choose which tracks appear (one box per track: for example the
+  automatic hypnogram, its hypnodensity, or both), *Navigator options…*.
+- Unscored parts of the hypnogram are empty: this is normal until that part is scored.
+
+## 6. Channels and their display
+
+### 6.1 The Channels panel
+
+![Channels panel: scoring tracks at the top, channels below](manual/img_en/panel_channels.png)
+
+- **Check box**: show / hide the channel. *Filter…* field: by name; *All* / *None*.
+- **Drag and drop**: order of the channels (also in the names on the left of the
+  traces).
+- **Click**: select; **Ctrl + click**: multiple selection (the combination menu opens when
+  Ctrl is released); **Ctrl + A** / **Esc**: all / none.
+- **Double-click** or **F2**: rename; **right-click**: channel menu.
+- **Double-click on the right scale**: display range (min / max, unit).
+- *View ▸ Show all channels* shows the hidden channels again.
+
+### 6.2 The Signals menu
+The processing applies to the **selected channels**:
+
+![Signals menu, two EEG channels selected](manual/img_en/menu_signaux.png)
+
+**Preprocessing chain…** — filters applied to the channel for display (the data do not
+change): high-pass, low-pass, band-pass, band-stop, notch, DC removal, moving mean or
+RMS, rectification, Hilbert amplitude. The filters come from the **preprocessing bank**
+(named, reusable filters); ↑ ↓ set the order.
+
+![Preprocessing chain](manual/img_en/preproc.png)
+
+**Band power / amplitude…** — creates a computed channel: power or amplitude of a band
+(delta, theta… or free limits), method (Hilbert, RMS) and sliding window. Settings apply
+live; *Cancel* removes the channel.
+
+![Band power / amplitude](manual/img_en/band.png)
+
+**Spectrogram…** — time-frequency channel: multitaper (MTT), STFT, Welch, wavelets
+(Morlet, Paul…), superlets; frequencies, window, step, colour map. The computation runs
+in the background.
+
+![Spectrogram](manual/img_en/spectrogram.png)
+
+**Frequency band definitions…** — the named bands (delta 0.5–4 Hz…) used everywhere (band
+power, spectra, power spectrum).
+
+**Combine** (≥ 2 channels) — difference A − B (the order is that of the selection: the
+first one clicked = A), **overlay on the same axis**, norm √(Σx²) (e.g. accelerometer X Y
+Z), mean, sum. The result is a new channel; the original channel stays.
+
+### 6.3 Display groups
+A **display group** (EEG, EMG, Accelero…) gathers channels that share colour, display
+range and preprocessing chain: setting the group sets all its channels, and a channel
+added to the group immediately receives its settings.
+
+- **Signals ▸ New group from selection…**, *Add to group*, *Remove from group*.
+- **Signals ▸ Display group manager…**: create, rename, colour, set.
+
+![Display group manager](manual/img_en/groups.png)
+
+Groups are saved in the `.pysleep` and restored when the file is reopened.
+
+### 6.4 Power spectrum
+The **Power spectrum** panel (**View** menu) shows the spectral density of the selected
+channel over the displayed window, with the power per band (absolute / relative).
+
+### 6.5 Layouts (montages)
+**File ▸ Layout (montage)** — *Save layout as…* (Ctrl+Shift+L) / *Load layout…* (Ctrl+L):
+reuse the order, visibility, ranges and processing of the channels on another recording
+of the same type.
+
+## 7. Scoring
+
+### 7.1 Tracks and states
+Scoring is organised in **tracks**, each in its own file in the `Events/` folder:
+
+| Type | Content | Example |
+|---|---|---|
+| **Epochs** (hypnogram) | one state per epoch (30 s…) | AW, QW, LV-SWS, HV-SWS, REM |
+| **Events** | start–end intervals, optionally on a channel, with comment | movement, artefact, dive |
+| **Markers** | instants | stimulus, landmark |
+
+Each track has its **state list** (code, name, **key**, colour, description, category).
+The **Scoring** panel shows the states of the active track and their percentage:
+
+![Scoring panel: hypnogram states, keys and percentages](manual/img_en/panel_scoring.png)
+
+*+ state* / *− state* edit the list; the ▾ menu of the track gives access to its settings.
+The **padlock** of a track (Channels panel) protects it: neither keys nor mouse modify it
+while it is closed (useful for a finished or automatic scoring). The **eye box** shows or
+hides the track in the signals.
+
+### 7.2 Active tracks
+- **Only one active hypnogram** at a time: the one scored by the keys, whose current epoch
+  is framed in orange.
+- In addition, **armed event / marker tracks**: their keys create events at the same
+  time.
+- Choose: **Scoring ▸ Active tracks (keyboard)**, or the boxes at the top of the Channels
+  panel.
+
+### 7.3 Scoring a hypnogram
+- **Key of a state**: scores the epoch under the cursor, then moves to the next one (the
+  cursor is placed in the middle of the epoch). Holding the key scores the following
+  epochs continuously.
+- Scoring keys take priority over shortcuts without modifier (e.g. "+").
+- **Alt + E**: one-epoch window.
+- You can score **during playback** (Space): the key scores the current epoch.
+- **Ctrl + Z**: undo; **Ctrl + S**: save (see also the automatic save, § 7.10).
+- **Several hypnograms** shown as bands are stacked (one row each, with its name on the
+  left): compare, for example, manual and automatic scoring.
+
+### 7.4 Events and markers
+**With the keyboard** (armed event or marker tracks, § 7.2), as in BORIS:
+- **key of an event state**: opens the event at the cursor; the **same key** closes it (the
+  event is created). Several states can stay open together if the track allows overlaps;
+  otherwise opening a state closes the previous one. **Esc** abandons an open event;
+- **key of a marker state**: a marker at the cursor.
+
+**With the mouse**:
+- **Shift + drag** on the traces: new event of the current state (a state key changes the
+  current state). On a channel, the event is attached to that channel.
+- **Shift + click**: marker.
+- **Shift + right-click** (or right-click ▸ Delete): delete.
+- Overlapping events are each shown in their height slice (one state = one slice).
+
+### 7.5 Event list
+**Scoring ▸ Event list…** (Ctrl+E), dockable panel:
+
+![Event list](manual/img_en/panel_eventlist.png)
+
+All events and markers, sortable, filtered by track and by state. **Click**: go to the
+event; **double-click** on a cell: edit (state, start, end, duration, channel, comment);
+**Del**: delete; Ctrl+Z undoes. Fast even with tens of thousands of events.
+
+### 7.6 Track manager
+**Scoring ▸ Event track manager…** (Ctrl+T):
+
+![Track manager](manual/img_en/tracks.png)
+
+*New…*, *Set active*, *Rename…*, *Epoch length…*, *Properties…*, **Shift times…** (correct
+a time offset of an imported track), *Duplicate*, *Delete…*.
+
+### 7.7 Event definitions and presets
+**Scoring ▸ Event definitions…**: the states of all tracks in a single window, editable
+directly (code, name, key, colour, description, category). A modified code is also
+changed in the data already scored. Nothing is applied before *OK* / *Apply*.
+
+![Event definitions](manual/img_en/eventdefs.png)
+
+**Track definition ≠ preset.** The states of a track are saved **in its file** (local to
+the recording). A **preset** is a state list put in the PySleep library to create other
+tracks on other recordings: it is saved **on purpose** (*Save…* in this window, or the box
+"Also save these states as a definition" when importing). Importing a hypnogram no
+longer fills the library. Presets can be exported (`.psstates`) to take them to another
+computer.
+
+### 7.8 Importing scoring
+**Scoring ▸ Import**:
+- **Hypnogram (.exp)…**: hypnograms of another `.exp` (SlipAnalysis). Option: also save its
+  states as a reusable definition (unchecked by default).
+- **Events (.mat)…**: SlipAnalysis events.
+- **PySleep track (.events.tsv / .markers.tsv)…**: track of another recording.
+- **BORIS project (.boris)…**: ethogram → states; "State" behaviours → events, "Point" →
+  markers; "time offset" read in the chosen time zone, offset per observation.
+  Observations outside the recording are reported.
+- **BORIS events (.csv)…**: BORIS "aggregated events" export with absolute times; into a
+  new or existing track. **Several files at once** (Ctrl / Shift + click in the file
+  dialog, e.g. one observation per file): they go into **the same tracks**. The states
+  are the union of the behaviours of all files (a behaviour present in a single file also
+  gets its definition; key and description taken from the file that gives them); the
+  *Files* column tells in how many files each appears. A row identical in two files is
+  imported only once; an unreadable file is reported and skipped.
+
+### 7.9 Exporting scoring
+**Scoring ▸ Export ▸ Export tracks…**: all checked tracks in **a single CSV file**, with the
+columns of BORIS event exports (*Behavior*, *Behavior type*, *Start (s)*, *Stop (s)*,
+*Start abs*, *Stop abs*…):
+
+- **hypnograms**: one row per **episode** (consecutive epochs of the same state grouped),
+  not one row per epoch; *Epochs* column = number of epochs (a fraction if the hypnogram
+  is at one second and changes state within an epoch). Unscored epochs are omitted,
+  unless the box is checked;
+- **events**: one `STATE` row (start, end, comment, channel);
+- **markers**: one `POINT` row (start = stop).
+
+*Subject* = track name, *Observation id* = recording name, *Track type* = hypnogram /
+events / markers. Absolute times are those of the recording: the file can be read back
+with *Import ▸ BORIS events (.csv)*, and opens in Excel or R.
+
+### 7.10 Saving
+**Ctrl + S** (*Scoring ▸ Save scoring*) writes the modified tracks to `Events/`. PySleep
+asks on closing whether unsaved scoring remains.
+
+**Automatic save** (on by default, *File ▸ Options ▸ Scoring*): the scoring is saved a few
+seconds after the last change (10 s by default) and, during continuous scoring, at least
+every minute. An old `.exp` (v1) is not saved automatically: convert it (§ 4.3).
+
+## 8. Playback and video
+
+![Video panel (French interface: the rat recording used for the English screenshots has no video)](manual/img/panel_video.png)
+
+- The **Video** panel shows the image of each camera at the cursor time (during scoring:
+  in the middle of the epoch). The ⏮ ⏭ buttons go to the previous / next video; "No video
+  at this time" shows the next one.
+- **▶ / Space**: continuous playback; speed ×1, ×2… in the toolbar. *File ▸ Options ▸
+  General ▸ Playback*: the cursor moves (the page turns at the edge) or the page scrolls.
+- Decoding never slows scoring down: the video jumps to the last requested time.
+
+**Settings of each camera** — the bar above each image:
+
+| Control | Effect |
+|---|---|
+| ☑ camera name | show / hide this camera (a hidden camera is not decoded) |
+| ☀ | brightness |
+| ◐ | contrast |
+| − ×1 + | zoom (up to ×8) |
+| ↺ | original image (zoom, brightness, contrast) |
+
+On the image: **wheel** = zoom around the mouse, **drag** = move the zoomed image,
+**double-click** = whole image; right-click ▸ *Reset image* / *Hide this camera*. These
+settings are stored per camera in the `.pysleep` (restored when reopened) and in the
+layouts (*File ▸ Layout*).
+
+## 9. Synchronising video and signals
+
+When a video is shifted relative to the signals:
+
+1. **Landmarks**: right-click in the video image ▸ *Sync: mark this frame*, then
+   right-click on a channel at the same time ▸ *Sync: mark here* (the order does not
+   matter). A **pair** thus links a frame to a time in the signals.
+2. **Signals ▸ Video ↔ signals synchronisation…**: the list of pairs and what to move.
+
+![Video ↔ signals synchronisation (French interface: recording with video)](manual/img/sync.png)
+
+- *The video: each marked file*: 1 pair = offset; ≥ 2 distant pairs (without timer file)
+  = offset + drift correction (effective frame rate).
+- *The video: the whole camera*: a common offset.
+- *The signals*: all acquisition groups of the logger (common offset).
+- **Resync** applies; double-click on a pair: go to it.
+
+Pairs are kept in the `.pysleep`: they stay attached to their frame and their sample after
+resynchronisation. Resynchronisations are written to the `.exp`; data files do not change.
+
+## 10. Analysing
+
+### 10.1 States quantification
+**Analysis ▸ States quantification…** (F6):
+
+![States quantification](manual/img_en/quantif.png)
+
+- **Subjects**: the open recording and other files, with their group and the track to
+  quantify.
+- **States → categories**: group (e.g. AW + QW → "Wake"); empty = excluded.
+- **Time**: lights on (ZT0) / off, bins, limited period.
+- **Episodes and latencies**: minimum episode duration, short episodes, latency from…
+- Tabs: *Parameters* (one point per subject), *Episode duration*, *Dynamics*, *Circadian*
+  (24 h profile + cosinor), *Transitions*, *Hypnograms*, *Table*.
+- **Export**: "tidy" CSV tables (and wide table, JSON settings) for R / Python / SPSS.
+
+![Hypnograms tab](manual/img_en/quantif_hypnos.png)
+
+### 10.2 State spectra
+**Analysis ▸ State spectra…**: mean (or median) power spectrum per state of the hypnogram,
+for each chosen channel (raw, preprocessed, differential…).
+
+![State spectra](manual/img_en/statespectra.png)
+
+- **Period**: the whole recording or a range, optionally some hours of the day.
+- **Windows**: analysis duration, removal of transitions, **artefact** track and excluded
+  types.
+- **Spectral parameters**: method (Welch…), f min / f max, sub-window.
+- Views: states per channel, channels per state, **band power** (bars); mean / median
+  statistic, shaded band **± SEM** or **± standard deviation** around the curve, linear,
+  log, dB scale or % of total power. With thousands of windows, the SEM is very small
+  (often thinner than the curve): the standard deviation shows the dispersion.
+- *Save analysis…* / *Open analysis…*; **Export (Excel)…**; long CSV for R.
+
+### 10.3 Artefact detection
+**Tools ▸ Artefact detection…**: 5-s windows rejected on movement (VeDBA of the
+accelerometer), EEG amplitude and correlation between EEG channels, with the same
+thresholds for the whole recording. No hypnogram needed. The result is an event track (one
+state per rejection reason, on the channel concerned), usable to exclude these windows
+from the spectra; option: CSV with the time of each window.
+
+![Artefact detection](manual/img_en/artefacts.png)
+
+### 10.4 Automatic scoring
+**Tools ▸ Automatic scoring…**: learns from manually scored recordings, then scores other
+animals **second by second**.
+
+![Automatic scoring](manual/img_en/autoscore.png)
+
+**The window**
+
+- **Training**: the scored recordings (*Add files…*, *Add a folder…*, *Add the open
+  recording*), the **reference track** of each, the **training period** and the
+  **learned states** (a state absent from the training period is left out). Periods: *N h
+  mid-light + N h mid-dark phase* (light phase = the 12 h with the most sleep, from the
+  states checked as "Sleep"), *the first N scored hours*, or *everything scored*. Scored
+  hours not used for training measure the agreement. *Save the model…* (`.psmodel`) /
+  *Use a saved model*: score new animals without training again.
+- **Animals to score**: the files, and the **result**: new tracks in the recording, or a
+  new file `<name>_autoscored.exp` (optionally with a copy of the reference track for
+  comparison). An old `.exp` (v1) always gives a new file. *Hypnodensity* box.
+- **Channels**: EEG (one or several: their spectra are averaged), EMG, accelerometer X / Y
+  / Z for each recording; suggested from the names (`eeg…`, `emg…`, `accX…`). *Apply the
+  selected row's channels to the other files (by name)*. If one training recording has no
+  accelerometer, the model does not use it.
+- **Rules**: spectral window (2 s), number of trees (400), **temporal smoothing** (0.1).
+- **Report**: out-of-bag accuracy, kappa per file and overall, F1 per state, confusion
+  matrix (in hours).
+
+**How it works**
+
+1. **Signals.** EEG, EMG and accelerometer are resampled to 128 Hz (anti-aliasing
+   filter): the same model works for recordings at 128, 256 Hz…
+2. **One decision per second.** For each second, the measures are computed on a **2-s
+   window centred on that second** (a longer window dilutes 1–2 s episodes), completed by
+   measures on **the second itself**.
+3. **Measures (features) of each second:**
+   - **EEG**: **full spectrum** from 0.5 to 45 Hz in 1-Hz steps (log power, multitaper),
+     averaged over the EEG channels; **aperiodic 1/f component** (slope and level of a
+     log-log line over 20–40 Hz); theta peak (6–9 Hz: height above the 2–15 Hz background,
+     and frequency), theta / delta ratio; delta, theta and fast (20–45 Hz) power on the
+     exact second.
+   - **EMG**: log power in five bands from 20 to 45 Hz, amplitude (RMS above 20 Hz),
+     **twitch** index (ratio between the 95th percentile and the median of the amplitude
+     over 250-ms slices), amplitude on the exact second, and **relative EMG**: its level
+     minus its median over ±2.5 min (tone depends on posture; what matters is the change,
+     in particular the atonia of paradoxical sleep).
+   - **Accelerometer**: **posture** (direction of gravity: X, Y, Z filtered below 0.5 Hz
+     and normalised), **movement** (norm filtered above 1 Hz: mean, fraction of time
+     moving, value on the exact second).
+   - **Context**: moving averages over ±7 s of a few key measures (theta / delta, 1/f
+     slope, EMG, twitches, movement, power at 1.5 / 2.5 / 7.5 / 12.5 Hz).
+   - **Deviations from the local level** (median over ±30 s) of the "exact second"
+     measures: a brief change stands out even when the baseline drifts.
+4. **Normalisation per recording**: each measure is centred on its median and divided by
+   its interquartile range (robust to artefacts). An animal with a larger EEG or a
+   stronger EMG stays comparable to the others.
+5. **Classifier: random forest** (400 trees). It learns, on the seconds of the training
+   period, the probability of each state from all the measures. Rare classes
+   (paradoxical sleep…) are weighted so that they are not drowned. Each second receives
+   the state of the reference track at the middle of the second (5-s epoch scoring gives
+   5 seconds of the same state).
+6. **Continuity in time: hidden Markov model (HMM).** The probabilities of going from one
+   state to another from one second to the next are learned from the reference scoring,
+   with a **pseudo-count**: **no transition is forbidden**, even those the manual scoring
+   never contains. The probabilities of the forest are used as observations.
+   - **Automatic hypnogram** = the **most probable sequence of states** (Viterbi
+     algorithm). The **smoothing** sets the weight of the transitions: 0 = each second
+     decided alone (many 1-s episodes); stronger = fewer changes, but brief episodes
+     disappear. 0.1 keeps 1–2 s episodes.
+   - **Automatic hypnodensity** = for each second, the **probability of each state** given
+     the whole sequence (forward-backward algorithm). The most probable sequence and the
+     most probable state second by second differ on about 1 % of the seconds (at the
+     transitions).
+7. **No threshold** is set on any signal: everything that separates the states is learned
+   from the reference scoring.
+
+**Measured performance** (rats scored in 5-s epochs, trained on 2 h of light + 2 h of dark
+phase of 3 rats): kappa 0.81 to 0.87 on the hours not used for training (accuracy 90 %),
+0.76 to 0.79 on an animal never seen. Active wake, slow-wave sleep and paradoxical sleep
+are well recognised (F1 0.90 to 0.95); **quiet wake (QW)** less so (F1 ≈ 0.58: it is
+confused with active wake or slow-wave sleep, as often between two scorers). Adding
+scored hours of the animal to the training clearly improves the transfer. For a batch of
+animals with a detailed report (confusion matrices in %, kappa, sensitivity,
+specificity, episodes per state), see the script `tools/autoscore_rat.py`.
+
+**Result**: two tracks at one second, **Automatic hypnogram** and **Automatic
+hypnodensity** (stacked areas in the state colours: ambiguous periods and gradual
+transitions). Show one, the other or both (eye box of the Channels panel; boxes of the
+navigator). *Options ▸ Scoring ▸ Show the hypnodensity*: uncheck to see the hypnodensity
+track in plain colours.
+
+### 10.5 Micro-arousal and micro-movement detection
+**Tools ▸ Micro-arousal detection…**: looks in sleep for **micro-arousals** (brief cortical
+arousals) and **micro-movements** (brief movements without cortical arousal), as
+**events**, continuously. It is a tool separate from scoring: the hypnogram keeps the main
+states, micro-arousals are counted as events.
+
+![Micro-arousal detection](manual/img_en/microarousal.png)
+
+**The window**
+
+- **Recordings**: the files and the hypnogram of each (manual or automatic); name of the
+  event track created (*Micro-arousals*).
+- **Channels**: as for automatic scoring (EMG and accelerometer are optional).
+- **Settings**:
+  - *Search micro-arousals during* (e.g. SWS, PS); *Wake (cortical signature)* (e.g. AW,
+    QW) and *Active wake (motor signature)* (e.g. AW): the states used as examples of
+    wake;
+  - *Also require an EMG or movement increase during*: see below (paradoxical sleep);
+  - **durations** (choices of definition, not thresholds on a signal): minimum (1 s),
+    maximum (15 s: beyond, it is a wake episode), merging of two events closer than
+    0.5 s, **minimum stable sleep before a micro-arousal** (0 s; 10 s = human AASM
+    criterion);
+  - *Also detect micro-movements*.
+- **Report**: per sleep state, hours, number of micro-arousals per hour, fraction with
+  movement, median duration, micro-movements per hour.
+
+**How it works**
+
+1. **Continuous measures, every 0.25 s** (signals resampled to 128 Hz), on a 1-s Hann
+   window centred on the step:
+   - **EEG** (mean of the chosen channels, log power): delta 1–4 Hz, theta 6–9 Hz, sigma
+     10–15 Hz (spindles), beta 16–30 Hz, gamma 30–45 Hz, total power, detailed spectrum in
+     2-Hz bands from 1 to 45 Hz, 1/f slope (20–45 Hz);
+   - **EMG**: amplitude (RMS above 20 Hz) over the 0.25 s;
+   - **movement**: norm of the accelerometer filtered above 1 Hz (without gravity, thus
+     without posture) over the 0.25 s.
+
+   Each measure is used in three ways: **normalised** over the recording (median /
+   interquartile range), **smoothed over 1 s**, and **relative to the surrounding sleep**
+   (minus the median of the sleep seconds within ±30 s): what matters is the *change*
+   from the sleep of that moment.
+2. **Learning on the recording itself**, from its hypnogram: only **safe** instants are
+   used as examples, in the core of episodes of at least 20 s and more than 3 s from a
+   transition (episode edges and short episodes are ambiguous). Each animal thus has its
+   own reference: no threshold common to all.
+3. **Cortical signature**: **one random forest per sleep state**, learning *wake versus
+   this state* with the **EEG measures only** (150 trees, at most 60,000 instants per
+   class, balanced classes). For SWS it opposes wake and slow-wave sleep; for PS, wake and
+   paradoxical sleep. Every 0.25 s it gives the probability that the EEG is that of wake.
+4. **Motor signature**: another random forest learns *active wake versus sleep* with the
+   **EMG and movement measures only**. It gives the probability that the motor activity is
+   that of active wake.
+5. **Where to search**: in sleep (checked states), and also in **short wake episodes** (at
+   most the maximum duration) surrounded by sleep: a brief arousal scored by hand is a
+   candidate. Each one is attached to the sleep state preceding it.
+6. **Micro-arousal**: a period where the cortical wake probability (smoothed over 0.5 s)
+   exceeds 0.5, i.e. where the EEG looks more like wake than like the sleep of that moment.
+   Periods closer than the merging duration are joined; the duration is kept between the
+   minimum and the maximum; **rejected** if it touches (within 1 s) a wake episode (it is
+   then the start or end of a real wake episode) or the edge of the recording; with a
+   *minimum stable sleep before*, rejected if sleep was not continuous (and without
+   another micro-arousal) during that time.
+   - **With movement**: if the motor signature also exceeds 0.5 during the event, noted
+     in the comment (*with movement*).
+   - Comment `p=`: the highest cortical wake probability of the event.
+7. **Micro-movement**: a sleep period where the **motor signature** exceeds 0.5 **without**
+   cortical arousal at the same time, with the same duration rules. It is **not** a
+   micro-arousal. Without accelerometer, only the EMG is used; without EMG or
+   accelerometer, there are no micro-movements. Paradoxical sleep **twitches** lasting at
+   least 1 s may appear as micro-movements in PS.
+
+**The case of paradoxical sleep.** The EEG of PS (regular theta, little delta) resembles
+that of wake. The *wake versus PS* classifier relies on what distinguishes them in this
+animal (regularity and amplitude of theta, delta, high frequencies), but it makes more
+mistakes than in SWS: more micro-arousals are found in PS. To accept in PS only arousals
+accompanied by an increase of muscle tone, check PS in **Also require an EMG or movement
+increase during** (criterion inspired by the human AASM rule for REM; there is no
+equivalent rodent standard).
+
+**Limits.** Manual scoring in 5-s epochs contains no arousal shorter than 5 s: the
+detection finds 86 to 95 % of the brief arousals scored by hand in sleep, but the number of
+false detections cannot be measured without micro-arousals annotated to the second. Check
+on screen; for a validation, mark a few dozen micro-arousals by hand and compare the two
+event tracks.
+
+**Result**: an event track (*Micro-arousals*) with two types: **Micro-arousal** and
+**Micro-movement**.
+
+## 11. Generating a video
+**Tools ▸ Generate video…** (equivalent of SlipAnalysis VideoGeneration):
+
+- **Source**: the bouts of the states of a hypnogram or of the types of an event track
+  (minimum duration), or a whole range start → end.
+- **Image content**: cameras, channels (with the display ranges and filters) and the
+  duration of their window, clock, hypnogram band, markers (vertical lines), overlaid
+  events.
+- **Output**: landscape / portrait / custom, one file per bout or a single file
+  (*AllBouts*), sound of the first camera, folder, prefix, format, frames per second.
+
+Generation runs in the background, with progress and cancellation.
+
+![Generate video](manual/img_en/videogen.png)
+
+## 12. Options
+**File ▸ Options…**: *General* (language, theme, playback mode, sampling rate and range in
+the channel list), *Display* (including the maximum width of the names on the left of the
+traces), *Scoring* (display of the tracks, band height, **show the hypnodensity**,
+**automatic save** and its delay), *Navigator*.
+
+![Options](manual/img_en/options.png)
+
+Settings (filter and state presets, workspaces, colours, units) are specific to each
+computer; to take them along, export / import the presets (`.psfilters`, `.psstates`,
+`.psworkspace`).
+
+## 13. Common problems
+
+| Problem | Solution |
+|---|---|
+| The top hypnogram is empty in places | part not scored yet (or empty track) |
+| A video does not appear at the right time | § 9 Synchronisation; check the time zone (*Recording info*) |
+| BORIS events fall outside the recording | time zone of the "time offset" or *Offset* when importing; afterwards: *Track manager ▸ Shift times…* |
+| Imported states appear in every session | only check "Also save as definition" for a list to reuse; delete a preset in *Event definitions* |
+| `Build_PySleep.bat` fails (PermissionError) | close `PySleep.exe` (and the explorer opened in `dist`) then run again |
+| Slow opening the first time | creation of the index cache (`%LOCALAPPDATA%\PySleep\cache`), once per computer |
+| ± SEM invisible in the state spectra | normal with thousands of windows (SEM thinner than the curve); choose ± standard deviation |
+| Automatic scoring: too much quiet wake (QW) confused | check on screen (hypnodensity); add scored hours of the animal to the training |
+| Many micro-arousals in paradoxical sleep | check PS in *Also require an EMG or movement increase during* |
+| Automatic scoring / micro-arousals unavailable | the environment must contain scikit-learn (`conda env update -f environment.yml`) |
+
+## 14. Keyboard shortcuts (summary)
+
+*Help ▸ Keyboard shortcuts* (F1) also shows this list.
+
+| Keys | Action |
+|---|---|
+| Ctrl+O / Ctrl+I | open / import Phynitty |
+| Ctrl+W | close the recording |
+| Ctrl+Shift+I | recording info |
+| Ctrl+Shift+S | save the view |
+| Ctrl+L / Ctrl+Shift+L | load / save a layout |
+| ← → · Ctrl+← → · Shift+← → | epoch · window · small step |
+| + − · ↑ ↓ | window length · amplitude |
+| PgUp PgDn · Home End | file · start / end |
+| Alt+A · Alt+C · Alt+T · Alt+E | auto range · clip · next time mode · window = 1 epoch |
+| Ctrl+G | go to a time |
+| Space | play / pause |
+| state key | score the epoch then advance · open / close an event · marker |
+| Esc | abandon an event opened with the keyboard |
+| Shift+drag · Shift+click · Shift+right-click | event · marker · delete |
+| navigator: wheel · Ctrl+wheel | scroll · zoom |
+| Ctrl+Z · Ctrl+S | undo · save the scoring |
+| Ctrl+E · Ctrl+T · F6 | event list · tracks · quantification |
+| Ctrl+A · Esc · F2 | select all · deselect · rename |
+
+---
+
+## Updating this manual
+
+`docs/MANUAL.md` (French, reference) and `docs/MANUAL_en.md` (English) are the sources;
+`docs/MANUAL.pdf` and `docs/MANUAL_en.pdf` are generated from them.
+
+1. Update both files together with the code (same commit).
+2. If the interface changed, take the screenshots again:
+   `python tools/manual_shots.py <recording.exp>` (French, `docs/manual/img`) and
+   `python tools/manual_shots.py <recording.exp> --lang en` (English,
+   `docs/manual/img_en`); nothing is written to the data.
+3. Regenerate the PDFs: `python tools/build_manual.py` (both languages).

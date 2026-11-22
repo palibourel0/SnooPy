@@ -1,4 +1,5 @@
-﻿"""Génère docs/MANUAL.pdf à partir de docs/MANUAL.md (Qt seul, rien à installer).
+﻿"""Génère docs/MANUAL.pdf (français) et docs/MANUAL_en.pdf (anglais) à partir de
+docs/MANUAL.md et docs/MANUAL_en.md (Qt seul, rien à installer).
 
 Usage : python tools/build_manual.py [--preview DOSSIER]
   --preview : écrit aussi chaque page en PNG (contrôle visuel sans lecteur PDF)."""
@@ -17,13 +18,14 @@ from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QPageLayout, 
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DOCS = os.path.join(ROOT, "docs")
-SRC, OUT = os.path.join(DOCS, "MANUAL.md"), os.path.join(DOCS, "MANUAL.pdf")
+MANUALS = [("MANUAL.md", "MANUAL.pdf", "PySleep — Manuel d'utilisation"),
+           ("MANUAL_en.md", "MANUAL_en.pdf", "PySleep — User manual")]
 DPI = 96                                     # unités du document = pixels à 96 dpi
 MARGIN_MM = 16
 ACCENT = QColor("#3b5bdb")
 
 
-def build(preview=None):
+def build(preview=None, SRC=None, OUT=None, title=""):
     app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])  # noqa: F841
     with open(SRC, encoding="utf-8") as f:
         md = f.read()
@@ -34,7 +36,7 @@ def build(preview=None):
     writer.setPageLayout(QPageLayout(QPageSize(QPageSize.A4), QPageLayout.Portrait,
                                      QMarginsF(MARGIN_MM, MARGIN_MM, MARGIN_MM, MARGIN_MM),
                                      QPageLayout.Millimeter))
-    writer.setTitle("PySleep — Manuel d'utilisation")
+    writer.setTitle(title)
     writer.setCreator("PySleep tools/build_manual.py")
     page = writer.pageLayout().paintRectPixels(DPI)
     width = page.width()
@@ -128,4 +130,7 @@ def build(preview=None):
 
 if __name__ == "__main__":
     pv = sys.argv[sys.argv.index("--preview") + 1] if "--preview" in sys.argv else None
-    build(pv)
+    for src, out, title in MANUALS:
+        if os.path.isfile(os.path.join(DOCS, src)):
+            build(os.path.join(pv, os.path.splitext(src)[0]) if pv else None,
+                  os.path.join(DOCS, src), os.path.join(DOCS, out), title)
