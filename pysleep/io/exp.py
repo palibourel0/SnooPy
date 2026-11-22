@@ -839,7 +839,7 @@ def _retire_files(t, folder):
     les fichiers situés ailleurs ne sont pas touchés."""
     files = [getattr(t, "path", "")]
     if isinstance(t, EpochTrack):
-        files += [f.path for f in t.files]
+        files += [f.path for f in t.files] + [getattr(t, "density_path", "")]
     dest = os.path.join(folder, "Deleted")
     for p in files:
         if p and os.path.isfile(p) and _in_dir(p, folder):

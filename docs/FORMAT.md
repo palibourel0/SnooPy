@@ -143,6 +143,13 @@ Les champs des `# state` (code, libellé, touche, couleur, description, catégor
   (`file  tstart  n`, chemin relatif au `.epochs.tsv`). Chaque binaire (`.H`) contient une
   valeur toutes les `1/rate` s et commence au premier multiple de l'époque sur une grille
   ancrée à minuit : les grilles de tous les fichiers et de tous les jours coïncident.
+* **Hypnodensité** (option, scorage automatique) : deux lignes de plus dans l'en-tête d'un
+  `.epochs.tsv`, `# density` (fichier, chemin relatif au `.epochs.tsv`, ex.
+  `Rat1_autoscored_Automatic_hypnogram_density.bin`) et `# density_codes` (codes des états,
+  séparés par `,`, ex. `1,2,3,4`). Le fichier contient, pour chaque valeur de l'hypnogramme
+  (même origine, même `rate`), la probabilité de chaque état dans l'ordre de `density_codes` :
+  float32 petit-boutiste, valeurs entrelacées (`n × nombre d'états`). Une version de PySleep
+  qui ne connaît pas l'hypnodensité garde ces deux lignes telles quelles.
 
 `label`, `start_time` et `time` sont informatifs (recalculés à chaque sauvegarde).
 Un fichier n'est jamais écrasé par une nouvelle piste (suffixe `_2`, `_v2`…). Une piste

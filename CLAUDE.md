@@ -2,7 +2,44 @@
 
 Visualisation / scorage d'enregistrements longs (PySide6 + pyqtgraph), réécriture de
 SlipAnalysis (MATLAB). Réponses en français. Interface : chaînes sources en français,
-traductions anglaises dans `pysleep/gui/i18n.py`.
+traductions anglaises dans `pysleep/gui/i18n.py`. Noms écrits dans les fichiers de
+l'utilisateur (pistes, états, événements, suffixes) : en anglais, sans abréviation
+(« Automatic hypnogram », « Micro-arousal », `_autoscored`) ; abréviations admises : EEG,
+EMG, Acc, p=, AASM, et les états de l'utilisateur (AW, QW, SWS, PS).
+
+## Travail sur deux PC (deux sessions Claude qui ne se voient pas)
+
+L'utilisateur travaille sur deux PC, chacun avec sa propre session Claude. Les sessions
+ne partagent que le dépôt git (et ce fichier) : tout ce qui doit être su de l'autre PC
+doit être dans le code, dans `git log`, ou ici.
+
+1. **En début de session** : `git status`, `git log --oneline -10` et `git fetch` ;
+   si `origin/main` est en avance, le signaler et proposer `git pull` **avant** toute
+   modification. Des modifications locales non commitées venant d'une autre session :
+   les signaler, ne pas les écraser.
+2. **En fin de travail** : proposer un commit (message précis : ce qui a changé et
+   pourquoi) et un push, pour que l'autre PC reparte de la même base. Ne jamais committer
+   ni pousser sans accord explicite.
+3. **Ne pas réécrire l'historique** (pas de `rebase`, `reset --hard`, `push --force`) :
+   l'autre PC a peut-être déjà récupéré ces commits.
+4. **Conflit au `pull`** : le résoudre en gardant les deux intentions, puis lancer les
+   tests ; en cas de doute, demander.
+5. **Décisions de conception** prises avec l'utilisateur : les noter dans la section
+   « Décisions » ci-dessous (courte), pour que l'autre session ne les remette pas en cause.
+6. **Chemins** : rien de propre à un PC dans le code (chemins de données, Python) ;
+   les scripts prennent leurs chemins en argument.
+
+## Commandes
+
+- Python de l'environnement `pysleep` : selon le PC,
+  `%USERPROFILE%\.conda\envs\pysleep\python.exe` ou
+  `%LOCALAPPDATA%\miniforge3\envs\pysleep\python.exe` (vérifier lequel existe).
+- Environnement modifié (`environment.yml`, ex. scikit-learn) : sur l'autre PC,
+  `conda env update -n pysleep -f environment.yml` (OpenBLAS, jamais MKL).
+- Tests : `python -m pytest -q tests` ; interface hors écran : `tools/gui_*.py`
+- Version autonome : `Build_PySleep.bat` (fermer PySleep.exe avant)
+- Scorage automatique + micro-éveils d'un dossier d'animaux, avec rapport :
+  `python tools/autoscore_rat.py <dossier> <dossier cache> [animaux scorés]`
 
 ## Documentation : seulement sur demande
 
@@ -18,19 +55,38 @@ mettre à jour. Quand il le demande :
    à ajouter dans ce script).
 3. `python tools/build_manual.py` régénère `docs/MANUAL.pdf` (ouvert par Aide ▸ Manuel,
    inclus dans la version autonome ; `Build_PySleep.bat` le régénère aussi).
-4. Un changement de format de fichier met aussi à jour `docs/FORMAT.md`.
-
-## Commandes
-
-- Python de l'environnement : `%USERPROFILE%\.conda\envs\pysleep\python.exe`
-- Tests : `python -m pytest -q tests` ; interface hors écran : `tools/gui_*.py`
-- Version autonome : `Build_PySleep.bat` (fermer PySleep.exe avant)
+4. Un changement de format de fichier met aussi à jour `docs/FORMAT.md` (lui, à chaque
+   changement de format, sans attendre de demande).
 
 ## Règles
 
 - Ne jamais modifier, copier ni déplacer les fichiers de données de l'utilisateur
   (`.bin`, vidéos, `.exp` d'origine) dans les tests : copies dans un dossier temporaire,
   `save_view` désactivé.
+- Les outils (scorage automatique, micro-éveils) écrivent seulement de NOUVELLES pistes
+  ou de nouveaux fichiers ; jamais d'écrasement. Supprimer des fichiers de l'utilisateur :
+  seulement à sa demande, et vers la corbeille (récupérable).
+- Essais hors écran : sauvegarder puis restaurer les réglages QSettings touchés
+  (`recent`, `last_dir`, `score/autosave`, `autoscore/*`, `microarousal/*`…).
 - Le scorage doit rester rapide : pas de calcul sur tout l'enregistrement à chaque touche
   ou déplacement de vue.
 - Ne pas committer ni pousser sans demande.
+- Pas de recherche ni de lecture hors du projet (autres disques, dossiers de données) sans
+  accord explicite de l'utilisateur.
+
+## Décisions (à respecter d'un PC à l'autre)
+
+- **Scorage automatique** (`pysleep/analysis/autoscore.py`, `autoscore_job.py`, Outils ▸
+  Scorage automatique) : forêt aléatoire (pas de gradient boosting) + HMM, résolution 1 s,
+  fenêtre spectrale 2 s, lissage 0,1, aucune transition interdite, **aucun seuil sur un
+  signal**. 4 états appris directement (essais : 3 états + séparation AW/QW, ou SWS
+  léger/profond : pas mieux). Sortie : « Automatic hypnogram » + son **hypnodensité**
+  (probabilités par état, rattachée à la piste ; plus de piste de confiance), nouveaux
+  fichiers `<nom>_autoscored.exp`.
+- **Micro-éveils** (`pysleep/analysis/microarousal.py`, Outils ▸ Détection des
+  micro-éveils) : outil SÉPARÉ du scorage, en continu (pas 0,25 s), appris sur chaque
+  enregistrement d'après son hypnogramme ; événements « Micro-arousal » (éveil cortical,
+  avec ou sans mouvement) et « Micro-movement » (mouvement sans éveil cortical : ce
+  n'est PAS un micro-éveil) ; un classifieur « éveil contre cet état » par état de
+  sommeil ; réglages de définition seulement (durées 1–15 s, sommeil stable avant : 0 s
+  par défaut ; exigence EMG en PS : option, inspirée de l'AASM humaine).

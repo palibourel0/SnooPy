@@ -32,8 +32,8 @@ SHORTCUTS = """Molette : défiler · Ctrl+molette : zoom temporel · Maj+molette
 ← / → : époque précédente / suivante · Ctrl+← / → : fenêtre précédente / suivante · Maj+← / → : petit pas
 + / − : durée de fenêtre · ↑ / ↓ : amplitude ×2 / ÷2
 PgUp / PgDn : fichier précédent / suivant · Début / Fin
-Alt+A : échelle automatique · Alt+C : clip · Alt+T : heure / temps écoulé
-Clic : curseur · glisser : se déplacer
+Alt+A : échelle automatique · Alt+C : clip · Alt+T : mode d'heure suivant · Ctrl+G : aller à un instant
+Clic : curseur · glisser : se déplacer · Navigateur : molette = défiler · Ctrl+molette = zoom
 Noms des voies : clic = sélection · Ctrl+clic = multi-sélection (menu au relâchement de Ctrl)
   glisser-déposer = réordonner · double-clic / F2 = renommer · clic droit = menu
 Échelle de droite : double-clic = plage d'affichage
@@ -41,6 +41,8 @@ Ctrl+A : tout sélectionner · Échap : désélectionner
 Ctrl+L / Ctrl+Maj+L : charger / enregistrer un layout
 Scorage : touche d'un état = scorer l'époque puis avancer · Alt+E : fenêtre = 1 époque
   (les touches de scorage sont prioritaires sur les raccourcis sans modificateur)
+  touche d'un état d'événement = ouvrir au curseur, même touche = fermer · touche de marqueur = marqueur
+  Échap = abandonner un événement ouvert
   Maj+glisser = nouvel événement · Maj+clic = marqueur · Maj+clic droit = supprimer
   Ctrl+Z : annuler · Ctrl+S : enregistrer · Ctrl+E : liste des événements"""
 
@@ -432,6 +434,8 @@ class MainWindow(QMainWindow):
         a.setEnabled(self.ctx.rec is not None)
         a = m.addAction(tr("Détection d'artefacts…"), self.artefact_detection)
         a.setEnabled(self.ctx.rec is not None)
+        m.addAction(tr("Scorage automatique…"), self.auto_scoring)
+        m.addAction(tr("Détection des micro-éveils…"), self.micro_arousals)
         m.addSeparator()
         a = m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.open_sync)
         a.setEnabled(bool(self.ctx.rec is not None and self.ctx.rec.videos))
@@ -456,6 +460,7 @@ class MainWindow(QMainWindow):
         from .gpsdlg import import_gps
         g = import_gps(self.ctx, self)
         if g is not None:
+            self.nav._draw()
             d = self.docks.get("GpsPanel")
             if d is not None:
                 d.widget().refresh_tracks(select=g)
@@ -465,6 +470,7 @@ class MainWindow(QMainWindow):
     def _edit_gps_time(self, g):
         from .gpsdlg import edit_gps_time
         if edit_gps_time(self.ctx, g, self):
+            self.nav._draw()
             d = self.docks.get("GpsPanel")
             if d is not None:
                 d.widget().refresh_tracks(select=g)
@@ -478,6 +484,7 @@ class MainWindow(QMainWindow):
             return
         rec.gps.remove(g)
         rec._tracks_meta_changed = True
+        self.nav._draw()
         d = self.docks.get("GpsPanel")
         if d is not None:
             d.widget().refresh_tracks()
@@ -487,6 +494,36 @@ class MainWindow(QMainWindow):
             return
         from .artefactdlg import ArtefactDialog
         ArtefactDialog(self.ctx, self).exec()
+
+    def auto_scoring(self):
+        """Outils ▸ Scorage automatique (fenêtre non modale ; réutilisée tant qu'elle existe)."""
+        try:
+            import sklearn  # noqa: F401
+        except ImportError:
+            QMessageBox.warning(self, tr("Scorage automatique"),
+                                tr("Le module scikit-learn est nécessaire (environnement à mettre à jour)."))
+            return
+        from .autoscoredlg import AutoScoreDialog
+        d = getattr(self, "_autoscore", None)
+        if d is None or not d.isVisible():
+            d = self._autoscore = AutoScoreDialog(self.ctx, self)
+        d.show()
+        d.raise_()
+
+    def micro_arousals(self):
+        """Outils ▸ Détection des micro-éveils (fenêtre non modale)."""
+        try:
+            import sklearn  # noqa: F401
+        except ImportError:
+            QMessageBox.warning(self, tr("Détection des micro-éveils"),
+                                tr("Le module scikit-learn est nécessaire (environnement à mettre à jour)."))
+            return
+        from .microarousaldlg import MicroArousalDialog
+        d = getattr(self, "_microarousal", None)
+        if d is None or not d.isVisible():
+            d = self._microarousal = MicroArousalDialog(self.ctx, self)
+        d.show()
+        d.raise_()
 
     def video_generation(self):
         if self.ctx.rec is None:

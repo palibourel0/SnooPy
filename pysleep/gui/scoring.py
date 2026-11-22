@@ -932,7 +932,8 @@ class ScoringOverlay(pg.GraphicsObject):
         t0, t1 = ctx.t0, ctx.t1
         w = t1 - t0
         top, bottom = 0.5, self.view.geo[-1][2]
-        style = tuple(self.sc.display_of(t) for t in ctx.rec.tracks)     # affichage de chaque piste (cache)
+        from .dialogs import show_density
+        style = tuple(self.sc.display_of(t) for t in ctx.rec.tracks) + (show_density(),)   # (cache)
         k = self._key
         if (k is not None and k[0] <= t0 and k[1] >= t1 and abs(k[2] - w) < 0.3 * w
                 and k[3:] == (top, bottom, style, band_u, shade_a)):
@@ -961,7 +962,25 @@ class ScoringOverlay(pg.GraphicsObject):
                 c.setAlpha(shade_a)
                 p.setBrush(QBrush(c))
                 p.drawRect(QRectF(a, bottom, b - a, top - bottom))
+        from .dialogs import show_density
+        dens = show_density()
+        npx = max(50, int(self.view.vb.width() or 800))
         for hy, y0, y1 in lay.get("hyps", []):          # bandeaux : une ligne par hypnogramme
+            if dens and getattr(hy, "density", None) is not None:
+                # hypnodensité : probabilités empilées (~3 cases par pixel de la zone tamponnée)
+                cols = [QColor(hy.state(c).color if hy.state(c) else "#808080") for c in hy.density_codes]
+                for c in cols:
+                    c.setAlpha(255 if hy is ep else 200)
+                for a, b, pr in hy.density_bins(lo, hi, 3 * npx):
+                    y = y0
+                    for c, v in zip(cols, pr):
+                        if v <= 0:
+                            continue
+                        h = (y1 - y0) * float(v)
+                        p.setBrush(QBrush(c))
+                        p.drawRect(QRectF(a, y, b - a, h))
+                        y += h
+                continue
             for a, b, code in hy.segments(lo, hi):
                 st = hy.state(code)
                 if st is None or (code == hy.default and st.label.upper() in ("ND", "")):

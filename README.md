@@ -66,7 +66,7 @@ La version est dans `pysleep/__init__.py` (`__version__`). Vérifier une version
 (sans fenêtre, écrit un rapport OK / ERREUR) :
 
 ```bash
-dist\PySleep-0.9.1\PySleep.exe --selftest chemin\vers\enregistrement.exp rapport.txt
+dist\PySleep-0.9.2\PySleep.exe --selftest chemin\vers\enregistrement.exp rapport.txt
 ```
 
 ## Tests

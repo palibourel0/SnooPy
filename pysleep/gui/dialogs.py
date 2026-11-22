@@ -20,6 +20,11 @@ SCORE_STYLES = [("band", "Bandeau coloré au-dessus des voies"), ("shade", "Ombr
                 ("both", "Bandeau + ombrage")]
 
 
+def show_density() -> bool:
+    """Afficher l'hypnodensité des hypnogrammes qui en ont une (Options ▸ Scorage)."""
+    return settings().value("score/density", True, type=bool)
+
+
 def score_style():
     """Affichage du scorage : (style, hauteur du bandeau en px, opacité de l'ombrage 0-255)."""
     s = settings()
@@ -79,6 +84,10 @@ class SettingsDialog(QDialog):
         self.sstyle.setCurrentIndex(max(0, self.sstyle.findData(st)))
         self.band_px = QSpinBox(minimum=4, maximum=40, value=bpx, suffix=" px")
         self.shade = QSpinBox(minimum=3, maximum=60, value=int(s.value("score/shade_pct", 13, type=int)), suffix=" %")
+        self.density = QCheckBox(tr("Afficher l'hypnodensité quand elle existe (probabilité de chaque état)"))
+        self.density.setChecked(s.value("score/density", True, type=bool))
+        self.density.setToolTip(tr("Scorage automatique : aires empilées aux couleurs des états, dans le bandeau "
+                                   "et le navigateur ; sinon, la couleur de l'état choisi."))
         self.autosave = QCheckBox(tr("Enregistrement automatique du scorage"))
         self.autosave.setChecked(s.value("score/autosave", True, type=bool))
         self.autosave_s = QSpinBox(minimum=2, maximum=600, value=int(s.value("score/autosave_s", 10, type=int)),
@@ -171,6 +180,7 @@ class SettingsDialog(QDialog):
         form.addRow(tr("Intensité de l'ombrage"), self.shade)
         form.addRow(tr("Nouveaux hypnogrammes"), self.sstyle)
         self.sstyle.setToolTip(tr("Affichage par défaut d'un hypnogramme qui n'a pas encore de réglage"))
+        form.addRow(self.density)
         sep2 = QLabel(f"<b>{tr('Enregistrement')}</b>")
         sep2.setStyleSheet("margin-top:10px;")
         form.addRow(sep2)
@@ -197,6 +207,7 @@ class SettingsDialog(QDialog):
         s.setValue("score/style", self.sstyle.currentData())
         s.setValue("score/band_px", self.band_px.value())
         s.setValue("score/shade_pct", self.shade.value())
+        s.setValue("score/density", self.density.isChecked())
         s.setValue("score/autosave", self.autosave.isChecked())
         s.setValue("score/autosave_s", self.autosave_s.value())
         h = self.hyp.currentData()
