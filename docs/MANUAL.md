@@ -13,7 +13,8 @@ seconde à la semaine sans attente.
 
 L'interface est en anglais ou en français (**Fichier ▸ Options… ▸ Général ▸ Langue**,
 appliqué au prochain démarrage). Ce manuel nomme les menus en français, avec le nom
-anglais entre parenthèses la première fois.
+anglais entre parenthèses la première fois. **Aide ▸ Manuel d'utilisation** ouvre le
+manuel dans la langue de l'interface (version anglaise : `MANUAL_en.md` / `.pdf`).
 
 ---
 
@@ -755,10 +756,12 @@ sont propres à chaque PC ; pour les transporter, exporter / importer les prér�
 
 ## Mettre à jour ce manuel
 
-Ce fichier (`docs/MANUAL.md`) est la source ; `docs/MANUAL.pdf` en est généré.
+`docs/MANUAL.md` (français, référence) et `docs/MANUAL_en.md` (anglais) sont les
+sources ; `docs/MANUAL.pdf` et `docs/MANUAL_en.pdf` en sont générés.
 
-1. Modifier `docs/MANUAL.md` en même temps que le code (même commit).
+1. Modifier les deux fichiers en même temps que le code (même commit).
 2. Si l'interface a changé, refaire les captures :
-   `python tools/manual_shots.py <enregistrement.exp>` (rien n'est écrit dans les
-   données).
-3. Régénérer le PDF : `python tools/build_manual.py`.
+   `python tools/manual_shots.py <enregistrement.exp>` (français, `docs/manual/img`) et
+   `python tools/manual_shots.py <enregistrement.exp> --lang en` (anglais,
+   `docs/manual/img_en`) ; rien n'est écrit dans les données.
+3. Régénérer les PDF : `python tools/build_manual.py` (les deux langues).

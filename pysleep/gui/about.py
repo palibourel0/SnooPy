@@ -14,6 +14,14 @@ from .theme import css, is_light
 RES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources")
 LICENSE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "LICENSE")
 MANUAL_FILE = os.path.join(os.path.dirname(LICENSE_FILE), "docs", "MANUAL.pdf")
+MANUAL_FILE_EN = os.path.join(os.path.dirname(LICENSE_FILE), "docs", "MANUAL_en.pdf")
+
+
+def manual_file() -> str:
+    """Manuel dans la langue de l'interface (l'autre s'il manque)."""
+    from . import i18n
+    first, other = (MANUAL_FILE_EN, MANUAL_FILE) if i18n.LANG == "en" else (MANUAL_FILE, MANUAL_FILE_EN)
+    return first if os.path.exists(first) else other
 
 AUTHOR = "Paul-Antoine Libourel"
 EMAIL = "pa.libourel@cnrs.fr"

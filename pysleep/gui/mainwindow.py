@@ -597,7 +597,8 @@ class MainWindow(QMainWindow):
         version autonome) dans le lecteur PDF du système."""
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
-        from .about import MANUAL_FILE
+        from .about import manual_file
+        MANUAL_FILE = manual_file()                   # langue de l'interface
         if not os.path.exists(MANUAL_FILE) or not QDesktopServices.openUrl(QUrl.fromLocalFile(MANUAL_FILE)):
             QMessageBox.information(self, tr("Manuel d'utilisation"),
                                     f"{tr('Manuel introuvable ou aucun lecteur PDF')} :\n{MANUAL_FILE}")

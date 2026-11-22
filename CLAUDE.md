@@ -47,14 +47,18 @@ doit être dans le code, dans `git log`, ou ici.
 `docs/manual/img/`) **sans que l'utilisateur le demande** : il demande lui-même quand le
 mettre à jour. Quand il le demande :
 
-1. `docs/MANUAL.md` (source, en français) : les sections concernées, le tableau des
-   raccourcis (§ 14, aussi `SHORTCUTS` dans `pysleep/gui/mainwindow.py`), les
-   « Problèmes fréquents » si besoin.
+1. `docs/MANUAL.md` (source, en français) **et** `docs/MANUAL_en.md` (anglais, même
+   contenu, libellés de l'interface anglaise tirés de `i18n.py`) : les sections
+   concernées, le tableau des raccourcis (§ 14, aussi `SHORTCUTS` dans
+   `pysleep/gui/mainwindow.py` et sa traduction), les « Problèmes fréquents » si besoin.
 2. Si l'interface a changé, les captures d'écran : `python tools/manual_shots.py
-   <enregistrement.exp>` (hors écran, n'écrit rien dans les données ; nouvelles captures
-   à ajouter dans ce script).
-3. `python tools/build_manual.py` régénère `docs/MANUAL.pdf` (ouvert par Aide ▸ Manuel,
-   inclus dans la version autonome ; `Build_PySleep.bat` le régénère aussi).
+   <enregistrement.exp>` (français, `docs/manual/img`) et `... --lang en` (anglais,
+   `docs/manual/img_en`) ; hors écran, n'écrit rien dans les données (sauvegarder puis
+   restaurer les réglages `recent` / `last_dir`) ; nouvelles captures à ajouter dans ce
+   script. Sans vidéo dans l'enregistrement, garder les captures vidéo existantes.
+3. `python tools/build_manual.py` régénère `docs/MANUAL.pdf` et `docs/MANUAL_en.pdf`
+   (Aide ▸ Manuel ouvre celui de la langue de l'interface ; inclus dans la version
+   autonome ; `Build_PySleep.bat` les régénère aussi).
 4. Un changement de format de fichier met aussi à jour `docs/FORMAT.md` (lui, à chaque
    changement de format, sans attendre de demande).
 

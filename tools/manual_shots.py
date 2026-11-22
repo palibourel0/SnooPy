@@ -2,7 +2,8 @@
 enregistrement. Rien n'est enregistré dans les fichiers de données : vue non sauvegardée,
 dialogues capturés à l'ouverture puis annulés, sélecteurs de fichiers court-circuités.
 
-Usage : python tools/manual_shots.py <enregistrement.exp> [dossier sortie]
+Usage : python tools/manual_shots.py <enregistrement.exp> [dossier sortie] [--lang fr|en]
+  --lang en : interface en anglais, images dans docs/manual/img_en (manuel anglais).
 À relancer après une modification de l'interface, puis : python tools/build_manual.py"""
 import os
 import sys
@@ -21,12 +22,16 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  #
 
 from pysleep.gui import i18n  # noqa: E402
 
-i18n.set_language("fr")                     # manuel en français : interface en français
+LANG = sys.argv[sys.argv.index("--lang") + 1] if "--lang" in sys.argv else "fr"
+args = [a for i, a in enumerate(sys.argv) if a != "--lang" and (i == 0 or sys.argv[i - 1] != "--lang")]
+i18n.set_language(LANG)                     # interface dans la langue du manuel
+tr = i18n.tr
+FR_OF = {v: k for k, v in i18n.EN.items()} if LANG == "en" else {}
 from pysleep.gui import livedlg, theme  # noqa: E402
 from pysleep.gui.mainwindow import MainWindow  # noqa: E402
 
-exp = sys.argv[1]
-out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "docs", "manual", "img")
+exp = args[1]
+out = args[2] if len(args) > 2 else os.path.join(ROOT, "docs", "manual", "img" if LANG == "fr" else "img_en")
 os.makedirs(out, exist_ok=True)
 app = QApplication([])
 theme.apply(app)
@@ -101,11 +106,16 @@ def refresh_menus():
 
 
 def action(text):
-    """Action de menu dont le texte (sans & ni …) commence par `text`."""
+    """Action de menu dont le texte (sans & ni …) commence par `text` (libellé français ;
+    en anglais : sa traduction)."""
     refresh_menus()
+    wanted = [text]
+    if LANG == "en":
+        wanted = [v.replace("…", "").strip() for k, v in i18n.EN.items()
+                  if k.replace("&", "").replace("…", "").strip().startswith(text)] or wanted
     for a in w.findChildren(QAction):
         t = a.text().replace("&", "").replace("…", "").strip()
-        if t.startswith(text) and not a.menu() and a.isEnabled():
+        if any(t.startswith(x) for x in wanted) and not a.menu() and a.isEnabled():
             return a
     raise KeyError(text)
 
@@ -151,7 +161,8 @@ for a in w.menuBar().actions():
     m = a.menu()
     if m is None:
         continue
-    name = "menu_" + a.text().replace("&", "").lower()
+    label = a.text().replace("&", "")
+    name = "menu_" + FR_OF.get(label, label).lower()          # mêmes noms de fichiers dans les deux langues
     m.popup(w.mapToGlobal(w.menuBar().geometry().bottomLeft()))
     save(m, name)
     m.hide()
@@ -193,7 +204,7 @@ try:
     tabs = q.findChildren(__import__("PySide6.QtWidgets", fromlist=["QTabWidget"]).QTabWidget)
     for tw in tabs:
         for i in range(tw.count()):
-            if tw.tabText(i).replace("&", "") == "Hypnogrammes":
+            if tw.tabText(i).replace("&", "") == tr("Hypnogrammes"):
                 tw.setCurrentIndex(i)
                 save(q, "quantif_hypnos")
     q.close()
