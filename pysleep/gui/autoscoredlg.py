@@ -87,6 +87,41 @@ class _Worker(QThread):
             self.failed.emit(f"{e}\n{traceback.format_exc()}")
 
 
+def scrolled(page):
+    """Onglet dans une zone qui défile : la fenêtre peut être plus petite que son contenu
+    (petit écran, mise à l'échelle Windows) sans que ses bords sortent de l'écran."""
+    from PySide6.QtWidgets import QFrame, QScrollArea
+    sa = QScrollArea()
+    sa.setWidgetResizable(True)
+    sa.setFrameShape(QFrame.NoFrame)
+    sa.setWidget(page)
+    return sa
+
+
+def fit_to_screen(win, margin=24):
+    """Taille et position de la fenêtre ramenées dans la zone utile de son écran."""
+    scr = win.screen() or (win.parentWidget().screen() if win.parentWidget() else None)
+    if scr is None:
+        return
+    ag = scr.availableGeometry()
+    w = min(win.width(), ag.width() - 2 * margin)
+    h = min(win.height(), ag.height() - 2 * margin)
+    win.resize(max(200, w), max(150, h))
+    g = win.frameGeometry()
+    x = max(ag.left() + margin // 2, min(g.left(), ag.right() - g.width() - margin // 2))
+    y = max(ag.top() + margin // 2, min(g.top(), ag.bottom() - g.height() - margin // 2))
+    win.move(x, y)
+
+
+LEGACY_NAMES = {"Hypnogram AUTO", "Micro-éveils", "Micro-eveils", "MA"}
+
+
+def saved_name(st, key, default):
+    """Nom de piste mémorisé ; un ancien nom par défaut (français, abrégé) -> le nom actuel."""
+    v = (st.value(key, default) or default).strip()
+    return default if v in LEGACY_NAMES else v
+
+
 def _checked(w):
     return [w.item(i).text() for i in range(w.count()) if w.item(i).checkState() == Qt.Checked]
 
@@ -292,10 +327,10 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             self.rules = dict(J.DEFAULT_RULES)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._tab_train(), tr("Apprentissage"))
-        self.tabs.addTab(self._tab_score(), tr("Animaux à scorer"))
-        self.tabs.addTab(self._tab_chans(), tr("Voies"))
-        self.tabs.addTab(self._tab_rules(), tr("Règles"))
+        self.tabs.addTab(scrolled(self._tab_train()), tr("Apprentissage"))
+        self.tabs.addTab(scrolled(self._tab_score()), tr("Animaux à scorer"))
+        self.tabs.addTab(scrolled(self._tab_chans()), tr("Voies"))
+        self.tabs.addTab(scrolled(self._tab_rules()), tr("Règles"))
         self.report = QPlainTextEdit()
         self.report.setReadOnly(True)
         self.report.setLineWrapMode(QPlainTextEdit.NoWrap)
@@ -478,7 +513,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             self.out.addItem(tr(lab), k)
         self.out.setCurrentIndex(max(0, self.out.findData(self.st.value("autoscore/output", "tracks"))))
         f.addRow(tr("Résultat"), self.out)
-        self.track_name = QLineEdit(self.st.value("autoscore/track_name", J.TRACK_NAME) or J.TRACK_NAME)
+        self.track_name = QLineEdit(saved_name(self.st, "autoscore/track_name", J.TRACK_NAME))
         f.addRow(tr("Nom de la piste"), self.track_name)
         self.conf = QCheckBox(tr("Hypnodensité (probabilité de chaque état, seconde par seconde)"))
         self.conf.setChecked(self.st.value("autoscore/density", True, type=bool))
@@ -858,6 +893,10 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         sc.changed.emit()
         self.ctx.tracksChanged.emit()
         self._say(tr("Pistes ajoutées à l'enregistrement ouvert") + f" : « {t.name} »")
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        fit_to_screen(self)
 
     def closeEvent(self, ev):
         if self.worker is not None:

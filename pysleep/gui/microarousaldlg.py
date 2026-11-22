@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 
 from ..analysis import autoscore_job as J
 from ..analysis import microarousal as M
-from .autoscoredlg import FilesChannelsMixin, _checked, _Worker
+from .autoscoredlg import FilesChannelsMixin, _checked, _Worker, fit_to_screen, saved_name, scrolled
 from .i18n import tr
 
 WAKE_DEFAULT = {"AW", "QW", "WAKE", "W", "EA", "EC", "AWAKE"}
@@ -57,9 +57,9 @@ class MicroArousalDialog(FilesChannelsMixin, QDialog):
             self.prm = dict(M.DEFAULTS)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._tab_files(), tr("Enregistrements"))
-        self.tabs.addTab(self._tab_chans(), tr("Voies"))
-        self.tabs.addTab(self._tab_params(), tr("Réglages"))
+        self.tabs.addTab(scrolled(self._tab_files()), tr("Enregistrements"))
+        self.tabs.addTab(scrolled(self._tab_chans()), tr("Voies"))
+        self.tabs.addTab(scrolled(self._tab_params()), tr("Réglages"))
         self.report = QPlainTextEdit()
         self.report.setReadOnly(True)
         self.report.setLineWrapMode(QPlainTextEdit.NoWrap)
@@ -104,7 +104,7 @@ class MicroArousalDialog(FilesChannelsMixin, QDialog):
         v.addWidget(self.t_files, 1)
         v.addLayout(self._file_buttons("score", self.t_files))
         f = QFormLayout()
-        self.track_name = QLineEdit(self.st.value("microarousal/track_name", M.TRACK_NAME) or M.TRACK_NAME)
+        self.track_name = QLineEdit(saved_name(self.st, "microarousal/track_name", M.TRACK_NAME))
         f.addRow(tr("Nom de la piste d'événements"), self.track_name)
         hint = QLabel(tr("Résultat : une nouvelle piste d'événements dans l'enregistrement (format PySleep "
                          "actuel). Les fichiers de données ne sont jamais modifiés."))
@@ -348,6 +348,10 @@ class MicroArousalDialog(FilesChannelsMixin, QDialog):
         sc.changed.emit()
         self.ctx.tracksChanged.emit()
         self._say(tr("Pistes ajoutées à l'enregistrement ouvert") + f" : « {t.name} »")
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        fit_to_screen(self)
 
     def closeEvent(self, ev):
         if self.worker is not None:
