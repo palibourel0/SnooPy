@@ -445,11 +445,13 @@ class TraceView(pg.PlotWidget):
 
     def band_layout(self):
         """Bandeau au-dessus de la voie la plus haute : une ligne par type
-        d'événement (pistes Event en mode « bandeau »), puis l'hypnogramme.
+        d'événement (pistes Event en mode « bandeau »), puis UNE LIGNE PAR HYPNOGRAMME
+        affiché en bandeau (empilées : plusieurs hypnogrammes ne se masquent plus).
         Renvoie {"rows": [(piste, code, bas, haut)], "markers": [(piste, bas, haut)],
-        "hyp": (bas, haut) | None, "units": hauteur}."""
+        "hyps": [(piste, bas, haut)], "hyp": (bas, haut) de l'hypnogramme actif | None,
+        "units": hauteur}."""
         from .dialogs import score_style
-        lay = {"rows": [], "markers": [], "hyp": None, "units": 0.0}
+        lay = {"rows": [], "markers": [], "hyps": [], "hyp": None, "units": 0.0}
         rec = self.ctx.rec
         if not self.geo or rec is None or not rec.tracks:
             return lay
@@ -458,9 +460,10 @@ class TraceView(pg.PlotWidget):
         sc = self.ctx.scoring
         shown = [t for t in rec.tracks if t.name not in hidden]
         band = lambda t: sc.display_of(t) in ("band", "both")     # noqa: E731
-        ae = sc.active_epoch()                       # hypnogramme dessiné : l'actif, sinon le 1er affiché
+        ae = sc.active_epoch()                       # hypnogramme actif (ombrage, grille), sinon le 1er affiché
         ep = ae if ae is not None and ae in shown else next((t for t in shown if t.kind == "Epoch"), None)
-        hyp_px = px if ep is not None and band(ep) else 0
+        hyps = [t for t in shown if t.kind == "Epoch" and band(t)]      # tous ceux en bandeau
+        hyp_px = px * len(hyps)
         # « Hauteur du bandeau » (Options ▸ Scorage) : pour toutes les pistes
         ev_px, mk_px = max(4, round(px * self.EV_ROW_PX / 12)), max(5, round(px * self.MK_ROW_PX / 12))
         rows = []
@@ -483,9 +486,14 @@ class TraceView(pg.PlotWidget):
         for t, c in rows:
             lay["rows"].append((t, c, y, y + (ev_px - 1) * u))
             y += ev_px * u
-        if hyp_px:
-            lay["hyp"] = (y + 0.12 * hyp_px * u, y + 0.94 * hyp_px * u)
-            y += hyp_px * u
+        # une ligne par hypnogramme ; Y croît vers le HAUT : parcours inversé pour que le 1er de la
+        # liste des pistes (menu Channel) soit en haut, comme dans la liste
+        for t in reversed(hyps):
+            row = (y + 0.12 * px * u, y + 0.94 * px * u)
+            lay["hyps"].append((t, *row))
+            if t is ep:
+                lay["hyp"] = row
+            y += px * u
         lay["units"] = y - 0.5
         return lay
 
@@ -502,7 +510,8 @@ class TraceView(pg.PlotWidget):
     def _on_resized(self, *_):
         def sig(lay):
             lay = lay or {"rows": [], "markers": []}
-            return [(id(t), c) for t, c, *_r in lay["rows"]] + [id(m[0]) for m in lay.get("markers", [])]
+            return ([(id(t), c) for t, c, *_r in lay["rows"]] + [id(m[0]) for m in lay.get("markers", [])]
+                    + [id(h[0]) for h in lay.get("hyps", [])])
         old = sig(getattr(self, "band_lay", None))
         bu = self.band_units()
         if abs(bu - getattr(self, "_band_u", 0.0)) > 1e-6 or old != sig(self.band_lay):

@@ -27,10 +27,9 @@ class ConvertDialog(QDialog):
         lay = QVBoxLayout(self)
 
         # --- nouveau fichier
-        # proposé à la racine commune des fichiers référencés (.bin, .H, vidéos) ; rien n'est déplacé
-        from ..io.exp import data_root, recording_files
-        root = data_root(recording_files(self.rec)) or os.path.dirname(path)
-        self.out = QLineEdit(os.path.join(root, os.path.splitext(os.path.basename(path))[0] + "_v2.exp"))
+        # proposé à côté de l'ancien .exp choisi (même dossier) ; rien n'est déplacé
+        from ..io.exp import converted_path
+        self.out = QLineEdit(converted_path(path))
         b = QPushButton("…")
         b.clicked.connect(self._pick_out)
         h = QHBoxLayout()

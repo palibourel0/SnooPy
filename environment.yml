@@ -16,4 +16,5 @@ dependencies:
   - pyopengl
   - av=19                    # décodage vidéo (PyAV / FFmpeg)
   - h5py=3.16                # événements .mat MATLAB v7.3 (HDF5)
+  - scikit-learn=1.9         # scorage automatique (Random Forest)
   - pytest

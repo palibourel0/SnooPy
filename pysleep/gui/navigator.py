@@ -80,6 +80,31 @@ class NavViewBox(pg.ViewBox):
             self.menuRequested.emit(pt.x(), pt.y())
             ev.accept()
 
+    def wheelEvent(self, ev, axis=None):
+        """Comme la fenêtre des voies : molette = déplacer (10 % de la largeur par cran),
+        Ctrl + molette = zoom / dézoom autour de la souris."""
+        d = ev.delta() / 120.0
+        a, b = self.viewRange()[0]
+        w = b - a
+        if ev.modifiers() & Qt.ControlModifier:
+            x = self.mapSceneToView(ev.scenePos()).x()
+            f = 0.8 ** d
+            na, nb = x - (x - a) * f, x + (b - x) * f
+        else:
+            s = -0.1 * d * w
+            na, nb = a + s, b + s
+        lim = self.state["limits"]["xLimits"]
+        lo = lim[0] if lim[0] is not None else -float("inf")
+        hi = lim[1] if lim[1] is not None else float("inf")
+        if nb - na >= hi - lo:                       # dézoom maximal : tout l'enregistrement
+            na, nb = lo, hi
+        elif na < lo:                                # déplacement : garder la largeur, buter au bord
+            na, nb = lo, lo + (nb - na)
+        elif nb > hi:
+            na, nb = hi - (nb - na), hi
+        self.setXRange(na, nb, padding=0)
+        ev.accept()
+
     drag_hook = None                       # fonction(ev) -> True si le glissé est pris (recalage)
 
     def mouseDragEvent(self, ev, axis=None):
