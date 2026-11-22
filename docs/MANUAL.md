@@ -597,8 +597,8 @@ d'hypnodensité en couleurs simples.
 
 ### 10.5 Détection des micro-éveils et des micromouvements
 **Outils ▸ Détection des micro-éveils…** : cherche dans le sommeil les **micro-éveils**
-(éveil cortical bref) et les **micromouvements** (mouvement bref sans éveil cortical),
-sous forme d'**événements**, en continu. C'est un outil séparé du scorage : l'hypnogramme
+(éveil cortical bref) et les **micromouvements** (activité musculaire ou mouvement bref),
+**indépendamment les uns des autres**, sous forme d'**événements**, en continu. C'est un outil séparé du scorage : l'hypnogramme
 garde les grands états, les micro-éveils se comptent comme des événements.
 
 ![Détection des micro-éveils](manual/img/microarousal.png)
@@ -614,10 +614,11 @@ garde les grands états, les micro-éveils se comptent comme des événements.
     (ex. AW) : les états qui servent d'exemples d'éveil ;
   - *Exiger aussi une hausse de l'EMG ou du mouvement pendant* : voir plus bas (sommeil
     paradoxal) ;
-  - **durées** (ce sont des choix de définition, pas des seuils sur un signal) : minimale
-    (1 s), maximale (15 s : au-delà, c'est un épisode d'éveil), fusion de deux
-    événements séparés de moins de 0,5 s, **sommeil stable minimal avant un
-    micro-éveil** (0 s ; 10 s = critère AASM humain) ;
+  - **durées** (ce sont des choix de définition, pas des seuils sur un signal) :
+    **minimale d'un micro-éveil** (1 s), **minimale d'un micromouvement** (0,5 s : les
+    mouvements sont souvent plus brefs), maximale (15 s : au-delà, c'est un épisode
+    d'éveil), fusion de deux événements séparés de moins de 0,5 s, **sommeil stable
+    minimal avant un micro-éveil** (0 s ; 10 s = critère AASM humain) ;
   - *Détecter aussi les micromouvements*.
 - **Rapport** : par état de sommeil, heures, nombre de micro-éveils par heure, part avec
   mouvement, durée médiane, micromouvements par heure.
@@ -662,11 +663,13 @@ garde les grands états, les micro-éveils se comptent comme des événements.
    - **Avec mouvement** : si la signature motrice dépasse aussi 0,5 pendant
      l'événement, noté en commentaire (*with movement*).
    - Commentaire `p=` : la probabilité d'éveil cortical la plus haute de l'événement.
-7. **Micromouvement** : un passage du sommeil où la **signature motrice** dépasse 0,5
-   **sans** éveil cortical au même moment, avec les mêmes règles de durée. Ce n'est
-   **pas** un micro-éveil. Sans accéléromètre, seul l'EMG est utilisé ; sans EMG ni
+7. **Micromouvement** : un passage du sommeil où la **signature motrice** dépasse 0,5,
+   **indépendamment de l'EEG** : un mouvement pendant un micro-éveil donne aussi un
+   micromouvement (on voit ainsi si le mouvement précède, accompagne ou suit l'éveil
+   cortical). Durée minimale propre (0,5 s par défaut), même durée maximale et même
+   fusion que les micro-éveils. Sans accéléromètre, seul l'EMG est utilisé ; sans EMG ni
    accéléromètre, il n'y a pas de micromouvements. Les **twitches** du sommeil
-   paradoxal qui durent au moins 1 s peuvent apparaître comme micromouvements en PS.
+   paradoxal assez longs peuvent apparaître comme micromouvements en PS.
 
 **Le cas du sommeil paradoxal.** L'EEG du PS (thêta régulier, peu de delta) ressemble à
 celui de l'éveil. Le classifieur *éveil contre PS* s'appuie sur ce qui les distingue chez
@@ -682,8 +685,8 @@ mais le nombre de fausses détections ne peut pas être mesuré sans micro-évei
 la seconde. Vérifier à l'écran ; pour une validation, marquer quelques dizaines de
 micro-éveils à la main et comparer les deux pistes d'événements.
 
-**Résultat** : une piste d'événements (*Micro-arousals*) avec deux types :
-**Micro-arousal** et **Micro-movement**.
+**Résultat** : une piste d'événements (*Micro-arousals*) avec deux types indépendants
+(ils peuvent se chevaucher) : **Micro-arousal** et **Micro-movement**.
 
 ## 11. Générer une vidéo
 **Outils ▸ Générer une vidéo…** (équivalent de VideoGeneration de SlipAnalysis) :

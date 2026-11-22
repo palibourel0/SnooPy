@@ -1234,8 +1234,6 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
         "micro-arousals are searched in it.",
     "Choisissez au moins un état de sommeil et un état d'éveil.": "Choose at least one sleep state and one wake state.",
     "Durée maximale (au-delà : épisode d'éveil)": "Maximum duration (beyond: wake episode)",
-    "Détecter aussi les micromouvements (mouvement / EMG sans éveil cortical)":
-        "Also detect micro-movements (movement / EMG without cortical arousal)",
     "Fusionner deux événements séparés de moins de": "Merge two events closer than",
     "Mesures continues": "Continuous measures",
     "Résultat : une nouvelle piste d'événements dans l'enregistrement (format PySleep actuel). Les fichiers de données ne sont jamais modifiés.":
@@ -1267,6 +1265,8 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Scorage automatique : aires empilées aux couleurs des états, dans le bandeau et le navigateur ; sinon, la couleur de l'état choisi.": 'Automatic scoring: stacked areas in the state colours, in the band and the navigator; otherwise, the colour of the chosen state.',
     'Fichiers GPS': 'GPS files',
     'GPS (chaque trace)': 'GPS (each track)',
+    'Détecter aussi les micromouvements (mouvement / EMG, indépendamment des micro-éveils)': 'Also detect micro-movements (movement / EMG, independently of micro-arousals)',
+    "Durée minimale d'un micromouvement": 'Minimum micro-movement duration',
 }
 
 

@@ -90,7 +90,7 @@ mettre à jour. Quand il le demande :
 - **Micro-éveils** (`pysleep/analysis/microarousal.py`, Outils ▸ Détection des
   micro-éveils) : outil SÉPARÉ du scorage, en continu (pas 0,25 s), appris sur chaque
   enregistrement d'après son hypnogramme ; événements « Micro-arousal » (éveil cortical,
-  avec ou sans mouvement) et « Micro-movement » (mouvement sans éveil cortical : ce
-  n'est PAS un micro-éveil) ; un classifieur « éveil contre cet état » par état de
+  avec ou sans mouvement) et « Micro-movement » (signature motrice), détectés
+  INDÉPENDAMMENT (ils peuvent se chevaucher ; durées minimales distinctes : 1 s / 0,5 s) ; un classifieur « éveil contre cet état » par état de
   sommeil ; réglages de définition seulement (durées 1–15 s, sommeil stable avant : 0 s
   par défaut ; exigence EMG en PS : option, inspirée de l'AASM humaine).

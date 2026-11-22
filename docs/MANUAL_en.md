@@ -561,8 +561,8 @@ track in plain colours.
 
 ### 10.5 Micro-arousal and micro-movement detection
 **Tools ▸ Micro-arousal detection…**: looks in sleep for **micro-arousals** (brief cortical
-arousals) and **micro-movements** (brief movements without cortical arousal), as
-**events**, continuously. It is a tool separate from scoring: the hypnogram keeps the main
+arousals) and **micro-movements** (brief muscle activity or movement), **independently of
+each other**, as **events**, continuously. It is a tool separate from scoring: the hypnogram keeps the main
 states, micro-arousals are counted as events.
 
 ![Micro-arousal detection](manual/img_en/microarousal.png)
@@ -577,10 +577,11 @@ states, micro-arousals are counted as events.
     QW) and *Active wake (motor signature)* (e.g. AW): the states used as examples of
     wake;
   - *Also require an EMG or movement increase during*: see below (paradoxical sleep);
-  - **durations** (choices of definition, not thresholds on a signal): minimum (1 s),
-    maximum (15 s: beyond, it is a wake episode), merging of two events closer than
-    0.5 s, **minimum stable sleep before a micro-arousal** (0 s; 10 s = human AASM
-    criterion);
+  - **durations** (choices of definition, not thresholds on a signal): **minimum
+    micro-arousal duration** (1 s), **minimum micro-movement duration** (0.5 s: movements
+    are often briefer), maximum (15 s: beyond, it is a wake episode), merging of two events
+    closer than 0.5 s, **minimum stable sleep before a micro-arousal** (0 s; 10 s = human
+    AASM criterion);
   - *Also detect micro-movements*.
 - **Report**: per sleep state, hours, number of micro-arousals per hour, fraction with
   movement, median duration, micro-movements per hour.
@@ -624,11 +625,13 @@ states, micro-arousals are counted as events.
    - **With movement**: if the motor signature also exceeds 0.5 during the event, noted
      in the comment (*with movement*).
    - Comment `p=`: the highest cortical wake probability of the event.
-7. **Micro-movement**: a sleep period where the **motor signature** exceeds 0.5 **without**
-   cortical arousal at the same time, with the same duration rules. It is **not** a
-   micro-arousal. Without accelerometer, only the EMG is used; without EMG or
-   accelerometer, there are no micro-movements. Paradoxical sleep **twitches** lasting at
-   least 1 s may appear as micro-movements in PS.
+7. **Micro-movement**: a sleep period where the **motor signature** exceeds 0.5,
+   **independently of the EEG**: a movement during a micro-arousal also gives a
+   micro-movement (so you see whether the movement precedes, accompanies or follows the
+   cortical arousal). Its own minimum duration (0.5 s by default), same maximum duration
+   and merging as micro-arousals. Without accelerometer, only the EMG is used; without EMG
+   or accelerometer, there are no micro-movements. Long enough paradoxical sleep
+   **twitches** may appear as micro-movements in PS.
 
 **The case of paradoxical sleep.** The EEG of PS (regular theta, little delta) resembles
 that of wake. The *wake versus PS* classifier relies on what distinguishes them in this
@@ -644,8 +647,8 @@ false detections cannot be measured without micro-arousals annotated to the seco
 on screen; for a validation, mark a few dozen micro-arousals by hand and compare the two
 event tracks.
 
-**Result**: an event track (*Micro-arousals*) with two types: **Micro-arousal** and
-**Micro-movement**.
+**Result**: an event track (*Micro-arousals*) with two independent types (they may
+overlap): **Micro-arousal** and **Micro-movement**.
 
 ## 11. Generating a video
 **Tools ▸ Generate video…** (equivalent of SlipAnalysis VideoGeneration):

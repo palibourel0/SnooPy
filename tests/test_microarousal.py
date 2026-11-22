@@ -93,3 +93,28 @@ def test_sleep_before():
     assert close_pairs(ev0) > 0                    # sans exigence : des micro-éveils à 4 s d'intervalle
     assert close_pairs(ev10) == 0                  # 10 s de sommeil stable exigées : le second est écarté
     assert len(ev10) >= 0.75 * len(pairs)          # le premier de chaque paire est gardé
+
+
+def test_micro_movements_independent():
+    """Un mouvement pendant un micro-éveil donne aussi un micromouvement (détection indépendante),
+    avec sa propre durée minimale."""
+    rng = np.random.default_rng(3)
+    step = M.STEP
+    n = int(2 * 3600 / step)
+    codes = np.full(n, SL)
+    codes[: n // 2] = WK
+    F = rng.normal(size=(n, 2)) * 0.2
+    F[codes == WK, :] += 2.0                       # éveil : EEG rapide et mouvement élevés
+    starts = np.arange(n // 2 + 800, n - 800, 800)
+    for s in starts:
+        F[s:s + 16, 0] += 2.0                      # micro-éveil cortical de 4 s
+        F[s + 4:s + 12, 1] += 2.0                  # mouvement de 2 s pendant ce micro-éveil
+    names = ["eeg_gamma", "move"]
+    ev, _ = M.detect(F, names, codes, [SL], [WK], [WK], step=step, n_trees=40, micro=True, micro_min_s=0.5)
+    ma = [e for e in ev if e[2] == M.MA]
+    mm = [e for e in ev if e[2] == M.MICRO]
+    assert len(ma) >= 0.75 * len(starts) and len(mm) >= 0.75 * len(starts)
+    overlap = sum(any(a < e[1] and b > e[0] for a, b, *_ in ma) for e in mm)
+    assert overlap >= 0.75 * len(mm)               # micromouvements PENDANT les micro-éveils
+    ev2, _ = M.detect(F, names, codes, [SL], [WK], [WK], step=step, n_trees=40, micro=True, micro_min_s=3.0)
+    assert sum(e[2] == M.MICRO for e in ev2) < 0.25 * len(starts)    # mouvements de 2 s < 3 s : écartés
