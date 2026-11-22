@@ -838,8 +838,8 @@ EN = {
 ← / → : époque précédente / suivante · Ctrl+← / → : fenêtre précédente / suivante · Maj+← / → : petit pas
 + / − : durée de fenêtre · ↑ / ↓ : amplitude ×2 / ÷2
 PgUp / PgDn : fichier précédent / suivant · Début / Fin
-Alt+A : échelle automatique · Alt+C : clip · Alt+T : heure / temps écoulé
-Clic : curseur · glisser : se déplacer
+Alt+A : échelle automatique · Alt+C : clip · Alt+T : mode d'heure suivant · Ctrl+G : aller à un instant
+Clic : curseur · glisser : se déplacer · Navigateur : molette = défiler · Ctrl+molette = zoom
 Noms des voies : clic = sélection · Ctrl+clic = multi-sélection (menu au relâchement de Ctrl)
   glisser-déposer = réordonner · double-clic / F2 = renommer · clic droit = menu
 Échelle de droite : double-clic = plage d'affichage
@@ -847,13 +847,15 @@ Ctrl+A : tout sélectionner · Échap : désélectionner
 Ctrl+L / Ctrl+Maj+L : charger / enregistrer un layout
 Scorage : touche d'un état = scorer l'époque puis avancer · Alt+E : fenêtre = 1 époque
   (les touches de scorage sont prioritaires sur les raccourcis sans modificateur)
+  touche d'un état d'événement = ouvrir au curseur, même touche = fermer · touche de marqueur = marqueur
+  Échap = abandonner un événement ouvert
   Maj+glisser = nouvel événement · Maj+clic = marqueur · Maj+clic droit = supprimer
   Ctrl+Z : annuler · Ctrl+S : enregistrer · Ctrl+E : liste des événements""": """Wheel: scroll · Ctrl+wheel: time zoom · Shift+wheel: amplitude
 ← / →: previous / next epoch · Ctrl+← / →: previous / next window · Shift+← / →: small step
 + / −: window length · ↑ / ↓: amplitude ×2 / ÷2
 PgUp / PgDn: previous / next file · Home / End
-Alt+A: auto range · Alt+C: clip · Alt+T: clock / elapsed time
-Click: cursor · drag: move in time
+Alt+A: auto range · Alt+C: clip · Alt+T: next time mode · Ctrl+G: go to a time
+Click: cursor · drag: move in time · Navigator: wheel = scroll · Ctrl+wheel = zoom
 Channel names: click = select · Ctrl+click = multi-select (menu when Ctrl is released)
   drag & drop = reorder · double-click / F2 = rename · right-click = menu
 Right scale: double-click = display range
@@ -861,6 +863,8 @@ Ctrl+A: select all · Esc: deselect
 Ctrl+L / Ctrl+Shift+L: load / save layout
 Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
   (scoring keys take priority over shortcuts without modifier)
+  event state key = open at the cursor, same key = close · marker key = marker
+  Esc = abandon an open event
   Shift+drag = new event · Shift+click = marker · Shift+right-click = delete
   Ctrl+Z: undo · Ctrl+S: save · Ctrl+E: event list""",
     # import de pistes PySleep (TSV)
@@ -1141,6 +1145,128 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Source en lecture seule": "Read-only source",
     "Source en lecture seule : les modifications sont enregistrées dans un fichier TSV":
         "Read-only source: changes are saved to a TSV file",
+    # Outils ▸ Scorage automatique
+    "Scorage automatique": "Automatic scoring",
+    "Scorage automatique…": "Automatic scoring…",
+    "Le module scikit-learn est nécessaire (environnement à mettre à jour).":
+        "The scikit-learn module is required (update the environment).",
+    "Apprentissage": "Training",
+    "Animaux à scorer": "Animals to score",
+    "Règles": "Rules",
+    "Rapport": "Report",
+    "Apprendre": "Train",
+    "Scorer": "Score",
+    "Fermer": "Close",
+    "Erreur": "Error",
+    "Terminé.": "Done.",
+    "Terminé en": "Done in",
+    "Apprendre un modèle sur des enregistrements scorés": "Train a model on scored recordings",
+    "Utiliser un modèle enregistré": "Use a saved model",
+    "Charger un modèle…": "Load a model…",
+    "Charger un modèle": "Load a model",
+    "Enregistrer le modèle…": "Save the model…",
+    "Enregistrer le modèle": "Save the model",
+    "Aucun modèle.": "No model.",
+    "Modèle": "Model",
+    "Modèle illisible": "Unreadable model",
+    "appris sur": "trained on",
+    "enregistrement(s)": "recording(s)",
+    "accéléromètre": "accelerometer",
+    "oui": "yes",
+    "non": "no",
+    "fenêtre": "window",
+    "Enregistrements scorés à la main": "Manually scored recordings",
+    "Enregistrements": "Recordings",
+    "Piste de référence": "Reference track",
+    "Scoré": "Scored",
+    "Ajouter un dossier…": "Add a folder…",
+    "Ajouter l'enregistrement ouvert": "Add the open recording",
+    "Dossier (sous-dossiers compris)": "Folder (including subfolders)",
+    "Période apprise": "Training period",
+    "N h au milieu du jour + N h au milieu de la nuit": "N h mid-light + N h mid-dark phase",
+    "les N premières heures scorées": "the first N scored hours",
+    "tout le scoré": "everything scored",
+    "Jour = les 12 h les plus riches en sommeil. Les heures scorées non apprises servent à mesurer la concordance (kappa).":
+        "Light phase = the 12 h with the most sleep. Scored hours not used for training measure the agreement (kappa).",
+    "États appris": "Learned states",
+    "Sommeil :": "Sleep:",
+    "Nouvelles pistes dans l'enregistrement": "New tracks in the recording",
+    "Nouveau fichier : y copier la piste de référence (comparaison)":
+        "New file: copy the reference track into it (comparison)",
+    "Voies utilisées pour chaque enregistrement (proposées d'après leur nom : eeg…, emg…, accX/Y/Z…). Plusieurs voies EEG : leurs spectres sont moyennés. Sans accéléromètre pour un des enregistrements appris, le modèle n'utilise pas l'accéléromètre.":
+        "Channels used for each recording (suggested from their names: eeg…, emg…, accX/Y/Z…). Several EEG channels: "
+        "their spectra are averaged. If one training recording has no accelerometer, the model does not use it.",
+    "Appliquer les voies de la ligne choisie aux autres fichiers (par nom)":
+        "Apply the selected row's channels to the other files (by name)",
+    "Choisissez d'abord une ligne.": "Select a row first.",
+    "Voies absentes (non modifiés) :": "Missing channels (unchanged):",
+    "Fenêtre spectrale": "Spectral window",
+    "Fenêtre du spectre centrée sur chaque seconde. Courte : épisodes brefs mieux vus ; longue : spectre plus stable.":
+        "Spectrum window centred on each second. Short: brief episodes better seen; long: steadier spectrum.",
+    "Arbres (forêt aléatoire)": "Trees (random forest)",
+    "Lissage temporel": "Temporal smoothing",
+    "Continuité temporelle (HMM) : 0 = chaque seconde indépendante ; plus fort = moins de changements d'état, épisodes brefs effacés. Aucune transition n'est interdite.":
+        "Temporal continuity (HMM): 0 = each second independent; stronger = fewer state changes, brief episodes "
+        "removed. No transition is forbidden.",
+    "Valeurs par défaut": "Defaults",
+    "Chargez d'abord un modèle.": "Load a model first.",
+    "Ajoutez des enregistrements à scorer.": "Add recordings to score.",
+    "Ajoutez au moins un enregistrement scoré et choisissez au moins deux états.":
+        "Add at least one scored recording and choose at least two states.",
+    "Aucune piste de référence.": "No reference track.",
+    "Descripteurs": "Features",
+    "voies de l'accéléromètre non choisies": "accelerometer channels not chosen",
+    "Secondes apprises": "Training seconds",
+    "aucune seconde scorée dans la période apprise": "no scored second in the training period",
+    "Forêt aléatoire": "Random forest",
+    "Concordance avec le scorage manuel (heures non apprises)": "Agreement with manual scoring (hours not trained on)",
+    "exactitude": "accuracy",
+    "Tout le scoré a été appris : pas de mesure de concordance.": "Everything scored was used for training: no agreement measure.",
+    "enregistrement ouvert (pistes ajoutées)": "open recording (tracks added)",
+    "L'enregistrement n'est plus ouvert : résultat non ajouté.": "The recording is no longer open: result not added.",
+    "Pistes ajoutées à l'enregistrement ouvert": "Tracks added to the open recording",
+    # Outils ▸ Détection des micro-éveils
+    "Détection des micro-éveils": "Micro-arousal detection",
+    "Détection des micro-éveils…": "Micro-arousal detection…",
+    "Ajoutez des enregistrements.": "Add recordings.",
+    "Chaque enregistrement apprend sa propre signature éveil / sommeil d'après son hypnogramme (manuel ou automatique), puis les micro-éveils y sont cherchés.":
+        "Each recording learns its own wake / sleep signature from its hypnogram (manual or automatic), then "
+        "micro-arousals are searched in it.",
+    "Choisissez au moins un état de sommeil et un état d'éveil.": "Choose at least one sleep state and one wake state.",
+    "Durée maximale (au-delà : épisode d'éveil)": "Maximum duration (beyond: wake episode)",
+    "Détecter aussi les micromouvements (mouvement / EMG sans éveil cortical)":
+        "Also detect micro-movements (movement / EMG without cortical arousal)",
+    "Fusionner deux événements séparés de moins de": "Merge two events closer than",
+    "Mesures continues": "Continuous measures",
+    "Résultat : une nouvelle piste d'événements dans l'enregistrement (format PySleep actuel). Les fichiers de données ne sont jamais modifiés.":
+        "Result: a new event track in the recording (current PySleep format). Data files are never modified.",
+    "ancien format : convertir d'abord l'enregistrement (ouvrir puis enregistrer au format PySleep)":
+        "old format: convert the recording first (open it, then save in PySleep format)",
+    "dont avec mouvement": "with movement",
+    "durée médiane": "median duration",
+    "micromouvements": "micro-movements",
+    "pas d'hypnogramme, ignoré": "no hypnogram, skipped",
+    "piste": "track",
+    "Éveil (signature corticale)": "Wake (cortical signature)",
+    "Éveil actif (signature motrice)": "Active wake (motor signature)",
+    "états de sommeil / d'éveil absents de cet hypnogramme, ignoré": "sleep / wake states missing from this hypnogram, skipped",
+    'Nouveau fichier <nom>_autoscored.exp': 'New file <name>_autoscored.exp',
+    'Ancien format (.exp v1) : résultat dans un nouveau fichier _autoscored.exp. Les fichiers de données ne sont jamais modifiés.': 'Old format (.exp v1): result in a new _autoscored.exp file. Data files are never modified.',
+    'Confusion (lignes = manuel, colonnes = automatique), heures :': 'Confusion (rows = manual, columns = automatic), hours:',
+    'précision hors échantillon': 'out-of-bag accuracy',
+    'Chercher les micro-éveils pendant': 'Search micro-arousals during',
+    "Durée minimale d'un micro-éveil": 'Minimum micro-arousal duration',
+    "Exiger aussi une hausse de l'EMG ou du mouvement pendant": 'Also require an EMG or movement increase during',
+    "Utile pour le sommeil paradoxal, dont l'EEG ressemble à l'éveil (critère inspiré de la règle AASM humaine ; pas de standard équivalent chez le rongeur). Vide par défaut : micro-éveil purement cortical, un classifieur « éveil contre cet état » par état de sommeil.": 'Useful for paradoxical sleep, whose EEG resembles wake (criterion inspired by the human AASM rule; no equivalent rodent standard). Empty by default: purely cortical micro-arousal, one “wake vs this state” classifier per sleep state.',
+    'Sommeil stable minimal avant un micro-éveil': 'Minimum stable sleep before a micro-arousal',
+    "Sommeil ininterrompu, sans autre micro-éveil, exigé avant chaque micro-éveil. Critère AASM humain : 10 s ; 0 = pas d'exigence.": 'Uninterrupted sleep, without another micro-arousal, required before each micro-arousal. Human AASM criterion: 10 s; 0 = no requirement.',
+    'micro-éveils': 'micro-arousals',
+    "États absents de la période apprise (non appris)": "States absent from the training period (not learned)",
+    'Hypnodensité (probabilité de chaque état, seconde par seconde)': 'Hypnodensity (probability of each state, second by second)',
+    "Afficher l'hypnodensité quand elle existe (probabilité de chaque état)": 'Show the hypnodensity when available (probability of each state)',
+    "Scorage automatique : aires empilées aux couleurs des états, dans le bandeau et le navigateur ; sinon, la couleur de l'état choisi.": 'Automatic scoring: stacked areas in the state colours, in the band and the navigator; otherwise, the colour of the chosen state.',
+    'Fichiers GPS': 'GPS files',
+    'GPS (chaque trace)': 'GPS (each track)',
 }
 
 

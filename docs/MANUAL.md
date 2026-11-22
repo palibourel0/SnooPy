@@ -1,6 +1,6 @@
 # PySleep — Manuel d'utilisation
 
-*Version 0.9. Ce manuel suit le code : il est mis à jour à chaque changement de
+*Version 0.9.2. Ce manuel suit le code : il est mis à jour à chaque changement de
 fonctionnalité (voir « Mettre à jour ce manuel » à la fin). Les captures d'écran sont
 prises sur un vrai enregistrement (manchot, 26ses04 : EEG, EMG, ECG, accéléromètre,
 gyroscope, vidéo).*
@@ -35,7 +35,8 @@ construction s'arrête.
 | `*.bin` + `*.cfg` | données brutes du logger (Phynitty) | l'enregistreur — **jamais modifiés** |
 | vidéos (`.avi`, `.mp4`…) + `_Timers.txt` | images et horodatage | la caméra — **jamais modifiées** |
 | `<nom>.exp` | description de l'enregistrement : groupes d'acquisition, voies, vidéos, fuseau horaire, recalages | import, Informations, Synchronisation |
-| `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | le scorage : une piste par fichier, avec ses états | Ctrl+S |
+| `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | le scorage : une piste par fichier, avec ses états (`*_density.bin` : hypnodensité d'un scorage automatique) | Ctrl+S, sauvegarde automatique, outils de scorage automatique |
+| `<nom>_autoscored.exp` | un enregistrement scoré automatiquement dans un nouveau fichier (mêmes données) | Outils ▸ Scorage automatique |
 | `<nom>.pysleep` | l'analyse : ordre et réglages des voies, prétraitements, groupes d'affichage, lignes du navigateur, paires de synchronisation | automatique |
 
 Les données ne sont **jamais copiées ni déplacées** : le `.exp` mémorise leur chemin.
@@ -54,8 +55,10 @@ disposition des fenêtres et la position dans l'enregistrement sont propres à c
   suivante / fin, lecture ▶ et vitesse, son, **Auto** (échelle automatique), − / +
   (amplitude), **Clip**, mode d'heure, champ **Aller à…** (`hh:mm[:ss]` ou date).
 - **Voies** (*Channels*, à gauche) : pistes de scorage et liste des voies.
-- **Signaux** (au centre) : les voies empilées, l'hypnogramme en bandeau au-dessus,
-  l'époque courante encadrée en orange, l'échelle de chaque voie à droite.
+- **Signaux** (au centre) : les voies empilées ; au-dessus, le **bandeau** (une ligne par
+  hypnogramme, piste d'événements ou de marqueurs affichée en bandeau, dans l'ordre de la
+  liste des pistes, **son nom à gauche**, coupé au milieu s'il est trop long) ; l'époque
+  courante encadrée en orange, l'échelle de chaque voie à droite.
 - **Vidéo** et **Scorage** (*Scoring*, à droite).
 - **Navigateur** (en bas) : tout l'enregistrement.
 - **Barre d'état** (en bas) : fichier, nombre de groupes et de voies, durée, heure du
@@ -101,8 +104,9 @@ l'enregistrement* et les recalages vidéo du `.exp` remplacé sont, eux, repris 
 
 ### 4.3 Convertir un ancien .exp (SlipAnalysis v1)
 **Fichier ▸ Convertir un ancien EXP (v1)…** : choisir ce que l'on reprend (vidéos,
-hypnogramme, liste d'états) et le nom du nouveau `.exp`. L'ancien fichier n'est pas
-modifié.
+hypnogramme, liste d'états) et le nom du nouveau `.exp`, proposé **dans le même dossier**
+que l'ancien (`<nom>_v2.exp` ; un fichier nommé seulement `.exp` prend le nom de son
+dossier). L'ancien fichier n'est pas modifié.
 
 ### 4.4 Informations sur l'enregistrement
 **Fichier ▸ Informations sur l'enregistrement…** (Ctrl+Maj+I) : ce que décrit le `.exp`,
@@ -131,7 +135,8 @@ groupes, noms et unités des voies. Seul le `.exp` est réécrit.
 **GPS ▸ Importer une trace GPS (CSV)…** : choix des colonnes (temps, latitude,
 longitude…) et du fuseau horaire. Chaque trace a ensuite son sous-menu : *Référence
 horaire du fichier…* (décalage UTC) et *Retirer…*. Le panneau **GPS** affiche la position
-à l'instant du curseur.
+à l'instant du curseur. Dans le **navigateur**, une ligne « ⌖ nom » par trace montre où
+le fichier a des positions (la barre s'interrompt après 2 min sans position).
 
 ## 5. Naviguer
 
@@ -153,23 +158,30 @@ horaire du fichier…* (décalage UTC) et *Retirer…*. Le panneau **GPS** affic
 | Alt + E | fenêtre = une époque |
 | Alt + A | échelle automatique |
 | Alt + C | clip (écrête les tracés à leur bande) |
-| Alt + T | heure d'horloge / temps écoulé |
+| Alt + T | mode d'heure suivant |
+| Ctrl + G | aller à un instant (champ *Aller à…*) |
 | Espace | lecture / pause |
 
-**Vue ▸ Affichage du temps** : heure d'horloge, ou temps depuis le début (h:min:s,
-heures, minutes, secondes). **Vue ▸ Unité d'amplitude** : automatique, µV, mV, V.
+**Mode d'heure** (liste de la barre d'outils, ou **Vue ▸ Affichage du temps**) : heure
+d'horloge, ou temps depuis le début (h:min:s, heures, minutes, secondes). Le champ
+**Aller à…** (Ctrl+G) accepte un instant dans ce format (`hh:mm[:ss]`, une date, ou un
+nombre d'heures, minutes… selon le mode). **Vue ▸ Unité d'amplitude** : automatique, µV,
+mV, V.
 
 ### 5.2 Le navigateur
 
 ![Navigateur : hypnogramme, fichiers de données, vidéos](manual/img/panel_navigator.png)
 
-Le navigateur montre tout l'enregistrement : en haut l'hypnogramme (bandeau de couleur
-et marches), puis les pistes d'événements, les fichiers de données de chaque groupe
-d'acquisition (les trous sont visibles) et une ligne par caméra.
+Le navigateur montre tout l'enregistrement : en haut chaque hypnogramme (bandeau de
+couleur et marches ; une **hypnodensité** en probabilités empilées), puis les pistes
+d'événements, les fichiers de données de chaque groupe d'acquisition (les trous sont
+visibles), une ligne par caméra et une ligne par trace GPS.
 
 - **Zone claire** = fenêtre affichée : la glisser déplace la vue ; tirer un bord l'étire
   (Ctrl + glisser si la zone est étroite).
-- **Clic** : centrer la vue ; **molette** : zoom de la frise ; **double-clic** : tout voir.
+- **Clic** : centrer la vue ; **molette** : défiler dans le temps ; **Ctrl + molette** :
+  zoom de la frise autour de la souris (comme dans les signaux) ; **double-clic** : tout
+  voir.
 - **Hauteur** : tirer le bord du panneau ; les lignes s'étirent (minimum : la hauteur
   naturelle du contenu).
 - **Hauteur de chaque ligne** : clic droit ▸ *Hauteur des lignes…* (ou *Vue ▸ Navigateur*) :
@@ -179,7 +191,9 @@ d'acquisition (les trous sont visibles) et une ligne par caméra.
   se chevauchent (un état par tranche de hauteur). Mémorisé avec la vue (`.pysleep`).
 - **Clic droit ▸ Ajouter une ligne…** (ou **Vue ▸ Navigateur**) : ajouter une ligne
   d'aperçu (temps-fréquence de toute une voie, ou une voie en courbe / en code couleur :
-  température, lumière…), choisir quelles pistes y figurent, *Options du navigateur…*.
+  température, lumière…), choisir quelles pistes y figurent (une case par piste :
+  par exemple l'hypnogramme automatique, son hypnodensité, ou les deux), *Options du
+  navigateur…*.
 - Les zones non scorées de l'hypnogramme sont vides : c'est normal tant qu'on n'a pas
   scoré cette partie.
 
@@ -271,7 +285,9 @@ pourcentage :
 ![Panneau Scorage : états de l'hypnogramme, touches et pourcentages](manual/img/panel_scoring.png)
 
 *+ état* / *− état* modifient la liste ; le menu ▾ de la piste donne accès à ses
-réglages.
+réglages. Le **cadenas** d'une piste (panneau Voies) la protège : ni touche, ni souris
+ne la modifient tant qu'il est fermé (utile pour un scorage terminé ou automatique).
+La **case œil** affiche ou masque la piste dans les signaux.
 
 ### 7.2 Pistes actives
 - **Un seul hypnogramme actif** à la fois : celui que les touches scorent, dont l'époque
@@ -282,14 +298,27 @@ réglages.
   Voies.
 
 ### 7.3 Scorer un hypnogramme
-- **Touche d'un état** : score l'époque sous le curseur, puis avance à la suivante.
-  Maintenir la touche score les époques suivantes en continu.
+- **Touche d'un état** : score l'époque sous le curseur, puis avance à la suivante (le
+  curseur se place au milieu de l'époque). Maintenir la touche score les époques
+  suivantes en continu.
 - Les touches de scorage passent avant les raccourcis sans modificateur (ex. « + »).
 - **Alt + E** : fenêtre d'une époque.
 - On peut scorer **pendant la lecture** (Espace) : la touche score l'époque en cours.
-- **Ctrl + Z** : annuler ; **Ctrl + S** : enregistrer.
+- **Ctrl + Z** : annuler ; **Ctrl + S** : enregistrer (voir aussi la sauvegarde
+  automatique, § 7.10).
+- **Plusieurs hypnogrammes** affichés en bandeau sont empilés (une ligne chacun, avec
+  son nom à gauche) : on compare par exemple le scorage manuel et le scorage
+  automatique.
 
 ### 7.4 Événements et marqueurs
+**Au clavier** (pistes d'événements ou de marqueurs armées, § 7.2), comme dans BORIS :
+- **touche d'un état d'événement** : ouvre l'événement au curseur ; la **même touche** le
+  ferme (l'événement est créé). Plusieurs états peuvent rester ouverts ensemble si la
+  piste permet les chevauchements ; sinon, ouvrir un état ferme le précédent.
+  **Échap** abandonne un événement ouvert ;
+- **touche d'un état de marqueur** : un marqueur au curseur.
+
+**À la souris** :
 - **Maj + glisser** sur les tracés : nouvel événement de l'état courant (une touche
   d'état change l'état courant). Sur une voie, l'événement est rattaché à cette voie.
 - **Maj + clic** : marqueur.
@@ -370,6 +399,11 @@ fichier se relit par *Importer ▸ Événements BORIS (.csv)*, et s'ouvre dans E
 ### 7.10 Enregistrer
 **Ctrl + S** (*Scorage ▸ Enregistrer le scorage*) écrit les pistes modifiées dans
 `Events/`. PySleep demande à la fermeture s'il reste du scorage non enregistré.
+
+**Sauvegarde automatique** (activée par défaut, *Fichier ▸ Options ▸ Scorage*) : le
+scorage est enregistré quelques secondes après la dernière modification (10 s par
+défaut) et, en scorage continu, au moins toutes les minutes. Un ancien `.exp` (v1) n'est
+pas enregistré automatiquement : le convertir (§ 4.3).
 
 ## 8. Lecture et vidéo
 
@@ -452,7 +486,10 @@ l'hypnogramme, pour chaque voie choisie (brute, prétraitée, différentielle…
   exclus.
 - **Paramètres spectraux** : méthode (Welch…), f min / f max, sous-fenêtre.
 - Vues : états par voie, voies par état, **puissance par bande** (barres) ; statistique
-  moyenne / médiane, ± SEM, échelle log.
+  moyenne / médiane, bande ombrée **± SEM** ou **± écart-type** autour de la courbe,
+  échelle linéaire, log, dB ou % de la puissance totale. Avec des milliers de fenêtres,
+  la SEM est très petite (souvent plus fine que la courbe) : l'écart-type montre la
+  dispersion.
 - *Enregistrer l'analyse…* / *Ouvrir une analyse…* ; **Exporter (Excel)…** ; CSV long
   pour R.
 
@@ -464,6 +501,79 @@ d'événements (un état par raison de rejet, sur la voie concernée), utilisabl
 exclure ces fenêtres des spectres ; option : CSV avec l'heure de chaque fenêtre.
 
 ![Détection d'artefacts](manual/img/artefacts.png)
+
+### 10.4 Scorage automatique
+**Outils ▸ Scorage automatique…** : apprend sur des enregistrements scorés à la main, puis
+score d'autres animaux **à la seconde**. Méthode : forêt aléatoire (spectre EEG complet
+de 0,5 à 45 Hz et composante 1/f, EMG, accéléromètre, sur une fenêtre de 2 s centrée sur
+chaque seconde) puis modèle de Markov caché pour la continuité (aucune transition
+interdite, aucun seuil sur un signal). Indépendant de la fréquence d'échantillonnage
+(128 ou 256 Hz…).
+
+![Scorage automatique](manual/img/autoscore.png)
+
+- **Apprentissage** : les enregistrements scorés (*Ajouter des fichiers…*, *Ajouter un
+  dossier…*, *Ajouter l'enregistrement ouvert*), la **piste de référence** de chacun, la
+  **période apprise** (N h au milieu du jour + N h au milieu de la nuit — jour = les 12 h
+  les plus riches en sommeil —, les N premières heures scorées, ou tout le scoré) et les
+  **états appris**. Les heures scorées non apprises servent à mesurer la concordance.
+  *Enregistrer le modèle…* (`.psmodel`) / *Utiliser un modèle enregistré* : scorer de
+  nouveaux animaux sans réapprendre.
+- **Animaux à scorer** : les fichiers, et le **résultat** : nouvelles pistes dans
+  l'enregistrement, ou nouveau fichier `<nom>_autoscored.exp` (avec, au choix, la copie
+  de la piste de référence pour comparer). Un ancien `.exp` (v1) donne toujours un
+  nouveau fichier.
+- **Voies** : EEG (une ou plusieurs : spectres moyennés), EMG, accéléromètre X / Y / Z
+  pour chaque enregistrement ; proposées d'après les noms (`eeg…`, `emg…`, `accX…`).
+  *Appliquer les voies de la ligne choisie aux autres fichiers (par nom)*.
+- **Règles** : fenêtre spectrale (2 s), nombre d'arbres, **lissage temporel** (0,1 :
+  plus fort = moins de changements d'état, épisodes brefs effacés).
+- **Rapport** : précision hors échantillon, kappa par fichier et global, F1 par état,
+  matrice de confusion.
+
+**Résultat** : deux pistes à la seconde, **Automatic hypnogram** (la séquence d'états la
+plus probable) et **Automatic hypnodensity** (la probabilité de chaque état, seconde par
+seconde, en aires empilées aux couleurs des états : on voit les passages ambigus et les
+transitions progressives). On affiche l'une, l'autre ou les deux (case œil du panneau
+Voies ; cases du navigateur). *Options ▸ Scorage ▸ Afficher l'hypnodensité* : décocher
+pour voir la piste d'hypnodensité en couleurs simples.
+
+À vérifier à l'écran avant d'utiliser les résultats : l'éveil calme (QW) est l'état le
+moins bien reconnu. Pour un lot d'animaux avec rapport détaillé (matrices de confusion
+en %, kappa, sensibilité, spécificité, épisodes par état), voir le script
+`tools/autoscore_rat.py`.
+
+### 10.5 Détection des micro-éveils
+**Outils ▸ Détection des micro-éveils…** : cherche les **micro-éveils** du sommeil, en
+continu (pas de 0,25 s), sans seuil sur un signal. Chaque enregistrement apprend sa
+propre signature éveil / sommeil d'après son hypnogramme (manuel ou automatique) :
+mesures EEG (bandes de 2 Hz, pente 1/f), EMG et mouvement, rapportées au sommeil
+environnant.
+
+![Détection des micro-éveils](manual/img/microarousal.png)
+
+- **Enregistrements** : les fichiers et l'hypnogramme de chacun ; nom de la piste
+  d'événements créée (*Micro-arousals*).
+- **Voies** : comme pour le scorage automatique (l'EMG et l'accéléromètre sont
+  facultatifs).
+- **Réglages** :
+  - *Chercher les micro-éveils pendant* (ex. SWS, PS) ; *Éveil (signature corticale)*
+    (ex. AW, QW) ; *Éveil actif (signature motrice)* (ex. AW) ;
+  - *Exiger aussi une hausse de l'EMG ou du mouvement pendant* : utile pour le sommeil
+    paradoxal, dont l'EEG ressemble à l'éveil (critère inspiré de la règle AASM humaine ;
+    pas de standard équivalent chez le rongeur). Vide par défaut : micro-éveil purement
+    cortical ;
+  - **durées** (définition) : minimale (1 s), maximale (15 s : au-delà, c'est un épisode
+    d'éveil), fusion de deux événements proches (0,5 s), **sommeil stable minimal avant
+    un micro-éveil** (0 s ; 10 s = critère AASM humain) ;
+  - *Détecter aussi les micromouvements*.
+- **Rapport** : par état, nombre de micro-éveils par heure, part avec mouvement, durée
+  médiane, micromouvements par heure.
+
+**Résultat** : une piste d'événements avec deux types : **Micro-arousal** (éveil
+cortical, avec ou sans mouvement ; commentaire : probabilité `p=` et « with movement ») et
+**Micro-movement** (mouvement ou EMG **sans** éveil cortical : ce n'est pas un
+micro-éveil).
 
 ## 11. Générer une vidéo
 **Outils ▸ Générer une vidéo…** (équivalent de VideoGeneration de SlipAnalysis) :
@@ -482,7 +592,9 @@ La génération tourne en tâche de fond, avec progression et annulation.
 
 ## 12. Options
 **Fichier ▸ Options…** : *Général* (langue, thème, mode de lecture, fréquence et plage
-dans la liste des voies), *Affichage*, *Scorage*, *Navigateur*.
+dans la liste des voies), *Affichage* (dont la largeur maximale des noms à gauche des
+tracés), *Scorage* (affichage des pistes, hauteur du bandeau, **afficher
+l'hypnodensité**, **sauvegarde automatique** et son délai), *Navigateur*.
 
 ![Options](manual/img/options.png)
 
@@ -500,6 +612,10 @@ sont propres à chaque PC ; pour les transporter, exporter / importer les prér�
 | Des états importés apparaissent dans toutes les sessions | ne cocher « Enregistrer aussi comme définition » que pour une liste à réutiliser ; supprimer un préréglage dans *Définitions des événements* |
 | `Build_PySleep.bat` échoue (PermissionError) | fermer `PySleep.exe` (et l'explorateur ouvert dans `dist`) puis relancer |
 | Ouverture lente la première fois | création du cache d'index (`%LOCALAPPDATA%\PySleep\cache`), une seule fois par PC |
+| ± SEM invisible dans les spectres par état | normal avec des milliers de fenêtres (SEM plus fine que la courbe) ; choisir ± écart-type |
+| Scorage automatique : trop d'éveil calme (QW) confondu | vérifier à l'écran (hypnodensité) ; ajouter des heures scorées de l'animal à l'apprentissage |
+| Beaucoup de micro-éveils en sommeil paradoxal | cocher PS dans *Exiger aussi une hausse de l'EMG ou du mouvement pendant* |
+| Scorage automatique / micro-éveils indisponibles | l'environnement doit contenir scikit-learn (`conda env update -f environment.yml`) |
 
 ## 14. Raccourcis clavier (résumé)
 
@@ -515,10 +631,13 @@ sont propres à chaque PC ; pour les transporter, exporter / importer les prér�
 | ← → · Ctrl+← → · Maj+← → | époque · fenêtre · petit pas |
 | + − · ↑ ↓ | durée de fenêtre · amplitude |
 | PgUp PgDn · Début Fin | fichier · début / fin |
-| Alt+A · Alt+C · Alt+T · Alt+E | échelle auto · clip · mode d'heure · fenêtre = 1 époque |
+| Alt+A · Alt+C · Alt+T · Alt+E | échelle auto · clip · mode d'heure suivant · fenêtre = 1 époque |
+| Ctrl+G | aller à un instant |
 | Espace | lecture / pause |
-| touche d'état | scorer l'époque puis avancer |
+| touche d'état | scorer l'époque puis avancer · ouvrir / fermer un événement · marqueur |
+| Échap | abandonner un événement ouvert au clavier |
 | Maj+glisser · Maj+clic · Maj+clic droit | événement · marqueur · supprimer |
+| navigateur : molette · Ctrl+molette | défiler · zoom |
 | Ctrl+Z · Ctrl+S | annuler · enregistrer le scorage |
 | Ctrl+E · Ctrl+T · F6 | liste des événements · pistes · quantification |
 | Ctrl+A · Échap · F2 | tout sélectionner · désélectionner · renommer |

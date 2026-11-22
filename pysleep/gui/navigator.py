@@ -259,7 +259,11 @@ NAV_OPTIONS = [  # (clé, libellé, défaut)
     ("events", "Événements et marqueurs", True),
     ("files", "Fichiers de données (.bin)", True),
     ("videos", "Fichiers vidéo", True),
+    ("gps", "Fichiers GPS", True),
 ]
+
+
+GPS_GAP_S = 120.0                    # navigateur : trou entre deux positions GPS au-delà duquel la barre s'interrompt
 
 
 class Navigator(QWidget):
@@ -441,6 +445,8 @@ class Navigator(QWidget):
             out.append(("files", tr("Fichiers de données (chaque groupe)"), PX_UNIT))
         if self.opt("videos") and rec.videos:
             out.append(("videos", tr("Vidéos (chaque caméra)"), PX_UNIT))
+        if self.opt("gps") and getattr(rec, "gps", None):
+            out.append(("gps", tr("GPS (chaque trace)"), PX_UNIT))
         return out
 
     def height_px(self, key, default):
@@ -495,7 +501,8 @@ class Navigator(QWidget):
         avail = {"hyp_colors": any(t.kind == "Epoch" for t in tracks),
                  "hyp_steps": any(t.kind == "Epoch" for t in tracks),
                  "files": bool(rec is not None and rec.groups),
-                 "videos": bool(rec is not None and rec.videos)}
+                 "videos": bool(rec is not None and rec.videos),
+                 "gps": bool(rec is not None and getattr(rec, "gps", None))}
         keys = [(k, lbl) for k, lbl, _d in NAV_OPTIONS if avail.get(k)]
         if keys:
             m.addSection(tr("Afficher"))
@@ -875,6 +882,7 @@ class Navigator(QWidget):
             return y0, y0 + 0.76 * u
 
         hyp_ticks = []
+        from .dialogs import show_density
         from .hypnoplot import HypnoItem, hypno_levels
         # hypnogrammes : ~1 plage par pixel (un long enregistrement scoré a des
         # dizaines de milliers de plages : les dessiner toutes rend tout lent)
@@ -887,7 +895,16 @@ class Navigator(QWidget):
         epochs = [t for t in rec.tracks if t.kind == "Epoch" and t.name not in self.hidden_tracks]
         n_steps = 0
         for ep in epochs:
-            if self.opt("hyp_colors"):
+            if self.opt("hyp_colors") and getattr(ep, "density", None) is not None and show_density():
+                y0, y1 = lane(ep.name[:12], f"hyp:{ep.name}")
+                cols = [ep.state(c).color if ep.state(c) else "#808080" for c in ep.density_codes]
+                for a, b, pr in ep.density_bins(*hspan):      # ~1 case par pixel, probabilités empilées
+                    y = y0
+                    for col, v in zip(cols, pr):
+                        if v > 0.002:
+                            rects.append((a, b, y, y + (y1 - y0) * float(v), col))
+                        y += (y1 - y0) * float(v)
+            elif self.opt("hyp_colors"):
                 y0, y1 = lane(ep.name[:12], f"hyp:{ep.name}")
                 for a, b, code in ep.overview_segments(*hspan):
                     st = ep.state(code)
@@ -985,6 +1002,15 @@ class Navigator(QWidget):
                 for a, b in v.overlaps():
                     rects.append((a, max(b, a + min_w), y0 + 0.2, y1 - 0.2, OVERLAP_COLOR))
                 self._sync_rows.append((y0, y1, v, files, ink("#565f89")))
+        if self.opt("gps"):
+            # traces GPS : où sont les positions (une barre par période sans trou de plus de 2 min)
+            for g in getattr(rec, "gps", []) or []:
+                y0, y1 = lane("⌖ " + g.name[:10], "gps")
+                t = np.asarray(g.t, float)
+                if len(t):
+                    cut = np.flatnonzero(np.diff(t) > GPS_GAP_S) + 1
+                    for a_, b_ in zip(np.r_[0, cut], np.r_[cut, len(t)]):
+                        rects.append((t[a_], max(t[b_ - 1], t[a_] + min_w), y0, y1, g.color))
         if row == 0:
             lane("")                                  # au moins une ligne (pour le curseur et la zone)
         self.rects.set_rects(rects)

@@ -25,6 +25,8 @@ def _keep(name):
 hidden = (collect_submodules("pysleep")
           + collect_submodules("pyqtgraph", filter=_keep)
           + collect_submodules("scipy.signal")
+          + ["sklearn.ensemble", "sklearn.tree", "sklearn.utils._typedefs",      # scorage automatique
+             "sklearn.utils._heap", "sklearn.utils._sorting", "sklearn.utils._vector_sentinel"]
           + ["h5py.defs", "h5py.utils", "h5py.h5ac", "h5py._proxy"])
 
 datas = (collect_data_files("pyqtgraph", excludes=["**/examples/**", "**/tests/**"])   # palettes, icônes

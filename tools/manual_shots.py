@@ -176,6 +176,8 @@ for text, name in (("Importer (Phynitty", "import_phynitty"),
                    ("Spectres par état", "statespectra"),
                    ("Générer une vidéo", "videogen"),
                    ("Détection d'artefacts", "artefacts"),
+                   ("Scorage automatique", "autoscore"),
+                   ("Détection des micro-éveils", "microarousal"),
                    ("À propos", "about")):
     shot_action(text, name)
 

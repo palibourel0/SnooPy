@@ -8,9 +8,15 @@ Principes (voir la discussion de conception) :
     apériodique 1/f (pente, décalage sur 20–40 Hz) ; moyenne des voies EEG ;
   * EMG : log-puissance 20–45 Hz, EMG relatif à son niveau local (±2,5 min), twitches ;
   * accéléromètre : posture (gravité, passe-bas) et mouvement ;
-  * résolution : fenêtre spectrale de 5 s glissant par pas de 1 s -> une décision par seconde ;
-  * épisodes brefs (éveil actif de 1 s) : EMG et mouvement mesurés sur la seconde elle-même ;
+  * résolution : fenêtre spectrale de 2 s glissant par pas de 1 s -> une décision par seconde
+    (une fenêtre de 5 s diluait les épisodes de 1–2 s) ;
+  * épisodes brefs : EEG (delta, thêta, rapide), EMG et mouvement mesurés sur la seconde
+    elle-même, et leur écart au niveau local (médiane des ±30 s) ; aucun seuil : ce sont des
+    descripteurs du classifieur (les micro-éveils sont détectés par un outil à part,
+    voir microarousal.py) ;
   * contexte : moyennes glissantes sur ±7 s ;
+  * lissage HMM faible par défaut (0,1) : les transitions apprises d'un scorage manuel par
+    époques de 5 s pénalisent trop les épisodes de 1 s ;
   * normalisation par enregistrement : z-score robuste (médiane / écart interquartile) ;
   * Random Forest pondéré (classes rares : PS) ; HMM : transitions apprises avec un
     pseudo-compte (AUCUNE transition interdite), émissions = probabilités / a priori,
@@ -62,12 +68,15 @@ def _read_common(ch, s0_sec, s1_sec):
 
 # ---------------------------------------------------------------------------
 # descripteurs bruts (avant normalisation)
-def raw_features(rec, win=5.0, step=1.0, origin=0.0, block_h=1.0, progress=None):
+def raw_features(rec, win=2.0, step=1.0, origin=0.0, block_h=1.0, progress=None, chans=None, cancel=None):
     """Descripteurs sur une fenêtre glissante : fenêtre de `win` s (résolution spectrale),
     une décision tous les `step` s (résolution du scorage, 1 s par défaut). La décision k
     est centrée sur la seconde [origin + k·step, origin + (k+1)·step).
+    chans : (voies EEG, voie EMG, [acc X, Y, Z] ou None) ; par défaut choisies par leur nom.
     Renvoie la matrice (n, n_descripteurs) et les noms."""
-    eeg, emg, acc = find_channels(rec)
+    eeg, emg, acc = chans if chans is not None else find_channels(rec)
+    if not eeg or emg is None:
+        raise ValueError("voies EEG / EMG non choisies")
     n_tot = int((rec.duration - origin) // step)
     ns = int(round(win * FS_COMMON))
     sst = int(round(step * FS_COMMON))
@@ -82,6 +91,9 @@ def raw_features(rec, win=5.0, step=1.0, origin=0.0, block_h=1.0, progress=None)
     sos_lp_acc = ss.butter(2, 0.5, "lowpass", fs=FS_COMMON, output="sos")
     sos_hp_acc = ss.butter(2, 1.0, "highpass", fs=FS_COMMON, output="sos")
     per_block = max(1, int(block_h * 3600 // step))
+    f1 = np.fft.rfftfreq(sst, 1 / FS_COMMON)             # seconde exacte : delta, thêta, rapide
+    bands1 = [(f1 >= 1) & (f1 <= 4), (f1 >= 6) & (f1 <= 9), (f1 >= 20) & (f1 <= 45)]
+    hann1 = np.hanning(sst)
     sub_n = int(FS_COMMON // 4)                          # sous-fenêtres de 250 ms (twitches)
     rows = []
     for k0 in range(0, n_tot, per_block):
@@ -99,8 +111,17 @@ def raw_features(rec, win=5.0, step=1.0, origin=0.0, block_h=1.0, progress=None)
             for tp in tapers:
                 acc_ += np.abs(np.fft.rfft(seg * tp, axis=1)) ** 2
             return 2 * acc_ / len(tapers) / FS_COMMON
-        # EEG : moyenne des log-spectres des voies
-        logp = np.mean([np.log10(psd(ep(_read_common(c, t0, t1))) + 1e-30) for c in eeg], axis=0)
+        c0 = int(round(pad * FS_COMMON))                 # la seconde décidée, au centre de la fenêtre
+        # EEG : moyenne des log-spectres des voies ; + puissances sur la seconde exacte
+        logp = 0.0
+        b1 = np.zeros((m, 3))
+        for c in eeg:
+            w_ = ep(_read_common(c, t0, t1))
+            logp = logp + np.log10(psd(w_) + 1e-30) / len(eeg)
+            s1 = w_[:, c0:c0 + sst]
+            s1 = s1 - s1.mean(axis=1, keepdims=True)
+            P1 = np.abs(np.fft.rfft(s1 * hann1, axis=1)) ** 2
+            b1 += np.stack([np.log10(P1[:, bb].mean(axis=1) + 1e-30) for bb in bands1], axis=1) / len(eeg)
         P = 10 ** logp
         eegb = np.stack([np.log10(P[:, bb].mean(axis=1) + 1e-30) for bb in eeg_bins], axis=1)
         del P
@@ -124,11 +145,10 @@ def raw_features(rec, win=5.0, step=1.0, origin=0.0, block_h=1.0, progress=None)
         sub = hp[:, :usable].reshape(m, -1, sub_n)
         rms = np.sqrt((sub ** 2).mean(axis=2))
         emg_rms = np.log10(np.sqrt((hp ** 2).mean(axis=1)) + 1e-30)
-        c0 = int(round(pad * FS_COMMON))                 # la seconde décidée, au centre de la fenêtre
         emg_1s = np.log10(np.sqrt((hp[:, c0:c0 + sst] ** 2).mean(axis=1)) + 1e-30)
         twitch = np.log10((np.percentile(rms, 95, axis=1) + 1e-30) / (np.median(rms, axis=1) + 1e-30))
         cols = [eegb, slope[:, None], offset[:, None], th_peak[:, None], th_freq[:, None], td[:, None],
-                emgb, emg_rms[:, None], twitch[:, None], emg_1s[:, None]]
+                emgb, emg_rms[:, None], twitch[:, None], emg_1s[:, None], b1]
         # accéléromètre : posture (gravité) et mouvement
         if acc is not None:
             xa = np.stack([_read_common(c, t0, t1) for c in acc])
@@ -144,17 +164,35 @@ def raw_features(rec, win=5.0, step=1.0, origin=0.0, block_h=1.0, progress=None)
         rows.append(np.hstack(cols).astype(np.float32))
         if progress:
             progress(k1 / n_tot)
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("annulé")
     F = np.vstack(rows)
     names = ([f"eeg_{c:g}Hz" for c in EEG_F] + ["aper_slope", "aper_offset", "theta_peak", "theta_freq",
-             "theta_delta"] + [f"emg_{a_}-{b_}Hz" for a_, b_ in EMG_BANDS] + ["emg_rms", "emg_twitch", "emg_1s"])
+             "theta_delta"] + [f"emg_{a_}-{b_}Hz" for a_, b_ in EMG_BANDS] + ["emg_rms", "emg_twitch", "emg_1s",
+                                                    "delta_1s", "theta_1s", "fast_1s"])
     if acc is not None:
         names += ["grav_x", "grav_y", "grav_z", "move", "move_frac", "move_1s"]
     return F, names
 
 
+LOCAL_S = 61.0                                  # niveau local des mesures « 1 s » (médiane ±30 s)
+DEV_KEYS = ("emg_1s", "move_1s", "delta_1s", "theta_1s", "fast_1s")
+
+
+def local_dev(F, names, step=1.0):
+    """Écart (log10) de chaque mesure « 1 s » à sa médiane des ±30 s : {nom: écart}."""
+    from scipy.ndimage import median_filter
+    w = max(3, int(LOCAL_S / step)) | 1
+    return {k: F[:, names.index(k)] - median_filter(F[:, names.index(k)], size=w, mode="nearest")
+            for k in DEV_KEYS if k in names}
+
+
 def finish_features(F, names, step=1.0, emg_ref_s=300.0, ctx_s=15.0):
-    """Normalisation par enregistrement + EMG relatif (±emg_ref_s/2) + contexte (±ctx_s/2)."""
+    """Normalisation par enregistrement + EMG relatif (±emg_ref_s/2) + contexte (±ctx_s/2)
+    + écarts au niveau local des mesures « 1 s » (non normalisés : log10, comparables
+    d'un animal à l'autre)."""
     F = np.array(F, np.float64)
+    dev = local_dev(F, names, step)
     med = np.nanmedian(F, axis=0)
     iqr = np.nanpercentile(F, 75, axis=0) - np.nanpercentile(F, 25, axis=0)
     Z = (F - med) / np.where(iqr > 1e-12, iqr, 1.0)
@@ -168,13 +206,14 @@ def finish_features(F, names, step=1.0, emg_ref_s=300.0, ctx_s=15.0):
             if n in names] + ([names.index("move")] if "move" in names else [])
     keys += [names.index(f"eeg_{c:g}Hz") for c in (1.5, 2.5, 7.5, 12.5)]
     ctx = uniform_filter1d(Z[:, keys], max(1, int(ctx_s / step)), axis=0, mode="nearest")
-    out = np.hstack([Z, rel[:, None], ctx])
-    out_names = names + ["emg_rel"] + [f"ctx_{names[k]}" for k in keys]
+    dk = list(dev)
+    out = np.hstack([Z, rel[:, None], ctx] + [dev[k][:, None] for k in dk])
+    out_names = names + ["emg_rel"] + [f"ctx_{names[k]}" for k in keys] + [f"dev_{k}" for k in dk]
     return np.nan_to_num(out).astype(np.float32), out_names
 
 
-def features(rec, win=5.0, step=1.0, origin=0.0, progress=None):
-    F, names = raw_features(rec, win, step, origin, progress=progress)
+def features(rec, win=2.0, step=1.0, origin=0.0, progress=None, chans=None, cancel=None):
+    F, names = raw_features(rec, win, step, origin, progress=progress, chans=chans, cancel=cancel)
     return finish_features(F, names, step)
 
 
@@ -235,7 +274,7 @@ def posterior(proba, prior, A, strength=1.0):
 class AutoScorer:
     """Random Forest + HMM. Étiquettes : indices d'état 0..S-1 (-1 = non scoré)."""
 
-    def __init__(self, states, n_trees=400, strength=1.0, seed=0):
+    def __init__(self, states, n_trees=400, strength=0.1, seed=0):
         self.states = list(states)                     # codes d'état, dans l'ordre des classes
         self.n_trees, self.strength, self.seed = n_trees, strength, seed
 
@@ -257,15 +296,19 @@ class AutoScorer:
         P[:, self.rf.classes_] = self.rf.predict_proba(X)
         return P
 
-    def predict(self, X, smooth=True):
+    def predict(self, X, smooth=True, full=False):
+        """-> (états, probabilité de l'état choisi) ; full=True : + probabilités de tous les
+        états (n, S) : l'hypnodensité."""
         P = self.proba(X)
         if not smooth:
-            return P.argmax(axis=1), P.max(axis=1)
-        # le RF pondéré « équilibre » déjà les classes : a priori d'émission uniforme
-        flat = np.full(len(self.states), 1.0 / len(self.states))
-        path = viterbi(P, flat, self.A, self.strength)
-        post = posterior(P, flat, self.A, self.strength)
-        return path, post[np.arange(len(path)), path]
+            path, post = P.argmax(axis=1), P
+        else:
+            # le RF pondéré « équilibre » déjà les classes : a priori d'émission uniforme
+            flat = np.full(len(self.states), 1.0 / len(self.states))
+            path = viterbi(P, flat, self.A, self.strength)
+            post = posterior(P, flat, self.A, self.strength)
+        conf = post[np.arange(len(path)), path]
+        return (path, conf, post) if full else (path, conf)
 
 
 # ---------------------------------------------------------------------------

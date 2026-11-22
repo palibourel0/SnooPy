@@ -451,7 +451,7 @@ class TraceView(pg.PlotWidget):
         "hyps": [(piste, bas, haut)], "hyp": (bas, haut) de l'hypnogramme actif | None,
         "units": hauteur}."""
         from .dialogs import score_style
-        lay = {"rows": [], "markers": [], "hyps": [], "hyp": None, "units": 0.0}
+        lay = {"rows": [], "markers": [], "hyps": [], "hyp": None, "units": 0.0, "px": {}}
         rec = self.ctx.rec
         if not self.geo or rec is None or not rec.tracks:
             return lay
@@ -466,6 +466,7 @@ class TraceView(pg.PlotWidget):
         hyp_px = px * len(hyps)
         # « Hauteur du bandeau » (Options ▸ Scorage) : pour toutes les pistes
         ev_px, mk_px = max(4, round(px * self.EV_ROW_PX / 12)), max(5, round(px * self.MK_ROW_PX / 12))
+        lay["px"] = {"hyp": px, "ev": ev_px, "mk": mk_px}
         rows = []
         for t in shown:
             if t.kind == "Event" and band(t) and t.events:
@@ -506,6 +507,8 @@ class TraceView(pg.PlotWidget):
         bottom = self.geo[-1][2] if self.geo else -0.5
         self._band_u = self.band_units()
         self.vb.setYRange(bottom, 0.5 + self._band_u, padding=0.005)
+        if hasattr(self, "laxis"):
+            self._ticks()                            # noms des lignes du bandeau
 
     def _on_resized(self, *_):
         def sig(lay):
@@ -527,18 +530,42 @@ class TraceView(pg.PlotWidget):
             self.overlay.invalidate()
         self._ticks()
 
+    def _band_ticks(self, fm):
+        """Noms à gauche des lignes du bandeau : hypnogrammes et marqueurs (nom de la piste),
+        lignes d'événements (nom de l'état) ; lignes trop fines pour du texte : le nom de la
+        piste une seule fois, au milieu de ses lignes."""
+        lay = getattr(self, "band_lay", None) or {}
+        px = lay.get("px") or {}
+        fh = fm.height()
+        out = [((a + b) / 2, t.name) for t, a, b in lay.get("hyps", []) + lay.get("markers", [])]
+        rows = lay.get("rows", [])
+        if px.get("ev", 0) >= 0.7 * fh:
+            for t, code, a, b in rows:
+                lab = next((s.label for s in t.states if s.code == code), str(code))
+                out.append(((a + b) / 2, lab))
+        else:
+            groups = {}
+            for t, _code, a, b in rows:
+                lo, hi = groups.get(id(t), (t, a, b))[1:]
+                groups[id(t)] = (t, min(lo, a), max(hi, b))
+            for t, a, b in groups.values():
+                out.append(((a + b) / 2, t.name))
+        return out
+
     def _ticks(self, *_):
         geo = self.geo
         sel = set(map(id, self.ctx.selected))
         fm = QFontMetrics(self.laxis.style.get("tickFont") or self.font())
         # noms seuls (la sélection est surlignée ; filtre / type sont dans la liste des voies)
-        labels = [l.name for l, *_r in geo]
+        # voies : coupées à la fin ; lignes du bandeau : au milieu (plusieurs hypnogrammes aux noms
+        # proches restent distincts : « Hypno…AUTO », « Hypn…ance »)
+        ticks = [(g[3], g[0].name, Qt.ElideRight) for g in geo]
+        ticks += [(y, t, Qt.ElideMiddle) for y, t in self._band_ticks(fm)]
         from .dialogs import settings
         cap = int(settings().value("lane_label_px", 80, type=int))
-        width = min(cap, max(36, max((fm.horizontalAdvance(t) for t in labels), default=36) + 8))
+        width = min(cap, max(36, max((fm.horizontalAdvance(t) for _y, t, _m in ticks), default=36) + 8))
         self.laxis.setWidth(width)
-        self.laxis.setTicks([[(g[3], fm.elidedText(t, Qt.ElideRight, width - 6))
-                              for g, t in zip(geo, labels)], []])
+        self.laxis.setTicks([[(y, fm.elidedText(t, m, width - 6)) for y, t, m in ticks], []])
         del sel
 
         # échelle Y à droite : max en haut / min en bas (ou ±x si bande basse) ; Hz pour le TF

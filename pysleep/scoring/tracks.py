@@ -91,7 +91,7 @@ def _flat(v):
 
 
 # réglages de piste écrits dans l'en-tête (et non recopiés dans track.meta)
-SETTING_KEYS = ("display", "allow_overlap", "epoch", "rate", "dtype", "default")
+SETTING_KEYS = ("display", "allow_overlap", "epoch", "rate", "dtype", "default", "density", "density_codes")
 HEADER_KEYS = ("name", "recording", "source", "tstart") + SETTING_KEYS
 
 
@@ -99,8 +99,17 @@ def _settings(track) -> dict:
     if isinstance(track, EventTrack):
         return {"display": track.display, "allow_overlap": "true" if track.allow_overlap else "false"}
     if isinstance(track, EpochTrack):
-        return {"epoch": f"{track.epoch:g}", "rate": f"{track.rate:g}", "dtype": track.dtype,
-                "default": str(track.default)}
+        out = {"epoch": f"{track.epoch:g}", "rate": f"{track.rate:g}", "dtype": track.dtype,
+               "default": str(track.default)}
+        if track.density is not None and track.density_path:
+            d = os.path.dirname(track.path) if track.path else os.path.dirname(track.density_path)
+            try:
+                rel = os.path.relpath(track.density_path, d or ".")
+            except ValueError:
+                rel = track.density_path
+            out["density"] = rel.replace(os.sep, "/")
+            out["density_codes"] = ",".join(str(c) for c in track.density_codes)
+        return out
     return {}
 
 
@@ -226,6 +235,12 @@ class EpochTrack(ScoringTrack):
         self.path = ""                       # manifeste .epochs.tsv (Events/) : réglages, états, fichiers
         self.source = ""
         self.meta = {}
+        # hypnodensité (option) : probabilité de chaque état, alignée sur values (même origine, même
+        # fréquence) ; float32 (n, nb d'états), codes des états dans density_codes ; fichier .bin
+        # brut (float32 petit-boutiste, valeurs entrelacées) référencé dans le manifeste
+        self.density = None
+        self.density_codes: list[int] = []
+        self.density_path = ""
 
     def _np_dtype(self):
         return np.dtype(self.dtype).newbyteorder("<")
@@ -287,6 +302,40 @@ class EpochTrack(ScoringTrack):
             last.n = need - last.start
             self.dirty = True
 
+    def set_density(self, probs, codes, rec_offset=0.0):
+        """Hypnodensité : probs[k] = probabilités (un par code de `codes`) de l'instant
+        rec_offset + k / rate (s, depuis le début de l'enregistrement)."""
+        probs = np.asarray(probs, np.float32)
+        out = np.zeros((len(self.values), len(codes)), np.float32)
+        off = int(round((self.origin - rec_offset) * self.rate))
+        k = np.arange(len(probs)) - off
+        ok = (k >= 0) & (k < len(out))
+        out[k[ok]] = probs[ok]
+        self.density, self.density_codes = out, [int(c) for c in codes]
+        if not self.density_path:
+            base = self.path[:-len(".epochs.tsv")] if self.path.endswith(".epochs.tsv") else \
+                os.path.splitext(self.files[0].path)[0] if self.files else ""
+            self.density_path = base + "_density.bin" if base else ""
+        self.dirty = True
+
+    def density_bins(self, t0, t1, n):
+        """Hypnodensité moyennée en ~n cases sur [t0, t1] : [(début, fin, probabilités)]."""
+        if self.density is None or len(self.density) == 0:
+            return []
+        i0 = max(0, self._idx(t0))
+        i1 = min(len(self.density), self._idx(t1) + 1)
+        m = i1 - i0
+        if m <= 0:
+            return []
+        k = max(1, -(-m // max(1, int(n))))
+        nb = -(-m // k)
+        P = self.density[i0:i1]
+        if nb * k > m:
+            P = np.concatenate([P, np.repeat(P[-1:], nb * k - m, axis=0)])
+        P = P.reshape(nb, k, -1).mean(axis=1)
+        f = 1.0 / self.rate
+        return [(self.origin + (i0 + a * k) * f, self.origin + min(i1, i0 + (a + 1) * k) * f, P[a]) for a in range(nb)]
+
     def save(self):
         if not self.files:
             raise ValueError(f"Piste {self.name} : pas de fichier")
@@ -295,6 +344,10 @@ class EpochTrack(ScoringTrack):
             tmp = f.path + ".tmp"
             self.values[f.start:f.start + f.n].astype(self._np_dtype()).tofile(tmp)
             os.replace(tmp, f.path)
+        if self.density is not None and self.density_path:
+            tmp = self.density_path + ".tmp"
+            np.ascontiguousarray(self.density, dtype="<f4").tofile(tmp)
+            os.replace(tmp, self.density_path)
         if self.path:
             self.write_manifest()
         self.dirty = False
@@ -732,6 +785,16 @@ def load_epoch_manifest(path: str, rec_start: datetime | None, tz_hours=None) ->
         start = (dt - rec_start).total_seconds() if dt is not None and rec_start is not None else 0.0
         files.append((fp, start, dt))
     t.load_files(files)
+    dens, codes = meta.get("density", ""), meta.get("density_codes", "")
+    if dens and codes:
+        dp = os.path.normpath(os.path.join(d, dens.replace("/", os.sep)))
+        try:
+            cl = [int(c) for c in codes.split(",") if c.strip()]
+            raw = np.fromfile(dp, dtype="<f4")
+            if cl and len(raw) % len(cl) == 0:
+                t.density, t.density_codes, t.density_path = raw.reshape(-1, len(cl)).astype(np.float32), cl, dp
+        except (OSError, ValueError):
+            pass
     t.path, t.source, t.meta = os.path.abspath(path), meta.get("source", ""), _extra_meta(meta)
     t.recording = meta.get("recording", "")
     return t
