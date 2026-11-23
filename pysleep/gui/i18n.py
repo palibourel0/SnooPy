@@ -340,6 +340,8 @@ EN = {
     "existe déjà. Le remplacer ?": "already exists. Replace it?",
     "Aucun fichier .bin reconnu (…_Ephy_/_Aux_/_Imu_/_Oxym_AAAA-MM-JJ_hh-mm-ss-mmm.bin)":
         "No .bin file recognised (…_Ephy_/_Aux_/_Imu_/_Oxym_YYYY-MM-DD_hh-mm-ss-mmm.bin)",
+    "Aucun fichier .bin reconnu ([préfixe_]Ephy/Aux/Imu/Oxym_AAAA-MM-JJ_hh-mm-ss-mmm.bin)":
+        "No .bin file recognised ([prefix_]Ephy/Aux/Imu/Oxym_YYYY-MM-DD_hh-mm-ss-mmm.bin)",
     "Convertir d'anciens EXP (v1) en v2…": "Convert old EXP (v1) to v2…", "Signaux": "Signals",
     "États de la piste active…": "States of the active track…",
     "Gestionnaire des pistes d'événements…": "Event track manager…",
@@ -870,6 +872,33 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     # import de pistes PySleep (TSV)
     "Piste PySleep (.events.tsv / .markers.tsv)…": "PySleep track (.events.tsv / .markers.tsv)…",
     "Importer une piste PySleep": "Import a PySleep track",
+    "SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt)…": "SleepWorks / NeuroWorks (hypnogram .csv, events .txt)…",
+    "Importer un scorage SleepWorks / NeuroWorks": "Import a SleepWorks / NeuroWorks scoring",
+    "SleepWorks (*_hypno.csv *_events.txt *.csv *.txt);;Tous (*.*)": "SleepWorks (*_hypno.csv *_events.txt *.csv *.txt);;All (*.*)",
+    "Importer aussi": "Also import",
+    "Importer aussi les fichiers voisins de même préfixe": "Also import the neighbouring files with the same prefix",
+    "aucun recouvrement (vérifiez la date)": "no overlap (check the date)",
+    "scorages dans l’enregistrement": "scorings in the recording",
+    "Sans recouvrement avec l’enregistrement": "No overlap with the recording",
+    "Importer quand même ?": "Import anyway?",
+    "Tous les scorages vont dans les mêmes pistes (un hypnogramme, une piste d'événements). Heures murales placées à l'heure de l'enregistrement (passage de minuit suivi). « ? » / « NE » = non scoré. Nouvelles pistes ; les fichiers SleepWorks ne sont pas modifiés.":
+        "All scorings go into the same tracks (one hypnogram, one event track). Wall-clock times placed at the recording's time (midnight crossing followed). “?” / “NE” = not scored. New tracks; the SleepWorks files are not modified.",
+    "époques de": "epochs of",
+    "Nom de la piste d'hypnogramme": "Hypnogram track name",
+    "avec durée": "with a duration",
+    "Nom de la piste d'événements": "Event track name",
+    "Notes sans durée (début, fin, analyseur…) en piste de marqueurs": "Notes without duration (start, end, analyser…) as a marker track",
+    "Date de la 1re heure": "Date of the first time",
+    "Recouvrement": "Overlap",
+    "Heures murales placées à l'heure de l'enregistrement (passage de minuit suivi). « ? » / « NE » = non scoré. Nouvelles pistes ; les fichiers SleepWorks ne sont pas modifiés.":
+        "Wall-clock times placed at the recording's time (midnight crossing followed). “?” / “NE” = not scored. New tracks; the SleepWorks files are not modified.",
+    "aucun recouvrement avec l'enregistrement (vérifiez la date)": "no overlap with the recording (check the date)",
+    "dans l'enregistrement": "in the recording",
+    "Aucun recouvrement avec l'enregistrement : importer quand même ?": "No overlap with the recording: import anyway?",
+    "scorées": "scored",
+    "d'après « Date de création » du fichier d'événements": "from the “creation date” of the events file",
+    "pas de date dans le fichier : jour le plus proche du début de l'enregistrement": "no date in the file: day closest to the recording start",
+    "Date inconnue : l'enregistrement n'a pas d'heure de début.": "Unknown date: the recording has no start time.",
     "Pistes PySleep (hypnogrammes, événements, marqueurs)…": "PySleep tracks (hypnograms, events, markers)…",
     "Pistes PySleep (*.epochs.tsv *.events.tsv *.markers.tsv *.tsv);;Tous (*.*)":
         "PySleep tracks (*.epochs.tsv *.events.tsv *.markers.tsv *.tsv);;All (*.*)",
@@ -940,6 +969,17 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
         'Accelerometer and magnetometer: offset and gain per axis (and axis alignment when the orientations allow it), robust regression on the sphere. Calibration file: still positions detected (multi-position method) and full gyroscope (offset, gains, axes) from the rotations between positions. Collected data: accelerometer at still moments, balanced orientations; gyroscope: offset (median at still moments).',
     'géométrique : offset + gain + alignement des axes': 'geometric: offset + gain + axis alignment',
     'Statique : offset + gain par axe (min / max)': 'Static: offset + gain per axis (min / max)',
+    'accéléromètre : tout le signal (médianes sur 1 s)': 'accelerometer: whole signal (1-s medians)',
+    '2D': '2D', '3D': '3D', 'Brut': 'Raw', 'Calibré': 'Calibrated', 'Sphère visée': 'Target sphere',
+    'Vue initiale': 'Reset view',
+    'Clic gauche : tourner · molette : zoom · clic milieu (ou Ctrl + clic) : déplacer':
+        'Left click: rotate · wheel: zoom · middle click (or Ctrl + click): pan',
+    'Vue 3D indisponible (OpenGL)': '3D view unavailable (OpenGL)',
+    'positions immobiles (gyroscope)': 'still positions (gyroscope)',
+    "• Statique : un offset et un gain par axe, comme avec le min et le max de chaque axe. Accéléromètre : moments calmes seulement (positions immobiles d'un fichier de calibration) ; magnétomètre : tout le signal.\n• Dynamique : ellipsoïde (Merayo) affiné ; corrige en plus l'alignement des axes. Tout le signal, accéléromètre compris (lissé : médianes sur 1 s contre les à-coups des rotations). Il faut avoir tourné le boîtier dans presque toutes les directions.\nDans les deux cas : signal lissé (médianes sur 1 s), points aberrants retirés ; gyroscope : phases immobiles seulement.":
+        '• Static: one offset and one gain per axis, as with the min and max of each axis. Accelerometer: calm moments only (still positions of a calibration file); magnetometer: whole signal.\n• Dynamic: refined ellipsoid (Merayo); also corrects axis alignment. Whole signal, accelerometer included (smoothed: 1-s medians against the jolts of rotations). The device must have been turned in almost every direction.\nIn both cases: smoothed signal (1-s medians), outliers removed; gyroscope: still phases only.',
+    "Accéléromètre et magnétomètre : calibration statique (offset + gain par axe) ou dynamique (ellipsoïde, avec l'alignement des axes). Fichier de calibration : positions immobiles détectées (méthode multi-positions) et gyroscope complet (offset, gains, axes) d'après les rotations entre positions. Accéléromètre : moments calmes (statique) ou tout le signal (dynamique) ; magnétomètre : tout le signal ; orientations équilibrées ; gyroscope : offset (médiane aux moments immobiles).":
+        'Accelerometer and magnetometer: static calibration (offset + gain per axis) or dynamic (ellipsoid, with axis alignment). Calibration file: still positions detected (multi-position method) and full gyroscope (offset, gains, axes) from the rotations between positions. Accelerometer: calm moments (static) or whole signal (dynamic); magnetometer: whole signal; balanced orientations; gyroscope: offset (median at still moments).',
     'Dynamique : ellipsoïde (Merayo)': 'Dynamic: ellipsoid (Merayo)',
     'statique : offset + gain par axe': 'static: offset + gain per axis',
     'statique : offset + gain par axe (positions immobiles)': 'static: offset + gain per axis (still positions)',

@@ -172,7 +172,7 @@ def _plan_existing(plan, rec, groups, cfg, files):
         for s in g.segments:
             m = FILE_RE.match(os.path.basename(s.path))
             if m:
-                prefixes.setdefault(k, set()).add(m.group("prefix"))
+                prefixes.setdefault(k, set()).add(m.group("prefix") or "")
     bad = set()
     for p, fn, t in files:
         if t is None:
@@ -190,8 +190,8 @@ def _plan_existing(plan, rec, groups, cfg, files):
             continue
         ts, n = r
         m = FILE_RE.match(fn)
-        if m and t in prefixes and m.group("prefix") not in prefixes[t]:
-            plan.warnings.append(f"{fn} : préfixe « {m.group('prefix')} » différent de celui de l'enregistrement "
+        if m and t in prefixes and (m.group("prefix") or "") not in prefixes[t]:
+            plan.warnings.append(f"{fn} : préfixe « {m.group('prefix') or ''} » différent de celui de l'enregistrement "
                                  f"(« {', '.join(sorted(prefixes[t]))} ») : autre animal ?")
         b = NewBin(p, g.name, ts, n / g.fs, n)
         ov = _overlaps(g, ts, ts + timedelta(seconds=b.duration))

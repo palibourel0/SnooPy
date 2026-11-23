@@ -198,7 +198,7 @@ class ImportDialog(QDialog):
                     self.table.setItem(r, col, QTableWidgetItem(v))
             msg += self.plan.warnings
             if not self.plan.groups:
-                msg.append(tr("Aucun fichier .bin reconnu (…_Ephy_/_Aux_/_Imu_/_Oxym_AAAA-MM-JJ_hh-mm-ss-mmm.bin)"))
+                msg.append(tr("Aucun fichier .bin reconnu ([préfixe_]Ephy/Aux/Imu/Oxym_AAAA-MM-JJ_hh-mm-ss-mmm.bin)"))
             self._propose_out()
         self.warn.setText("\n".join(msg))
         self.b_ok.setEnabled(bool(self.plan and self.plan.groups))
