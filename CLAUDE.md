@@ -107,4 +107,14 @@ mettre à jour. Quand il le demande :
   sur les plages non couvertes. Décalage entre enregistreurs : recalage du groupe.
 - **Calibration IMU** (`pysleep/analysis/imucalib.py`, Outils ▸ Calibration IMU) : jamais
   de modification des données ; la calibration (.pscalib) crée des voies dérivées « … cal »
-  (spec `imucal`).
+  (spec `imucal`). Deux méthodes seulement (accéléromètre / magnétomètre), gains toujours
+  par axe : **Statique** (offset + gain par axe ; accéléromètre : moments calmes / positions
+  immobiles ; magnétomètre : tout le signal) et **Dynamique** (ellipsoïde Merayo affiné,
+  alignement des axes ; TOUT le signal, accéléromètre compris). Lissage : médianes sur 1 s
+  (glissantes pour un fichier court : beaucoup de points), aberrants (> 5 σ robustes)
+  retirés. Gyroscope : phases immobiles seulement. Vue 3D (OpenGL) dans la fenêtre.
+- **Import SleepWorks / NeuroWorks** (`pysleep/io/sleepworks.py`, Scorage ▸ Importer) :
+  `_hypno.csv` + `_events.txt` (UTF-16) appariés par préfixe ; plusieurs jours réunis dans
+  UNE piste d'hypnogramme et UNE piste d'événements ; date tirée de « Date de création ».
+- **Import Phynitty** : préfixe des .bin facultatif (`EPHY_<date>.bin`) ; `CFG_<date>.csv`
+  du boîtier accepté.

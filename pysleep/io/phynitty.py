@@ -22,8 +22,10 @@ from datetime import datetime
 from .binfile import BYTES
 from .exp import _rel, format_tstart
 
-FILE_RE = re.compile(r"^(?P<prefix>.*?)_(?P<group>ephy|aux|imu|oxym)_(?P<ts>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3})\.bin$",
-                     re.IGNORECASE)
+# préfixe facultatif : certains boîtiers écrivent EPHY_<date>.bin sans nom d'animal
+FILE_RE = re.compile(r"^(?:(?P<prefix>.*?)_)?(?P<group>ephy|aux|imu|oxym)_(?P<ts>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3})"
+                     r"\.bin$", re.IGNORECASE)
+GENERIC_DIRS = {"raw", "data", "bin", "logger", "recordings", "records"}
 TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})-(\d{3})")
 GROUP_NAMES = {"ephy": "Ephy", "aux": "Aux", "imu": "Imu", "oxym": "Oxym"}
 ACC_RANGE = {3: 4, 5: 8, 8: 16, 12: 32}                       # code -> plage totale (g)
@@ -181,7 +183,7 @@ def find_cfg(folder) -> str | None:
         c = sorted(glob.glob(os.path.join(d, "*.cfg")))
         if c:
             return c[0]
-    c = sorted(glob.glob(os.path.join(folder, "*_CFG_*.csv")))
+    c = sorted(glob.glob(os.path.join(folder, "*_CFG_*.csv")) + glob.glob(os.path.join(folder, "CFG_*.csv")))
     return c[0] if c else None
 
 
@@ -203,7 +205,7 @@ def scan_folder(folder) -> dict[str, list[BinFile]]:
                 continue
             g = GROUP_NAMES[m.group("group").lower()]
             out.setdefault(g, []).append(BinFile(os.path.join(root, fn), g, parse_timestamp(m.group("ts")),
-                                                 m.group("prefix")))
+                                                 m.group("prefix") or ""))
         break                                                    # pas de récursion (dossier choisi uniquement)
     for v in out.values():
         v.sort(key=lambda b: b.tstart)
@@ -261,6 +263,11 @@ def plan_import(folder, cfg_path) -> ImportPlan:
     allf = [b for _g, fl in groups for b in fl]
     start = min((b.tstart for b in allf), default=None)
     prefix = allf[0].prefix if allf else "import"
+    if allf and not prefix:                          # fichiers sans préfixe : nom du dossier (ou de son parent)
+        d = os.path.abspath(folder)
+        while os.path.basename(d).lower() in GENERIC_DIRS and os.path.dirname(d) != d:
+            d = os.path.dirname(d)
+        prefix = os.path.basename(d).replace(" ", "_") or "import"
     return ImportPlan(groups, warnings, start, prefix)
 
 

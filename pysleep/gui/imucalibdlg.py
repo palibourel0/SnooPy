@@ -10,11 +10,11 @@ import re
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
                                QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QMessageBox, QProgressDialog, QPushButton, QRadioButton, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+                               QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from ..analysis import imucalib as C
 from .i18n import tr
@@ -90,10 +90,14 @@ class ImuCalibrationDialog(QDialog):
             grid.addWidget(QLabel(f"<b>{ax}</b>"), 0, c, Qt.AlignCenter)
         grid.addWidget(QLabel(f"<b>{tr('Méthode')}</b>"), 0, 4, Qt.AlignCenter)
         tip_ellip = tr(
-            "• Statique : un offset et un gain par axe, comme avec le min et le max de chaque axe "
-            "(boîtier posé sur ses faces), mais ajustés sur tous les points, points aberrants retirés.\n"
-            "• Dynamique : ellipsoïde (Merayo) affiné, points aberrants retirés ; corrige en plus "
-            "l'alignement des axes. Il faut avoir tourné le boîtier dans presque toutes les directions.")
+            "• Statique : un offset et un gain par axe, comme avec le min et le max de chaque axe. "
+            "Accéléromètre : moments calmes seulement (positions immobiles d'un fichier de calibration) ; "
+            "magnétomètre : tout le signal.\n"
+            "• Dynamique : ellipsoïde (Merayo) affiné ; corrige en plus l'alignement des axes. Tout le signal, "
+            "accéléromètre compris (lissé : médianes sur 1 s contre les à-coups des rotations). Il faut avoir "
+            "tourné le boîtier dans presque toutes les directions.\n"
+            "Dans les deux cas : signal lissé (médianes sur 1 s), points aberrants retirés ; gyroscope : "
+            "phases immobiles seulement.")
         tip_gyro = tr("Automatique : offset + gains + axes d'après les rotations entre positions immobiles "
                       "(fichier de calibration, ≥ 12 positions), sinon offset seul (médiane aux moments immobiles).")
         self.use, self.combos, self.methods = {}, {}, {}
@@ -173,7 +177,31 @@ class ImuCalibrationDialog(QDialog):
         legend.setStyleSheet(css("color:#7f88b5;"))
         sh.addWidget(legend, 1)
         l3.addLayout(sh)
-        l3.addWidget(pw, 1)
+        # 2D (norme + projections) / 3D (à tourner à la souris ; créée au premier affichage)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(pw, tr("2D"))
+        self.w3d = QWidget()
+        v3 = QVBoxLayout(self.w3d)
+        v3.setContentsMargins(0, 0, 0, 0)
+        row3 = QHBoxLayout()
+        self.show_raw3 = QCheckBox(tr("Brut"))
+        self.show_cal3 = QCheckBox(tr("Calibré"))
+        self.show_sph3 = QCheckBox(tr("Sphère visée"))
+        for cb in (self.show_raw3, self.show_cal3, self.show_sph3):
+            cb.setChecked(True)
+            cb.toggled.connect(self._plot3d)
+            row3.addWidget(cb)
+        b_reset = QPushButton(tr("Vue initiale"))
+        b_reset.clicked.connect(lambda: self._plot3d(reset=True))
+        row3.addWidget(b_reset)
+        h3 = QLabel(tr("Clic gauche : tourner · molette : zoom · clic milieu (ou Ctrl + clic) : déplacer"))
+        h3.setStyleSheet(css("color:#7f88b5;"))
+        row3.addWidget(h3, 1)
+        v3.addLayout(row3)
+        self.gl = None
+        self.tabs.addTab(self.w3d, tr("3D"))
+        self.tabs.currentChanged.connect(lambda i: self._plot3d() if i == 1 else None)
+        l3.addWidget(self.tabs, 1)
         l3.addWidget(self.msg)
 
         # --- boutons
@@ -198,8 +226,9 @@ class ImuCalibrationDialog(QDialog):
         note = QLabel(tr("Accéléromètre et magnétomètre : calibration statique (offset + gain par axe) ou "
                          "dynamique (ellipsoïde, avec l'alignement des axes). Fichier de calibration : positions "
                          "immobiles détectées (méthode multi-positions) et gyroscope complet (offset, gains, axes) "
-                         "d'après les rotations entre positions. Données collectées : accéléromètre aux moments immobiles, orientations "
-                         "équilibrées ; gyroscope : offset (médiane aux moments immobiles)."))
+                         "d'après les rotations entre positions. Accéléromètre : moments calmes (statique) ou tout "
+                         "le signal (dynamique) ; magnétomètre : tout le signal ; orientations équilibrées ; "
+                         "gyroscope : offset (médiane aux moments immobiles)."))
         note.setWordWrap(True)
         note.setStyleSheet(css("color:#7f88b5;"))
 
@@ -339,7 +368,11 @@ class ImuCalibrationDialog(QDialog):
         # graphes : les points réellement utilisés par le calcul (pas de 2e lecture du fichier)
         self.points = dict(info.get("points", {}))
         extra = f" · {tr('moments immobiles')} : {100 * info['still_fraction']:.0f} %" if "still_fraction" in info else ""
-        if "positions" in info:
+        if info.get("acc_all"):
+            extra = f" · {tr('accéléromètre : tout le signal (médianes sur 1 s)')}"
+            if "positions" in info:
+                extra += f" · {info['positions']} {tr('positions immobiles (gyroscope)')}"
+        elif "positions" in info:
             extra = f" · {info['positions']} {tr('positions immobiles (méthode multi-positions)')}"
         elif self.r_file.isChecked():
             extra += f" · {tr('pas assez de positions immobiles nettes : méthode par fenêtres')}"
@@ -445,15 +478,112 @@ class ImuCalibrationDialog(QDialog):
                 if k == "mag" and cal.norm:
                     raw = raw * cal.norm / (np.median(np.linalg.norm(raw, axis=1)) or 1)
                 w = cal.apply(pts)
-                p.plot(raw[:, a], raw[:, b], pen=None, symbol="o", symbolSize=3,
-                       symbolBrush=pg.mkBrush(150, 150, 160, 90), symbolPen=None)
-                p.plot(w[:, a], w[:, b], pen=None, symbol="o", symbolSize=3,
-                       symbolBrush=pg.mkBrush(col), symbolPen=None)
+                # beaucoup de points : petits et transparents (la densité reste lisible)
+                sz = 3 if len(pts) <= 5000 else 2
+                al = 90 if len(pts) <= 5000 else 40
+                cc = pg.mkColor(col)
+                cc.setAlpha(255 if len(pts) <= 5000 else 110)
+                p.plot(raw[:, a], raw[:, b], pen=None, symbol="o", symbolSize=sz,
+                       symbolBrush=pg.mkBrush(150, 150, 160, al), symbolPen=None)
+                p.plot(w[:, a], w[:, b], pen=None, symbol="o", symbolSize=sz,
+                       symbolBrush=pg.mkBrush(cc), symbolPen=None)
             if posn is not None and len(posn):
                 wp = cal.apply(posn)
                 p.plot(wp[:, a], wp[:, b], pen=None, symbol="o", symbolSize=9,
                        symbolBrush=pg.mkBrush(col), symbolPen=pg.mkPen("w", width=1))
             p.plot(cal.norm * np.cos(th), cal.norm * np.sin(th), pen=pg.mkPen(ink("#9ece6a"), width=1.5))
+        if self.tabs.currentIndex() == 1:
+            self._plot3d()
+
+    # ------------------------------------------------------------------ 3D
+    def _make_gl(self):
+        """Vue 3D (OpenGL) créée au premier affichage ; message à la place si OpenGL manque."""
+        try:
+            import pyqtgraph.opengl as gl
+            w = gl.GLViewWidget()
+            w.setBackgroundColor(self.palette().color(self.backgroundRole()))
+            w.setMinimumHeight(260)
+        except Exception as e:      # noqa: BLE001
+            w, gl = QLabel(f"{tr('Vue 3D indisponible (OpenGL)')} : {e}"), None
+        self.w3d.layout().addWidget(w, 1)
+        self.gl, self._gl_mod, self._gl_items, self._gl_norm = w, gl, [], None
+
+    def _plot3d(self, *_, reset=False):
+        if self.tabs.currentIndex() != 1:
+            return
+        if self.gl is None:
+            self._make_gl()
+        gl = self._gl_mod
+        if gl is None:
+            return
+        for it in self._gl_items:
+            self.gl.removeItem(it)
+        self._gl_items = []
+        k = self.show_sensor.currentData()
+        if k not in self.cals:
+            return
+        cal = self.cals[k]
+        nrm = float(cal.norm or 1.0)
+        pts = self.points.get(k)
+        posn = self.points.get(f"{k}_positions")
+        col = pg.mkColor(ink("#ff9e64") if k == "acc" else ink("#7aa2f7"))
+        rgba = np.array(col.getRgbF(), np.float32)
+
+        def add(it):
+            self.gl.addItem(it)
+            self._gl_items.append(it)
+        many = pts is not None and len(pts) > 5000
+        sz = 2.5 if many else 4.0
+        if pts is not None and len(pts):
+            if self.show_raw3.isChecked():
+                raw = pts - np.asarray(cal.offset)                     # brut centré, même échelle que la 2D
+                if k == "mag" and cal.norm:
+                    raw = raw * nrm / (np.median(np.linalg.norm(raw, axis=1)) or 1)
+                add(gl.GLScatterPlotItem(pos=raw.astype(np.float32), size=sz, pxMode=True,
+                                         color=(0.6, 0.6, 0.65, 0.25 if many else 0.5)))
+            if self.show_cal3.isChecked():
+                c = rgba.copy()
+                c[3] = 0.55 if many else 1.0
+                add(gl.GLScatterPlotItem(pos=cal.apply(pts).astype(np.float32), size=sz, pxMode=True,
+                                         color=tuple(c)))
+        if posn is not None and len(posn) and self.show_cal3.isChecked():
+            add(gl.GLScatterPlotItem(pos=cal.apply(posn).astype(np.float32), size=11, pxMode=True,
+                                     color=(1, 1, 1, 1)))
+        if self.show_sph3.isChecked():                              # sphère visée : méridiens et parallèles
+            g = pg.mkColor(ink("#9ece6a")).getRgbF()
+            t = np.linspace(0, 2 * np.pi, 120)
+            for lat in np.radians([-60, -30, 0, 30, 60]):
+                pos = np.c_[np.cos(lat) * np.cos(t), np.cos(lat) * np.sin(t), np.full_like(t, np.sin(lat))] * nrm
+                add(gl.GLLinePlotItem(pos=pos.astype(np.float32), color=(*g[:3], 0.45 if lat else 0.8), width=1,
+                                      antialias=True))
+            for lon in np.radians(np.arange(0, 180, 30)):
+                pos = np.c_[np.cos(t) * np.cos(lon), np.cos(t) * np.sin(lon), np.sin(t)] * nrm
+                add(gl.GLLinePlotItem(pos=pos.astype(np.float32), color=(*g[:3], 0.45), width=1, antialias=True))
+        # axes X (rouge), Y (vert), Z (bleu), un peu plus longs que la sphère, avec leur nom
+        for i, c in enumerate(((1, .35, .35, 1), (.4, .9, .4, 1), (.45, .6, 1, 1))):
+            e = np.zeros((2, 3), np.float32)
+            e[1, i] = 1.3 * nrm
+            add(gl.GLLinePlotItem(pos=e, color=c, width=2, antialias=True))
+            try:
+                add(gl.GLTextItem(pos=e[1] * 1.05, text=AXES[i], color=tuple(int(255 * x) for x in c)))
+            except Exception:       # noqa: BLE001  (anciennes versions de pyqtgraph : pas de texte)
+                pass
+        if reset or self._gl_norm != nrm:                           # caméra : la sphère entière en vue
+            self._gl_norm = nrm
+            self._fit_camera()
+            QTimer.singleShot(60, self._fit_camera)                 # une fois la vue à sa taille réelle
+        self.gl.update()
+
+    def _fit_camera(self):
+        """Recul de la caméra pour voir toute la sphère (champ de vision horizontal : une vue
+        large et basse demande de reculer d'autant)."""
+        if self._gl_mod is None or self._gl_norm is None:
+            return
+        fov = np.radians(float(self.gl.opts.get("fov", 60)))
+        aspect = max(1.0, self.gl.width() / max(1, self.gl.height()))
+        self.gl.setCameraPosition(distance=1.45 * self._gl_norm / np.tan(fov / 2) * aspect, elevation=20, azimuth=45)
+        self.gl.opts["center"] = pg.Vector(0, 0, 0)
+        self.gl.update()
 
     # ------------------------------------------------------------------ fichiers
     def save(self):

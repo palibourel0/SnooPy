@@ -414,6 +414,32 @@ def window_stats(channels, t0=0.0, t1=None, win=WIN_S, block_s=3600.0, cancel=No
     return np.concatenate(meds), np.concatenate(sds), np.concatenate(ts)
 
 
+DENSE_POINTS = 20000                # fichier court : médiane glissante (1 s) échantillonnée pour ~ autant de points
+
+
+def dense_medians(channels, t0, t1, win_t, win=WIN_S, target=DENSE_POINTS):
+    """Fichier court : médiane GLISSANTE sur `win` s (même lissage que les fenêtres), prise
+    tous les `hop` échantillons pour obtenir ~`target` points (au moins 1 échantillon). Sans
+    objet si les fenêtres de 1 s suffisent (None). Renvoie (points (n, 3), indice de la
+    fenêtre de 1 s qui contient chaque point, pour lui appliquer la même sélection)."""
+    if len(win_t) == 0:
+        return None
+    fs = channels[0].fs
+    n_tot = min(c.n_samples for c in channels)
+    s0 = max(0, int(t0 * fs))
+    s1 = n_tot if t1 is None else min(n_tot, int(t1 * fs))
+    w = max(1, int(round(win * fs)))
+    hop = max(1, int((s1 - s0) // target))
+    if hop >= w or s1 - s0 < 2 * w:
+        return None
+    from scipy.ndimage import median_filter
+    Y = np.stack([np.asarray(c.read(s0, s1), np.float64) for c in channels], axis=-1)
+    M = median_filter(Y, size=(w, 1), mode="nearest")[w // 2: len(Y) - w // 2: hop]
+    t = (s0 + w // 2 + np.arange(len(M)) * hop + 0.5) / fs
+    k = np.clip(np.searchsorted(win_t - 0.5 * win, t, side="right") - 1, 0, len(win_t) - 1)
+    return M, k
+
+
 def still_windows(acc_sd, frac=0.3):
     """Fenêtres immobiles : les `frac` fenêtres où l'accéléromètre bouge le moins (seuil
     relatif à l'enregistrement, pas de valeur fixe)."""
@@ -427,7 +453,8 @@ def still_windows(acc_sd, frac=0.3):
 
 # ---------------------------------------------------------------------------
 # méthode multi-positions (Tedaldi et al. 2014) : fichier de calibration
-MIN_POSITIONS = 12                  # positions immobiles nécessaires (sinon méthode par fenêtres, comme SlipAnalysis)
+PLOT_POINTS = 40000                 # points affichés au plus par capteur (graphes ; le calcul les utilise tous)
+MIN_POSITIONS = 12                 # positions immobiles nécessaires (sinon méthode par fenêtres, comme SlipAnalysis)
 MAX_GAP_S = 60.0                    # rotation entre deux positions : au plus 60 s
 
 
@@ -541,40 +568,72 @@ def calibrate_recording(acc=None, mag=None, gyro=None, t0=0.0, t1=None, source="
             if progress is not None:
                 progress((i + f) / len(sensors))
         stats[k] = window_stats(ch, t0, t1, cancel=cancel, progress=prog)
+    # fichier court (calibration de quelques minutes) : points de l'ajustement pris sur la
+    # médiane glissante plutôt qu'un par seconde ; la sélection (calme / tout) suit les fenêtres
+    dense = {}
+    for k, ch in (("acc", acc), ("mag", mag)):
+        if k in stats and not (cancel is not None and cancel()):
+            d = dense_medians(ch, t0, t1, stats[k][2])
+            if d is not None:
+                ok = np.isfinite(stats[k][0][d[1]]).all(axis=1)          # pas les trous (fenêtres plates)
+                dense[k] = (d[0][ok], d[1][ok])
+
+    def fit_points(k, sel):
+        """Points de l'ajustement : médianes des fenêtres `sel` (masque), ou les points
+        denses qui tombent dans ces fenêtres."""
+        med = stats[k][0]
+        if k in dense:
+            D, idx = dense[k]
+            return D[sel[idx]]
+        return med[sel]
     still = None
     positions = None
     pts = {}                                          # points réellement utilisés (graphes)
     if "acc" in stats:
         med, sd, ta = stats["acc"]
+        # méthode dynamique (ellipsoïde) : TOUT le signal, lissé (médianes sur 1 s : pas d'à-coups
+        # des rotations), points aberrants retirés ensuite ; statique : moments calmes seulement
+        dynamic = meth("acc") in ("dynamic", "full", "algebraic")
         if source == "file":                          # multi-positions (Tedaldi), si assez de positions
             iv = static_intervals(sd, ta)
             if len(iv) >= MIN_POSITIONS:
                 means = np.array([np.median(med[a:b + 1], axis=0) for a, b in iv])
-                try:
-                    out["acc"] = calibrate_ellipsoid(means, "acc", [c.name for c in acc], 1.0, "g", positions=True,
-                                                     method=meth("acc"))
+                if dynamic:                           # positions : seulement pour le gyroscope
                     positions = (iv, means, ta)
                     info["positions"] = len(iv)
-                    # graphes : les fenêtres des positions immobiles (pas celles des rotations)
-                    pts["acc"] = med[np.concatenate([np.arange(a, b + 1) for a, b in iv])]
                     pts["acc_positions"] = means
-                except ValueError:
-                    pass
+                else:
+                    try:
+                        out["acc"] = calibrate_ellipsoid(means, "acc", [c.name for c in acc], 1.0, "g",
+                                                         positions=True, method=meth("acc"))
+                        positions = (iv, means, ta)
+                        info["positions"] = len(iv)
+                        # graphes : les fenêtres des positions immobiles (pas celles des rotations)
+                        pts["acc"] = med[np.concatenate([np.arange(a, b + 1) for a, b in iv])]
+                        pts["acc_positions"] = means
+                    except ValueError:
+                        pass
         if "acc" not in out:
-            # moins de 12 positions nettes, ou données collectées : les 30 % de fenêtres les plus
-            # calmes (validation croisée sur un fichier de calibration réel : 30 % < 60 % < 9 positions)
+            # statique (moins de 12 positions nettes, ou données collectées) : les 30 % de fenêtres
+            # les plus calmes (validation croisée sur un fichier de calibration réel : 30 % < 60 %
+            # < 9 positions) ; ces fenêtres servent aussi à l'offset du gyroscope
             still = still_windows(sd, 0.3)
             info["still_fraction"] = float(still.mean()) if len(still) else 0.0
-            out["acc"] = calibrate_ellipsoid(med[still], "acc", [c.name for c in acc], 1.0, "g", method=meth("acc"))
-            pts["acc"] = med[still]
+            sel = np.all(np.isfinite(med), axis=1) if dynamic else still
+            info["acc_all"] = bool(dynamic)
+            X = fit_points("acc", sel)
+            out["acc"] = calibrate_ellipsoid(X, "acc", [c.name for c in acc], 1.0, "g", method=meth("acc"))
+            pts["acc"] = X
     if "mag" in stats:
         med, _sd, _t = stats["mag"]
-        out["mag"] = calibrate_ellipsoid(med, "mag", [c.name for c in mag], float(mag_norm), mag_unit,
+        X = fit_points("mag", np.all(np.isfinite(med), axis=1))
+        out["mag"] = calibrate_ellipsoid(X, "mag", [c.name for c in mag], float(mag_norm), mag_unit,
                                          method=meth("mag"))
-        pts["mag"] = med
-    for k, v in pts.items():                          # au plus 4000 points par graphe
+        pts["mag"] = X
+    info["dense"] = sorted(dense)
+    for k, v in pts.items():                          # au plus PLOT_POINTS points par graphe
         v = v[np.all(np.isfinite(v), axis=1)]
-        pts[k] = v[:: max(1, len(v) // 4000)]
+        pts[k] = v[:: max(1, -(-len(v) // PLOT_POINTS))]
     info["points"] = pts
     full_gyro = meth("gyro") != "offset"            # « offset » : offset seul même avec des positions
     if ("gyro" in stats and full_gyro and positions is not None

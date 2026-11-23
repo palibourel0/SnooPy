@@ -190,6 +190,23 @@ def test_method_per_sensor():
     assert res["gyro"].method.startswith("offset + gains + axes")       # gyroscope : automatique
 
 
+def test_dynamic_accelerometer_uses_whole_signal():
+    """Dynamique : l'accéléromètre utilise tout le signal (rotations comprises) ; statique : les
+    positions immobiles. Le gyroscope reste calibré sur les phases immobiles."""
+    acc, gyro, _Mg, bias = _calibration_session()
+    sta = C.calibrate_recording(acc, None, gyro, source="file", method={"acc": "static", "gyro": "offset"})
+    dyn = C.calibrate_recording(acc, None, gyro, source="file", method={"acc": "dynamic", "gyro": "offset"})
+    assert not sta["info"].get("acc_all") and dyn["info"]["acc_all"]
+    # fichier court (~2 min) : médiane glissante, bien plus d'un point par seconde
+    assert dyn["info"]["dense"] == ["acc"] and dyn["acc"].n_points + dyn["acc"].n_outliers > 5 * 142
+    assert dyn["acc"].n_points + dyn["acc"].n_outliers > 3 * sta["acc"].n_points      # fenêtres de rotation aussi
+    assert dyn["acc"].method == C.MODELS["full"] and dyn["acc"].error_after < 1.0
+    for r in (sta, dyn):
+        np.testing.assert_allclose(r["gyro"].offset, bias, atol=0.1)
+    full = C.calibrate_recording(acc, None, gyro, source="file", method={"acc": "dynamic"})
+    assert full["gyro"].method.startswith("offset + gains + axes")      # positions toujours utilisées
+
+
 def test_load_rejects_other_files(tmp_path):
     p = tmp_path / "y.json"
     p.write_text("{}", encoding="utf-8")
