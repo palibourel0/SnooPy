@@ -185,6 +185,9 @@ def acquisition_range(channel) -> tuple[float, float] | None:
             return -180.0, 180.0
         if op == "pitch":
             return -90.0, 90.0
+        if op == "imucal" and float(spec.get("p", {}).get("norm", 0) or 0) > 0:   # voie calibrée : ±1,5 × norme
+            n = 1.5 * float(spec["p"]["norm"])
+            return -n, n
         if op == "instfreq":                     # fréquence instantanée : la bande du filtre (Hz)
             inner = spec["args"][0]
             p = inner.get("p", {}) if inner.get("op") == "filter" else {}

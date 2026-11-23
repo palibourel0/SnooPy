@@ -238,6 +238,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.close_act)
         m.aboutToShow.connect(lambda: self.close_act.setEnabled(self.ctx.rec is not None))
         m.addAction(self._act(tr("Importer (Phynitty : .bin + .cfg)…"), self.import_dialog, "Ctrl+I"))
+        m.addAction(self._act(tr("Ajouter des fichiers .bin à un .exp…"), self.append_bins_dialog))
         m.addAction(self._act(tr("Vidéos (ajouter / retirer)…"), self.add_videos_dialog))
         m.addAction(self._act(tr("Convertir d'anciens EXP (v1)…"), self.convert_dialog))
         self.recent_menu = m.addMenu(tr("Récents"))
@@ -396,7 +397,8 @@ class MainWindow(QMainWindow):
         im.setEnabled(self.ctx.rec is not None)
         im.addAction(tr("Hypnogramme (.exp)…"), lambda: sc.import_hypnogram(self))
         im.addAction(tr("Événements (.mat)…"), lambda: sc.import_events(self))
-        im.addAction(tr("Piste PySleep (.events.tsv / .markers.tsv)…"), lambda: sc.import_track_files(self))
+        im.addAction(tr("Pistes PySleep (hypnogrammes, événements, marqueurs)…"),
+                     lambda: sc.import_track_files(self))
         im.addAction(tr("Projet BORIS (.boris)…"), lambda: self._import_boris())
         im.addAction(tr("Événements BORIS (.csv)…"), lambda: __import__("pysleep.gui.boriscsvdlg", fromlist=["x"])
                      .import_boris_csv_dialog(sc, self))
@@ -436,6 +438,8 @@ class MainWindow(QMainWindow):
         a.setEnabled(self.ctx.rec is not None)
         m.addAction(tr("Scorage automatique…"), self.auto_scoring)
         m.addAction(tr("Détection des micro-éveils…"), self.micro_arousals)
+        m.addAction(tr("Calibration IMU…"),
+                    lambda: __import__("pysleep.gui.imucalibdlg", fromlist=["x"]).calibration_dialog(self.ctx, self))
         m.addSeparator()
         a = m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.open_sync)
         a.setEnabled(bool(self.ctx.rec is not None and self.ctx.rec.videos))
@@ -722,10 +726,41 @@ class MainWindow(QMainWindow):
     def import_dialog(self):
         from .importdlg import ImportDialog
         d = ImportDialog(self)
-        if d.exec() and d.result_path:
+        ok = d.exec()
+        if getattr(d, "want_append", False):             # « Ajouter à un .exp existant… »
+            self.append_bins_dialog(bin_dir=d.folder.text().strip())
+            return
+        if ok and d.result_path:
             self.statusBar().showMessage(f"{tr('Importé')} : {d.result_path}", 5000)
             if d.open_after.isChecked():
                 self.open_file(d.result_path)
+
+    def append_bins_dialog(self, bin_dir=""):
+        """Fichier ▸ Ajouter des fichiers .bin à un .exp (celui ouvert par défaut). L'enregistrement
+        ouvert est d'abord enregistré (scorage, vue), puis rouvert avec les nouveaux fichiers."""
+        from .appendbindlg import AppendBinDialog
+        rec = self.ctx.rec
+        cur = rec.path if rec is not None and rec.meta.get("format", "").startswith("exp") else ""
+        d = AppendBinDialog(cur, bin_dir, self)
+        is_open = lambda: bool(cur) and os.path.normcase(os.path.abspath(d.exp.text().strip())) \
+            == os.path.normcase(os.path.abspath(cur))                                    # noqa: E731
+        d.before_apply = lambda: (not is_open()) or (self._maybe_save_scoring() and (self.save_view() or True))
+        if not d.exec() or d.result is None:
+            return
+        _rec, bak, n_h = d.result
+        path = d.plan.exp_path
+        msg = f"{len(d.plan.items)} {tr('fichier(s) .bin ajouté(s)')}"
+        if n_h:
+            msg += f" ; {n_h} {tr('fichier(s) d’hypnogramme ajouté(s)')}"
+        if is_open():
+            for t in rec.tracks:                       # déjà enregistré : rien à redemander
+                t.dirty = False
+            rec._tracks_meta_changed = False
+            self.open_file(path, save_current=False)
+        elif QMessageBox.question(self, tr("Ajouter au .exp"), f"{msg}\n\n{tr('Ouvrir cet enregistrement ?')}") \
+                == QMessageBox.Yes:
+            self.open_file(path)
+        self.statusBar().showMessage(f"{msg} — {tr('copie de l’ancien .exp')} : {os.path.basename(bak)}", 8000)
 
     def convert_dialog(self, paths=None):
         """Pour chaque ancien .exp : une fenêtre propose quoi reprendre (hypnogramme,

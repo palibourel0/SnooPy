@@ -1,6 +1,6 @@
 # PySleep — Manuel d'utilisation
 
-*Version 0.9.2. Ce manuel suit le code : il est mis à jour à chaque changement de
+*Version 0.9.3. Ce manuel suit le code : il est mis à jour à chaque changement de
 fonctionnalité (voir « Mettre à jour ce manuel » à la fin). Les captures d'écran sont
 prises sur un vrai enregistrement (manchot, 26ses04 : EEG, EMG, ECG, accéléromètre,
 gyroscope, vidéo).*
@@ -35,7 +35,9 @@ construction s'arrête.
 |---|---|---|
 | `*.bin` + `*.cfg` | données brutes du logger (Phynitty) | l'enregistreur — **jamais modifiés** |
 | vidéos (`.avi`, `.mp4`…) + `_Timers.txt` | images et horodatage | la caméra — **jamais modifiées** |
-| `<nom>.exp` | description de l'enregistrement : groupes d'acquisition, voies, vidéos, fuseau horaire, recalages | import, Informations, Synchronisation |
+| `<nom>.exp` | description de l'enregistrement : groupes d'acquisition, voies, vidéos, fuseau horaire, recalages | import, ajout de .bin, Informations, Synchronisation |
+| `<nom>.exp.before_append_<date>.bak` | copie du `.exp` faite avant d'y ajouter des `.bin` | Fichier ▸ Ajouter des fichiers .bin à un .exp |
+| `*.pscalib` | une calibration IMU (accéléromètre, magnétomètre, gyroscope), réutilisable | Outils ▸ Calibration IMU |
 | `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | le scorage : une piste par fichier, avec ses états (`*_density.bin` : hypnodensité d'un scorage automatique) | Ctrl+S, sauvegarde automatique, outils de scorage automatique |
 | `<nom>_autoscored.exp` | un enregistrement scoré automatiquement dans un nouveau fichier (mêmes données) | Outils ▸ Scorage automatique |
 | `<nom>.pysleep` | l'analyse : ordre et réglages des voies, prétraitements, groupes d'affichage, lignes du navigateur, paires de synchronisation | automatique |
@@ -59,7 +61,8 @@ disposition des fenêtres et la position dans l'enregistrement sont propres à c
 - **Signaux** (au centre) : les voies empilées ; au-dessus, le **bandeau** (une ligne par
   hypnogramme, piste d'événements ou de marqueurs affichée en bandeau, dans l'ordre de la
   liste des pistes, **son nom à gauche**, coupé au milieu s'il est trop long) ; l'époque
-  courante encadrée en orange, l'échelle de chaque voie à droite.
+  courante encadrée en orange, l'échelle de chaque voie à droite (ses limites aux bords
+  exacts de la bande).
 - **Vidéo** et **Scorage** (*Scoring*, à droite).
 - **Navigateur** (en bas) : tout l'enregistrement.
 - **Barre d'état** (en bas) : fichier, nombre de groupes et de voies, durée, heure du
@@ -102,6 +105,40 @@ autre `.exp`. Réimporter les mêmes données propose de **remplacer** le `.exp`
 il garde alors son identifiant, donc le scorage déjà fait (`Events/`) et l'analyse
 (`.pysleep`) restent rattachés. Les réglages faits depuis dans *Informations sur
 l'enregistrement* et les recalages vidéo du `.exp` remplacé sont, eux, repris de zéro.
+Pour **compléter** un `.exp` déjà créé, voir ci-dessous.
+
+#### Ajouter des fichiers .bin à un .exp existant
+**Fichier ▸ Ajouter des fichiers .bin à un .exp…** (ou le bouton **Ajouter à un .exp
+existant…** de la fenêtre d'import) : le `.exp` ouvert est proposé ; *Ajouter…* choisit
+les `.bin`. Comme à l'import, l'heure de début de chaque fichier vient de son nom
+(`…_Imu_AAAA-MM-JJ_hh-mm-ss-mmm.bin`) et sa durée de sa taille. La **configuration des
+nouveaux fichiers** (`.cfg` / CSV) est cherchée dans leur dossier (ou son parent), sinon
+c'est celle de l'enregistrement ; on peut en choisir une autre.
+
+**Ranger les fichiers** :
+- **À la suite du groupe existant du même type** (enregistrement prolongé : sessions
+  suivantes) : chaque fichier est rangé par heure dans son groupe (Ephy, Aux, Imu, Oxym).
+  Refusés, avec un message : groupe absent, taille incompatible avec ses voies et son
+  type, configuration différente (fréquence, voies, type), fichier déjà présent,
+  **chevauchement** avec un fichier du groupe. Un autre préfixe (autre animal ?) est
+  seulement signalé.
+- **Dans un nouveau groupe** (autre enregistreur, enregistré **en même temps**) : un
+  groupe d'acquisition est créé avec la fréquence, les voies (et leurs noms) et le type de
+  la configuration ; son nom est proposé (« Imu 2 ») et modifiable. Chevaucher les autres
+  groupes est alors normal ; seuls les fichiers ajoutés ne doivent pas se chevaucher entre
+  eux. Ses voies s'ajoutent à la vue, à la suite des autres.
+
+Le nouveau groupe est **choisi automatiquement**, raison affichée, si la configuration
+diffère du groupe existant, si les fichiers le chevauchent dans le temps, ou s'il n'y a
+pas de groupe de ce type ; on peut toujours changer de choix. Un décalage d'horloge entre
+les deux enregistreurs se corrige ensuite par le **recalage** du groupe (navigateur : le
+déverrouiller puis glisser sa ligne, § 9).
+
+Les `.bin` ne sont ni copiés, ni déplacés, ni modifiés. Le `.exp` est réécrit après une
+copie `<nom>.exp.before_append_<date>.bak`. Les **hypnogrammes** sont prolongés sur les
+nouveaux fichiers (époques non scorées) ; le scorage déjà fait reste à la même heure.
+L'enregistrement ouvert est d'abord enregistré (scorage, vue), puis rouvert. Si les
+nouveaux fichiers commencent avant l'enregistrement, son début est avancé (signalé).
 
 ### 4.3 Convertir un ancien .exp (SlipAnalysis v1)
 **Fichier ▸ Convertir un ancien EXP (v1)…** : choisir ce que l'on reprend (vidéos,
@@ -368,7 +405,11 @@ transporter sur un autre PC.
 - **Hypnogramme (.exp)…** : hypnogrammes d'un autre `.exp` (SlipAnalysis). Option :
   enregistrer aussi ses états comme définition réutilisable (non cochée par défaut).
 - **Événements (.mat)…** : événements SlipAnalysis.
-- **Piste PySleep (.events.tsv / .markers.tsv)…** : piste d'un autre enregistrement.
+- **Pistes PySleep (hypnogrammes, événements, marqueurs)…** : pistes exportées
+  (§ 7.9) ou d'un autre enregistrement (`.epochs.tsv`, `.events.tsv`, `.markers.tsv`),
+  placées aux mêmes date et heure. Un hypnogramme devient une nouvelle piste de cet
+  enregistrement (sur sa grille, hypnodensité comprise) ; les fichiers d'origine ne sont
+  pas modifiés.
 - **Projet BORIS (.boris)…** : éthogramme → états ; comportements « State » →
   événements, « Point » → marqueurs ; « time offset » lu dans le fuseau choisi, décalage
   par observation. Les observations hors de l'enregistrement sont signalées.
@@ -382,9 +423,18 @@ transporter sur un autre PC.
   importée qu'une fois ; un fichier illisible est signalé et ignoré.
 
 ### 7.9 Exporter le scorage
-**Scorage ▸ Exporter ▸ Exporter les pistes…** (*Scoring ▸ Export ▸ Export tracks…*) : toutes les pistes
-cochées dans **un seul fichier CSV**, avec les colonnes des exports d'événements BORIS
-(*Behavior*, *Behavior type*, *Start (s)*, *Stop (s)*, *Start abs*, *Stop abs*…) :
+**Scorage ▸ Exporter ▸ Exporter les pistes…** (*Scoring ▸ Export ▸ Export tracks…*) : choix des
+pistes, puis du **format** :
+
+**Pistes PySleep** (par défaut) : une copie de chaque piste cochée, avec ses états et ses
+heures absolues, dans un dossier (`Export` à côté du `.exp` par défaut) : hypnogrammes
+(`.epochs.tsv` + `.H`, hypnodensité comprise), événements (`.events.tsv`), marqueurs
+(`.markers.tsv`). Rien n'est écrasé. Elles se relisent par *Importer ▸ Pistes PySleep*,
+sur cet enregistrement ou un autre.
+
+**CSV BORIS** : toutes les pistes cochées dans **un seul fichier CSV**, avec les colonnes
+des exports d'événements BORIS (*Behavior*, *Behavior type*, *Start (s)*, *Stop (s)*,
+*Start abs*, *Stop abs*…) :
 
 - **hypnogrammes** : une ligne par **épisode** (époques consécutives de même état
   regroupées), pas une ligne par époque ; colonne *Epochs* = nombre d'époques (une
@@ -687,6 +737,30 @@ micro-éveils à la main et comparer les deux pistes d'événements.
 
 **Résultat** : une piste d'événements (*Micro-arousals*) avec deux types indépendants
 (ils peuvent se chevaucher) : **Micro-arousal** et **Micro-movement**.
+
+### 10.6 Calibration IMU
+**Outils ▸ Calibration IMU…** : calibration de l'accéléromètre, du magnétomètre et du
+gyroscope (reprise de l'outil AccMagnCalibration de SlipAnalysis).
+
+1. **Données** : l'**enregistrement ouvert** (données collectées, sans phase de
+   calibration ; période choisie *de* … *à*) ou un **fichier de calibration** (`.exp` où
+   le boîtier a été tourné dans toutes les directions).
+2. **Voies** : les trois voies X, Y, Z de chaque capteur, devinées d'après leurs noms
+   (*AccX Onboard*, *MagnY*…) ; pour le magnétomètre, l'intensité du champ local (sinon
+   norme 1).
+3. **Calculer** : accéléromètre et magnétomètre ramenés d'un ellipsoïde à une sphère
+   (offset, gains, puis alignement des axes si assez d'orientations ont été vues) ;
+   gyroscope : offset (données collectées) ou calibration complète d'après les rotations
+   entre positions immobiles (fichier de calibration). Le tableau donne, par capteur,
+   la méthode, l'offset, les gains, la **couverture** (part des directions vues), l'écart à
+   la sphère et le nombre de points ; les graphiques montrent les mesures brutes (gris) et
+   calibrées (couleur). Avec les données collectées, l'accéléromètre n'est utilisé que
+   pendant les moments immobiles ; une faible couverture est signalée.
+
+**Enregistrer la calibration…** / **Charger une calibration…** : fichier `.pscalib`,
+réutilisable sur d'autres enregistrements. **Appliquer à l'enregistrement ouvert** crée
+des voies calibrées « … cal » (voies dérivées : les fichiers de données ne sont pas
+modifiés).
 
 ## 11. Générer une vidéo
 **Outils ▸ Générer une vidéo…** (équivalent de VideoGeneration de SlipAnalysis) :

@@ -1,0 +1,197 @@
+"""Calibration accéléromètre / magnétomètre (ellipsoïde) et gyroscope (offset)."""
+import numpy as np
+import pytest
+
+from pysleep.analysis import imucalib as C
+from pysleep.core.derived import DerivedFactory
+
+
+def _sphere(n, rng):
+    u = rng.normal(size=(n, 3))
+    return u / np.linalg.norm(u, axis=1, keepdims=True)
+
+
+def _distort(U, rng, norm=1.0):
+    """Capteur imparfait : gains, défauts d'axes (matrice), offset, bruit."""
+    D = np.array([[1.10, 0.04, -0.02], [0.03, 0.92, 0.05], [-0.01, 0.02, 1.05]])
+    off = np.array([0.08, -0.12, 0.05]) * norm
+    return (norm * U) @ D.T + off + rng.normal(scale=0.005 * norm, size=U.shape), D, off
+
+
+def test_full_ellipsoid_recovers_sphere():
+    rng = np.random.default_rng(1)
+    raw, _D, off = _distort(_sphere(3000, rng), rng)
+    cal = C.calibrate_ellipsoid(raw, "acc", ["X", "Y", "Z"], 1.0, "g")
+    assert cal.method == C.MODELS["full"] and cal.coverage > 0.9
+    dyn = C.calibrate_ellipsoid(raw, "acc", ["X", "Y", "Z"], 1.0, "g", method="dynamic")
+    sta = C.calibrate_ellipsoid(raw, "acc", ["X", "Y", "Z"], 1.0, "g", method="static")
+    assert dyn.method == C.MODELS["full"] and sta.method == C.MODELS["diag"]
+    assert np.allclose(np.asarray(sta.matrix) - np.diag(np.diag(sta.matrix)), 0)     # pas de termes croisés
+    assert dyn.error_after < sta.error_after                    # axes mal alignés : seul le dynamique les corrige
+    np.testing.assert_allclose(cal.offset, off, atol=0.01)
+    w = cal.apply(raw)
+    assert abs(np.median(np.linalg.norm(w, axis=1)) - 1) < 0.01
+    assert cal.error_after < 1.0 < cal.error_before
+
+
+def test_magnetometer_scaled_to_field_strength():
+    rng = np.random.default_rng(2)
+    raw, _D, _off = _distort(_sphere(2000, rng), rng, norm=300.0)      # unités brutes quelconques
+    cal = C.calibrate_ellipsoid(raw, "mag", ["Mx", "My", "Mz"], 48.0, "µT")
+    assert abs(np.median(np.linalg.norm(cal.apply(raw), axis=1)) - 48.0) < 0.5
+
+
+def test_few_orientations_use_simple_model():
+    """Calotte de sphère : gains par axe rapprochés de leur moyenne (axes peu vus) ; la
+    calibration reste juste sur les orientations non vues."""
+    rng = np.random.default_rng(3)
+    U = _sphere(4000, rng)
+    U = U[U[:, 2] > 0.6]                      # seulement le haut de la sphère : peu d'orientations
+    raw = U * [1.05, 0.97, 1.0] + [0.05, -0.05, 0.02] + rng.normal(scale=0.003, size=U.shape)
+    cal = C.calibrate_ellipsoid(raw, "acc", ["X", "Y", "Z"], 1.0, "g")
+    assert cal.coverage < C.COV_DIAG and cal.method == C.MODELS["diag"]
+    vt = _sphere(2000, np.random.default_rng(9)) * [1.05, 0.97, 1.0] + [0.05, -0.05, 0.02]
+    assert np.std(np.linalg.norm(cal.apply(vt), axis=1) - 1) < 0.05
+
+
+def test_geometric_beats_algebraic_with_outliers_and_partial_coverage():
+    """Bruit fort, 1/2 sphère, 3 % de points aberrants : la régression géométrique robuste
+    retrouve mieux l'offset que l'ajustement algébrique seul."""
+    rng = np.random.default_rng(7)
+    U = _sphere(6000, rng)
+    U = U[U[:, 2] > -0.1]
+    raw, _D, off = _distort(U, rng)
+    raw = raw + rng.normal(scale=0.03, size=raw.shape)
+    bad = rng.random(len(raw)) < 0.03
+    raw[bad] += rng.normal(scale=0.5, size=(bad.sum(), 3))
+    alg = C.calibrate_ellipsoid(raw, "acc", "XYZ", 1.0, "g", geometric=False)
+    geo = C.calibrate_ellipsoid(raw, "acc", "XYZ", 1.0, "g")
+    assert geo.method in C.MODELS.values()
+    e_alg = np.linalg.norm(np.asarray(alg.offset) - off)
+    e_geo = np.linalg.norm(np.asarray(geo.offset) - off)
+    assert e_geo < e_alg
+
+
+def test_still_windows_and_gyro_offset():
+    rng = np.random.default_rng(4)
+    sd = np.concatenate([np.full((70, 3), 0.002), np.full((30, 3), 0.2)])
+    still = C.still_windows(sd, 0.3)
+    assert still[:70].all() and not still[70:].any()          # les fenêtres calmes, pas les agitées
+    g = np.array([0.5, -1.2, 0.3]) + rng.normal(scale=0.05, size=(200, 3))
+    cal = C.calibrate_gyro(g, ["Gx", "Gy", "Gz"], "deg/s")
+    np.testing.assert_allclose(cal.offset, [0.5, -1.2, 0.3], atol=0.03)
+
+
+def test_save_load_and_apply_as_derived_channels(tmp_path):
+    rng = np.random.default_rng(5)
+    raw, _D, _off = _distort(_sphere(2000, rng), rng)
+    cal = C.calibrate_ellipsoid(raw, "acc", ["AccX", "AccY", "AccZ"], 1.0, "g")
+    p = tmp_path / "x.pscalib"
+    C.save(p, {"acc": cal, "info": {}}, "calib.exp")
+    back = C.load(p)
+    np.testing.assert_allclose(back["acc"].matrix, cal.matrix)
+
+    # voies dérivées « imucal » sur un faux enregistrement
+    from pysleep.io.base import Channel, Group, Segment
+
+    class G(Group):
+        def __init__(self, data):
+            super().__init__("Imu", 10.0, 3, "float32")
+            self.data = data.astype(np.float32)
+            self.segments = [Segment("", 0, len(data), None)]
+
+        def read_raw(self, ch, s0, s1, step=1):
+            return self.data[s0:s1:step, ch]
+
+    g = G(raw)
+    chans = [Channel(n, g, i, "g", 1.0, 0.0) for i, n in enumerate(["AccX", "AccY", "AccZ"])]
+    g.channels = chans
+
+    class Rec:
+        channels = chans
+    fac = DerivedFactory(Rec())
+    specs = [{"op": "ch", "key": f"Imu/{c.name}"} for c in chans]
+    out = C.calibrated_specs(back["acc"], specs)
+    assert [n for n, _s in out] == ["AccX cal", "AccY cal", "AccZ cal"]
+    ys = [fac.channel(s).read(0, len(raw)) for _n, s in out]
+    assert fac.channel(out[0][1]).unit == "g"
+    np.testing.assert_allclose(np.stack(ys, 1), back["acc"].apply(raw), atol=1e-4)
+
+
+def _fake_rec(names, data, fs, units):
+    from pysleep.io.base import Channel, Group, Segment
+
+    class G(Group):
+        def __init__(self):
+            super().__init__("Imu", fs, data.shape[1], "float32")
+            self.data = data.astype(np.float32)
+            self.segments = [Segment("", 0, len(data), None)]
+
+        def read_raw(self, ch, s0, s1, step=1):
+            return self.data[max(0, s0):s1:step, ch]
+    g = G()
+    g.channels = [Channel(n, g, i, u, 1.0, 0.0) for i, (n, u) in enumerate(zip(names, units))]
+    return g.channels
+
+
+def _calibration_session(seed=0, n_pos=24, hold=4.0, move=2.0, fs=100.0):
+    """Séance de calibration simulée : positions tenues `hold` s, rotations de `move` s à
+    vitesse constante. Accéléromètre déformé ; gyroscope (°/s) avec offset, gains, axes."""
+    from scipy.spatial.transform import Rotation
+    rng = np.random.default_rng(seed)
+    q = Rotation.random(n_pos, random_state=seed)
+    acc, gyr = [], []
+    nh, nm = int(hold * fs), int(move * fs)
+    for k in range(n_pos):
+        acc.append(np.repeat(q[k].inv().apply([0, 0, 1.0])[None], nh, 0))
+        gyr.append(np.zeros((nh, 3)))
+        if k + 1 < n_pos:
+            rv = (q[k].inv() * q[k + 1]).as_rotvec()
+            w = rv / move                                    # rad/s, repère du corps, constant
+            tt = (np.arange(nm) + 0.5) / fs
+            qt = q[k] * Rotation.from_rotvec(np.outer(tt, w))
+            acc.append(qt.inv().apply([0, 0, 1.0]))
+            gyr.append(np.repeat(np.degrees(w)[None], nm, 0))
+    acc, gyr = np.concatenate(acc), np.concatenate(gyr)
+    Da = np.array([[1.08, 0.03, -0.02], [0.02, 0.95, 0.04], [-0.01, 0.02, 1.03]])
+    acc_raw = acc @ Da.T + [0.06, -0.09, 0.04] + rng.normal(scale=0.002, size=acc.shape)
+    Mg_true = np.array([[1.06, 0.03, -0.02], [-0.02, 0.94, 0.04], [0.03, -0.01, 1.04]])   # vrai = Mg (brut − b)
+    bias = np.array([1.5, -2.0, 0.8])
+    gyr_raw = gyr @ np.linalg.inv(Mg_true).T + bias + rng.normal(scale=0.05, size=gyr.shape)
+    data = np.concatenate([acc_raw, gyr_raw], 1)
+    ch = _fake_rec(["AccX", "AccY", "AccZ", "GyroX", "GyroY", "GyroZ"], data, fs, ["g"] * 3 + ["deg/s"] * 3)
+    return ch[:3], ch[3:], Mg_true, bias
+
+
+def test_multiposition_calibrates_acc_and_full_gyro():
+    acc, gyro, Mg_true, bias = _calibration_session()
+    res = C.calibrate_recording(acc, None, gyro, source="file")
+    assert res["info"].get("positions", 0) >= C.MIN_POSITIONS
+    a, g = res["acc"], res["gyro"]
+    assert "positions" in a.method and a.error_after < 0.3
+    assert g.method.startswith("offset + gains + axes")
+    np.testing.assert_allclose(g.offset, bias, atol=0.1)
+    np.testing.assert_allclose(g.matrix, Mg_true, atol=0.03)
+    assert g.error_after < 0.5 < g.error_before                 # degrés d'écart de la pesanteur prévue
+
+
+def test_method_per_sensor():
+    """Une méthode par capteur : accéléromètre imposé, gyroscope « offset seul » malgré les positions."""
+    acc, gyro, _Mg, bias = _calibration_session()
+    res = C.calibrate_recording(acc, None, gyro, source="file",
+                                method={"acc": "algebraic", "gyro": "offset"})
+    assert res["acc"].method.startswith("algébrique")
+    g = res["gyro"]
+    assert g.method.startswith("offset") and np.allclose(g.matrix, np.eye(3))
+    np.testing.assert_allclose(g.offset, bias, atol=0.1)
+    res = C.calibrate_recording(acc, None, gyro, source="file", method={"acc": "static"})
+    assert res["acc"].method == C.MODELS["diag"] + " (positions immobiles)"
+    assert not np.allclose(np.diag(res["acc"].matrix), res["acc"].matrix[0][0])     # un gain par axe
+    assert res["gyro"].method.startswith("offset + gains + axes")       # gyroscope : automatique
+
+
+def test_load_rejects_other_files(tmp_path):
+    p = tmp_path / "y.json"
+    p.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError):
+        C.load(p)

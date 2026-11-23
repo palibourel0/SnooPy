@@ -322,6 +322,7 @@ class Navigator(QWidget):
         self.region.setZValue(10)
         self.plot.addItem(self.region)
         self.cursor = pg.InfiniteLine(angle=90, pen=pg.mkPen(ink("#2ac3de"), width=1, style=Qt.DashLine))
+        self.cursor.setZValue(40)          # devant les lignes d'aperçu (spectrogramme z=1, courbes z=3), la zone…
         self.plot.addItem(self.cursor, ignoreBounds=True)
         self._sync = False
         self.rows = []                      # RowRenderer (lignes d'aperçu)

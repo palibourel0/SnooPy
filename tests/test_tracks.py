@@ -218,3 +218,43 @@ def test_overlap_detection(tmp_path):
                     dur_s=3600)
     (a, b), = rec.groups[0].overlaps()
     assert abs(a - 3540) < 1e-6 and abs(b - 3600) < 1e-6
+
+
+def test_export_import_pysleep_tracks_with_hypnogram(tmp_path):
+    """Scorage ▸ Exporter (pistes PySleep) puis Importer sur un autre enregistrement qui
+    commence plus tard : hypnogramme (et hypnodensité), événements, marqueurs, à la même heure."""
+    from pysleep.io.exp import events_dir, export_track_files, import_track_file, new_marker_track
+    t0 = datetime(2026, 1, 1, 8, 0, 0, tzinfo=TZ)
+    a = tmp_path / "a"
+    a.mkdir()
+    rec = _make_rec(a, [t0], dur_s=3600)
+    h = new_epoch_track(rec, "Hypno", STATES, epoch=30)
+    h.set_range(600, 900, 2)
+    h.set_range(1800, 1830, 1)
+    h.set_density(np.tile([0.1, 0.2, 0.7], (len(h.values), 1)), [0, 1, 2], rec_offset=h.origin)
+    ev = new_event_track(rec, "Ev", STATES)
+    from pysleep.scoring.tracks import Event, Marker
+    ev.events.append(Event(1000.0, 1005.0, 1, "c", ""))
+    ev._reindex()
+    mk = new_marker_track(rec, "Mk", STATES)
+    mk.markers.append(Marker(1200.0, 2, ""))
+    out = tmp_path / "export"
+    files = export_track_files(rec, [h, ev, mk], str(out))
+    assert len(files) == 3 and all(os.path.isfile(f) for f in files)
+    assert os.path.dirname(h.path) == events_dir(rec) and h.files[0].path.startswith(events_dir(rec))  # intactes
+    assert any(f.endswith(".H") for f in os.listdir(out))
+    b = tmp_path / "b"
+    b.mkdir()
+    rec2 = _make_rec(b, [t0 + timedelta(minutes=10)], dur_s=3600)          # commence 10 min plus tard
+    got = {t.kind: t for t in (import_track_file(rec2, f) for f in files)}
+    h2 = got["Epoch"]
+    assert h2.epoch == 30 and [s.label for s in h2.states] == ["ND", "WK", "SWS"]
+    assert h2.value_at(0) == 2 and h2.value_at(299) == 2 and h2.value_at(301) == 0     # 600-900 s -> 0-300 s
+    assert h2.value_at(1800 - 600 + 10) == 1
+    assert h2.imported == 330
+    assert h2.density is not None and np.allclose(h2.density[0], [0.1, 0.2, 0.7])
+    assert os.path.dirname(h2.path) == events_dir(rec2)
+    assert got["Event"].events[0].start == pytest.approx(400.0)
+    assert got["Marker"].markers[0].time == pytest.approx(600.0)
+    rec3 = load_exp(save_exp(rec2) or rec2.path)                         # relu avec l'enregistrement
+    assert any(t.kind == "Epoch" and t.value_at(100) == 2 for t in rec3.tracks)

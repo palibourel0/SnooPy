@@ -955,23 +955,29 @@ def import_mat_events(rec: Recording, path: str, name: str, display="channel", l
 
 
 def import_track_file(rec: Recording, path: str):
-    """Piste PySleep (.events.tsv / .markers.tsv) écrite ailleurs (autre PC, MATLAB...)
-    ajoutée à l'enregistrement : copiée dans Events/ à son nom (le fichier d'origine,
-    noté comme source, n'est pas modifié). Sans « # tstart », les temps sont relatifs
+    """Piste PySleep (.events.tsv / .markers.tsv / .epochs.tsv) écrite ailleurs (export,
+    autre enregistrement, autre PC, MATLAB...) ajoutée à l'enregistrement : copiée dans
+    Events/ à son nom (le fichier d'origine, noté comme source, n'est pas modifié). Sans « # tstart », les temps sont relatifs
     au début de l'enregistrement ; une heure sans fuseau prend celui de l'enregistrement."""
     from ..scoring.tracks import _parse_dt, load_track_file, read_header
     kind = file_kind(path)
-    if kind not in ("events", "markers"):
-        raise ValueError(f"{os.path.basename(path)} : pas une piste d'événements / marqueurs PySleep "
-                         "(première ligne attendue : « # PySleep events 1 »)")
+    if kind not in ("events", "markers", "epochs"):
+        raise ValueError(f"{os.path.basename(path)} : pas une piste PySleep "
+                         "(première ligne attendue : « # PySleep events / markers / epochs 1 »)")
     chans = [c.name for g in rec.groups for c in g.channels]
     start, tz = rec.start, None
-    dt = _parse_dt(read_header(path).get("tstart"))
+    head = read_header(path)
+    dt = _parse_dt(head.get("tstart"))
+    if dt is None and kind == "epochs":                          # hypnogramme : heure du premier fichier
+        from ..scoring.tracks import read_tsv
+        dt = next((_parse_dt(r.get("tstart")) for r in read_tsv(path)[2] if r.get("tstart")), None)
     if dt is not None and start is not None:
         if dt.tzinfo is None and start.tzinfo is not None:      # heure murale : fuseau de l'enregistrement
             tz = start.utcoffset().total_seconds() / 3600
         elif dt.tzinfo is not None and start.tzinfo is None:
             start = start.replace(tzinfo=dt.tzinfo)
+    if kind == "epochs":
+        return _import_epoch_file(rec, os.path.abspath(path), start, tz)
     t = load_track_file(os.path.abspath(path), start, chans, tz_hours=tz)
     if t is None:
         raise ValueError(f"{os.path.basename(path)} : piste illisible")
@@ -987,6 +993,75 @@ def import_track_file(rec: Recording, path: str):
     rec.tracks.append(t)
     rec._tracks_meta_changed = True
     return t
+
+
+def _free_name(rec: Recording, name: str) -> str:
+    names = {t.name for t in rec.tracks}
+    if name not in names:
+        return name
+    k = 2
+    while f"{name} {k}" in names:
+        k += 1
+    return f"{name} {k}"
+
+
+def _import_epoch_file(rec: Recording, path: str, start, tz):
+    """Hypnogramme PySleep (.epochs.tsv et ses fichiers) d'un autre enregistrement ou d'un
+    export : nouvelle piste de cet enregistrement (fichiers neufs dans Events/, grille de
+    l'enregistrement), valeurs recopiées à la même heure ; hypnodensité comprise. Les
+    fichiers d'origine ne sont pas modifiés."""
+    import numpy as np
+    from ..scoring.tracks import load_epoch_manifest
+    src = load_epoch_manifest(path, start, tz)
+    if not len(src.values):
+        raise ValueError(f"{os.path.basename(path)} : hypnogramme vide (fichiers .H introuvables ?)")
+    t = new_epoch_track(rec, _free_name(rec, src.name), src.states, epoch=src.epoch, rate=src.rate,
+                        default=src.default)
+    off = int(round((src.origin - t.origin) * t.rate))            # index cible de src.values[0]
+    a, b = max(0, off), min(len(t.values), off + len(src.values))
+    if b > a:
+        t.values[a:b] = src.values[a - off:b - off].astype(t.dtype)
+    if src.density is not None:
+        t.set_density(src.density, src.density_codes, rec_offset=src.origin)
+    t.source, t.meta = src.source or path, dict(src.meta)
+    t.recording = owner_id(rec)
+    t.imported = int(np.count_nonzero(t.values != t.default)) / t.rate     # s scorées recopiées
+    t.dirty = True
+    t.save()
+    rec._tracks_meta_changed = True
+    return t
+
+
+def export_track_files(rec: Recording, tracks, folder: str) -> list[str]:
+    """Copies autonomes des pistes dans `folder`, au format PySleep (relisibles par
+    Scorage ▸ Importer ▸ Pistes PySleep, sur cet enregistrement ou un autre) :
+    événements .events.tsv, marqueurs .markers.tsv, hypnogrammes .epochs.tsv + un .H
+    (+ hypnodensité). Temps absolus (« tstart ») ; jamais d'écrasement. Les pistes de
+    l'enregistrement ne sont pas modifiées. Renvoie les fichiers écrits (manifestes)."""
+    import copy
+    from ..scoring.tracks import TrackFile
+    os.makedirs(folder, exist_ok=True)
+    out = []
+    for t in tracks:
+        c = copy.copy(t)
+        dt0 = t.origin_dt
+        if dt0 is None and rec.start is not None:
+            dt0 = rec.start + timedelta(seconds=float(t.origin or 0.0))
+        c.origin_dt = dt0
+        c.path = unique_path(os.path.join(folder, track_basename(rec, t.name) + TRACK_EXT[t.kind]))
+        if t.kind == "Epoch":
+            stem = c.path[:-len(TRACK_EXT["Epoch"])]
+            h, k = stem + ".H", 2
+            while os.path.exists(h):
+                h, k = f"{stem}_{k}.H", k + 1
+            c.files = [TrackFile(h, 0, len(t.values), dt0)]
+            c.density_path = stem + "_density.bin" if t.density is not None else ""
+        elif t.kind == "Event":
+            c.save_path = ""
+        c.source = getattr(t, "source", "") or rec.path or ""
+        c.save()
+        out.append(c.path)
+    return out
 
 
 def new_marker_track(rec: Recording, name: str, states, path: str | None = None) -> MarkerTrack:

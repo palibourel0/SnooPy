@@ -231,12 +231,36 @@ class LaneAxis(pg.AxisItem):
         ev.ignore()
 
 
+SCALE_TOP, SCALE_BOTTOM = "​", "‌"   # marques invisibles : étiquette sous / sur son trait
+
+
 class ScaleAxis(pg.AxisItem):
-    """Axe droit : plage de chaque bande. Double-clic = dialogue de plage."""
+    """Axe droit : plage de chaque bande. Double-clic = dialogue de plage.
+    Les limites de la plage sont placées EXACTEMENT au bord de la bande (là où le signal
+    atteint cette valeur) ; l'étiquette du haut est écrite sous son trait, celle du bas
+    au-dessus (marques SCALE_TOP / SCALE_BOTTOM), pour rester dans la bande sans chevaucher
+    celles de la bande voisine."""
     laneDoubleClicked = Signal(float)
 
     def __init__(self):
         super().__init__("right")
+        try:                    # limites de deux bandes voisines au même y avant décalage : ne pas en masquer
+            self.setStyle(hideOverlappingLabels=False)
+        except Exception:       # noqa: BLE001  (anciennes versions de pyqtgraph)
+            pass
+
+    def generateDrawSpecs(self, p):
+        specs = super().generateDrawSpecs(p)
+        if specs is None:
+            return specs
+        axis, ticks, texts = specs
+        out = []
+        for rect, flags, text in texts:
+            if text.endswith(SCALE_TOP) or text.endswith(SCALE_BOTTOM):
+                rect = QRectF(rect)
+                rect.translate(0, (0.5 if text.endswith(SCALE_TOP) else -0.5) * rect.height())
+            out.append((rect, flags, text))
+        return axis, ticks, out
 
     def mouseClickEvent(self, ev):
         if ev.double():
@@ -591,7 +615,9 @@ class TraceView(pg.PlotWidget):
             u, ref, pf = l.unit, max(abs(lo), abs(hi)), l.amp_unit
             fct, uu = unit_prefix(ref, u, pf)
             if big:                                     # unité seulement sur l'étiquette du haut
-                rt += [(c + 0.36 * h, fmt_amp(hi, u, ref, pf)), (c - 0.36 * h, fmt_num(lo / fct))]
+                # aux bords exacts de la bande : là où le signal vaut hi / lo (k = 0,5 h / amplitude)
+                rt += [(c + 0.5 * h, fmt_amp(hi, u, ref, pf) + SCALE_TOP),
+                       (c - 0.5 * h, fmt_num(lo / fct) + SCALE_BOTTOM)]
             elif abs(lo + hi) <= 1e-9 * max(ref, 1e-30):
                 rt.append((c, "±" + fmt_amp(hi, u, ref, pf)))
             else:                                       # compact : unité écrite une seule fois
