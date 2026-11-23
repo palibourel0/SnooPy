@@ -5,6 +5,9 @@ Une voie est décrite par une « spec » JSON récursive :
     {"op": "diff", "args": [a, b]}                           a − b
     {"op": "sum" | "mean" | "norm", "args": [...]}           somme, moyenne, √Σx²
     {"op": "roll" | "pitch", "args": [x, y, z]}              angles accéléro (°)
+    {"op": "imucal", "args": [x, y, z], "p": {"row": [3], "offset": [3], "unit": "g", "name": ".."}}
+        un axe calibré d'un accéléromètre / magnétomètre / gyroscope : row · ([x, y, z] − offset)
+        (Outils ▸ Calibration, pysleep.analysis.imucalib)
   traitements (1 argument + paramètres "p") :
     {"op": "filter", "args": [s], "p": {"type": "hp|lp|bp|bs|notch", "f1":.., "f2":.., "order": 4}}
     {"op": "movavg", "args": [s], "p": {"win": 0.5}}         moyenne glissante (s)
@@ -37,7 +40,7 @@ from scipy.ndimage import uniform_filter1d
 
 from ..io.base import Channel, Group, Segment
 
-COMBINE = {"diff", "sum", "mean", "norm", "roll", "pitch"}
+COMBINE = {"diff", "sum", "mean", "norm", "roll", "pitch", "imucal"}
 PROCESS = {"filter", "movavg", "dcremove", "rms", "hilbert", "abs", "sq", "despike", "instfreq"}
 
 
@@ -125,6 +128,8 @@ def spec_label(spec, short=True) -> str:
     if op in PROCESS:
         inner = spec_label(spec["args"][0], short)
         return f"{inner} [{process_label(op, spec.get('p', {}))}]"
+    if op == "imucal":
+        return spec.get("p", {}).get("name") or f"{spec_label(spec['args'][0], short)} cal"
     labels = [spec_label(a, short) for a in spec["args"]]
     if op == "diff":
         b = labels[1] if spec["args"][1]["op"] == "ch" else f"({labels[1]})"
@@ -318,6 +323,10 @@ class DerivedGroup(Group):
                     r = np.degrees(np.arctan2(ys[1], ys[2]))
                 elif self.op == "pitch":         # élévation : angle de x avec l'horizontale
                     r = np.degrees(np.arctan2(-ys[0], np.sqrt(ys[1] ** 2 + ys[2] ** 2)))
+                elif self.op == "imucal":        # axe calibré : row · (v − offset)
+                    row = np.asarray(self.p.get("row", [1, 0, 0]), np.float64)
+                    off = np.asarray(self.p.get("offset", [0, 0, 0]), np.float64)
+                    r = sum(row[i] * (ys[i].astype(np.float64) - off[i]) for i in range(len(ys))).astype(np.float32)
                 else:
                     raise ValueError(self.op)
             pos = (a - s0) // step
@@ -363,6 +372,8 @@ class DerivedFactory:
             unit = unit + "²"
         elif spec["op"] == "instfreq":
             unit = "Hz"
+        elif spec["op"] == "imucal":
+            unit = spec.get("p", {}).get("unit", unit) or unit
         ch = Channel(spec_label(spec), g, 0, unit, 1.0, 0.0)
         ch.spec = spec
         g.channels.append(ch)

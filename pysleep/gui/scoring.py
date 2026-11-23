@@ -603,8 +603,9 @@ class Scoring(QObject):
         return made
 
     def import_track_files(self, parent=None):
-        """Scorage > Importer > Piste PySleep (.events.tsv / .markers.tsv) : piste écrite
-        ailleurs (autre PC, script MATLAB / Python...), copiée dans Events/."""
+        """Scorage > Importer > Pistes PySleep : hypnogrammes (.epochs.tsv), événements,
+        marqueurs écrits ailleurs (export, autre enregistrement, autre PC, script...),
+        copiés dans Events/."""
         rec = self.ctx.rec
         if rec is None:
             return []
@@ -612,7 +613,8 @@ class Scoring(QObject):
         from ..io.exp import import_track_file
         paths, _ = QFileDialog.getOpenFileNames(parent, tr("Importer une piste PySleep"),
                                                 os.path.dirname(rec.path) if rec.path else "",
-                                                tr("Pistes PySleep (*.events.tsv *.markers.tsv *.tsv);;Tous (*.*)"))
+                                                tr("Pistes PySleep (*.epochs.tsv *.events.tsv *.markers.tsv *.tsv);;"
+                                                   "Tous (*.*)"))
         made = []
         for path in paths:
             try:
@@ -621,8 +623,14 @@ class Scoring(QObject):
                 QMessageBox.warning(parent, tr("Importer une piste PySleep"), f"{os.path.basename(path)} :\n{e}")
                 continue
             made.append(t)
-            n = len(t.events) if t.kind == "Event" else len(t.markers)
-            self.ctx.status.emit(f"{t.name} : {n} {tr('élément(s) importé(s)')}")
+            if t.kind == "Epoch":
+                self.ctx.status.emit(f"{t.name} : {getattr(t, 'imported', 0):.0f} s {tr('importées')}")
+                if not getattr(t, "imported", 0):
+                    QMessageBox.warning(parent, tr("Importer une piste PySleep"),
+                                        f"{t.name} : {tr('aucune époque scorée ne recouvre cet enregistrement')}")
+            else:
+                n = len(t.events) if t.kind == "Event" else len(t.markers)
+                self.ctx.status.emit(f"{t.name} : {n} {tr('élément(s) importé(s)')}")
         if made:
             self.ctx.tracksChanged.emit()
             self.set_active(made[-1])

@@ -1,6 +1,6 @@
 # PySleep — User manual
 
-*Version 0.9.2. This manual follows the code: it is updated with every change of
+*Version 0.9.3. This manual follows the code: it is updated with every change of
 functionality (see "Updating this manual" at the end). The screenshots are taken on a real
 rat recording (EEG, EMG, accelerometer) with the interface in English; this recording has
 no video, so the video panel and the video dialogs appear empty. The French manual
@@ -33,7 +33,9 @@ PySleep.exe before rebuilding**, otherwise its files are locked and the build st
 |---|---|---|
 | `*.bin` + `*.cfg` | raw logger data (Phynitty) | the logger — **never modified** |
 | videos (`.avi`, `.mp4`…) + `_Timers.txt` | frames and time stamps | the camera — **never modified** |
-| `<name>.exp` | description of the recording: acquisition groups, channels, videos, time zone, resynchronisations | import, Recording info, Synchronisation |
+| `<name>.exp` | description of the recording: acquisition groups, channels, videos, time zone, resynchronisations | import, adding .bin files, Recording info, Synchronisation |
+| `<name>.exp.before_append_<date>.bak` | copy of the `.exp` made before adding `.bin` files to it | File ▸ Add .bin files to an .exp |
+| `*.pscalib` | an IMU calibration (accelerometer, magnetometer, gyroscope), reusable | Tools ▸ IMU calibration |
 | `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | the scoring: one track per file, with its states (`*_density.bin`: hypnodensity of an automatic scoring) | Ctrl+S, automatic save, automatic scoring tools |
 | `<name>_autoscored.exp` | a recording scored automatically in a new file (same data) | Tools ▸ Automatic scoring |
 | `<name>.pysleep` | the analysis: order and settings of the channels, preprocessing, display groups, navigator rows, synchronisation pairs | automatic |
@@ -56,7 +58,8 @@ layout and the position in the recording are specific to each computer
 - **Signals** (centre): the stacked channels; above them, the **band** (one row per
   hypnogram, event track or marker track shown as a band, in the order of the track
   list, **with its name on the left**, elided in the middle when too long); the current
-  epoch framed in orange; the scale of each channel on the right.
+  epoch framed in orange; the scale of each channel on the right (its limits at the exact
+  edges of the lane).
 - **Video** and **Scoring** (right).
 - **Navigator** (bottom): the whole recording.
 - **Status bar** (bottom): file, number of groups and channels, duration, cursor time,
@@ -98,6 +101,39 @@ another `.exp`. Importing the same data again offers to **replace** the existing
 it then keeps its identifier, so the scoring already done (`Events/`) and the analysis
 (`.pysleep`) stay attached. Settings made since in *Recording info* and the video
 resynchronisations of the replaced `.exp` start from scratch.
+To **complete** an existing `.exp`, see below.
+
+#### Adding .bin files to an existing .exp
+**File ▸ Add .bin files to an .exp…** (or the **Add to an existing .exp…** button of the
+import window): the open `.exp` is suggested; *Add…* picks the `.bin` files. As in the
+import, each file's start time comes from its name
+(`…_Imu_YYYY-MM-DD_hh-mm-ss-mmm.bin`) and its duration from its size. The
+**configuration of the new files** (`.cfg` / CSV) is looked for in their folder (or its
+parent), otherwise the recording's is used; another one can be chosen.
+
+**Where to put the files**:
+- **After the existing group of the same type** (longer recording: following sessions):
+  each file is placed by time in its group (Ephy, Aux, Imu, Oxym). Refused, with a
+  message: missing group, size not matching its channels and type, different
+  configuration (rate, channels, type), file already present, **overlap** with a file of
+  the group. Another prefix (another animal?) is only reported.
+- **In a new group** (another logger, recording **at the same time**): an acquisition
+  group is created with the rate, channels (and their names) and type of the
+  configuration; its name is suggested ("Imu 2") and can be changed. Overlapping the
+  other groups is then normal; only the added files must not overlap each other. Its
+  channels are added to the view, after the others.
+
+The new group is **chosen automatically**, with the reason shown, when the configuration
+differs from the existing group, when the files overlap it in time, or when there is no
+group of that type; the choice can always be changed. A clock offset between the two
+loggers can then be corrected by **shifting** the group (navigator: unlock it, then drag
+its row, § 9).
+
+The `.bin` files are never copied, moved or modified. The `.exp` is rewritten after a
+copy `<name>.exp.before_append_<date>.bak`. **Hypnograms** are extended over the new
+files (unscored epochs); the scoring already done stays at the same time. The open
+recording is saved first (scoring, view), then reopened. If the new files start before
+the recording, its start is moved earlier (reported).
 
 ### 4.3 Convert an old .exp (SlipAnalysis v1)
 **File ▸ Convert old EXP (v1)…**: choose what to keep (videos, hypnogram, state list) and
@@ -345,7 +381,10 @@ computer.
 - **Hypnogram (.exp)…**: hypnograms of another `.exp` (SlipAnalysis). Option: also save its
   states as a reusable definition (unchecked by default).
 - **Events (.mat)…**: SlipAnalysis events.
-- **PySleep track (.events.tsv / .markers.tsv)…**: track of another recording.
+- **PySleep tracks (hypnograms, events, markers)…**: exported tracks (§ 7.9) or tracks
+  of another recording (`.epochs.tsv`, `.events.tsv`, `.markers.tsv`), placed at the same
+  date and time. A hypnogram becomes a new track of this recording (on its grid,
+  hypnodensity included); the original files are not modified.
 - **BORIS project (.boris)…**: ethogram → states; "State" behaviours → events, "Point" →
   markers; "time offset" read in the chosen time zone, offset per observation.
   Observations outside the recording are reported.
@@ -358,9 +397,17 @@ computer.
   imported only once; an unreadable file is reported and skipped.
 
 ### 7.9 Exporting scoring
-**Scoring ▸ Export ▸ Export tracks…**: all checked tracks in **a single CSV file**, with the
-columns of BORIS event exports (*Behavior*, *Behavior type*, *Start (s)*, *Stop (s)*,
-*Start abs*, *Stop abs*…):
+**Scoring ▸ Export ▸ Export tracks…**: choice of the tracks, then of the **format**:
+
+**PySleep tracks** (default): a copy of each checked track, with its states and absolute
+times, in a folder (`Export` next to the `.exp` by default): hypnograms (`.epochs.tsv` +
+`.H`, hypnodensity included), events (`.events.tsv`), markers (`.markers.tsv`). Nothing is
+overwritten. They are read back by *Import ▸ PySleep tracks*, on this recording or
+another one.
+
+**BORIS CSV**: all checked tracks in **a single CSV file**, with the columns of BORIS
+event exports (*Behavior*, *Behavior type*, *Start (s)*, *Stop (s)*, *Start abs*, *Stop
+abs*…):
 
 - **hypnograms**: one row per **episode** (consecutive epochs of the same state grouped),
   not one row per epoch; *Epochs* column = number of epochs (a fraction if the hypnogram
@@ -649,6 +696,28 @@ event tracks.
 
 **Result**: an event track (*Micro-arousals*) with two independent types (they may
 overlap): **Micro-arousal** and **Micro-movement**.
+
+### 10.6 IMU calibration
+**Tools ▸ IMU calibration…**: calibration of the accelerometer, magnetometer and
+gyroscope (taken from the AccMagnCalibration tool of SlipAnalysis).
+
+1. **Data**: the **open recording** (collected data, no calibration phase; period chosen
+   *from* … *to*) or a **calibration file** (`.exp` where the device was turned in every
+   direction).
+2. **Channels**: the three X, Y, Z channels of each sensor, guessed from their names
+   (*AccX Onboard*, *MagnY*…); for the magnetometer, the local field strength (otherwise
+   norm 1).
+3. **Compute**: accelerometer and magnetometer brought from an ellipsoid back to a
+   sphere (offset, gains, then axis alignment when enough orientations were seen);
+   gyroscope: offset (collected data) or full calibration from the rotations between
+   still positions (calibration file). The table gives, per sensor, the method, offset,
+   gains, **coverage** (share of directions seen), deviation from the sphere and number of
+   points; the plots show raw (grey) and calibrated (colour) measurements. With collected
+   data, the accelerometer is only used while still; a low coverage is reported.
+
+**Save calibration…** / **Load calibration…**: `.pscalib` file, reusable on other
+recordings. **Apply to open recording** creates calibrated channels "… cal" (derived
+channels: the data files are not modified).
 
 ## 11. Generating a video
 **Tools ▸ Generate video…** (equivalent of SlipAnalysis VideoGeneration):

@@ -97,6 +97,10 @@ class ImportDialog(QDialog):
 
         bb = QDialogButtonBox(QDialogButtonBox.Cancel)
         self.b_ok = bb.addButton(tr("Importer"), QDialogButtonBox.AcceptRole)
+        self.want_append = False
+        b_app = bb.addButton(tr("Ajouter à un .exp existant…"), QDialogButtonBox.ActionRole)
+        b_app.setToolTip(tr("Ajouter des fichiers .bin à un enregistrement déjà importé"))
+        b_app.clicked.connect(lambda: (setattr(self, "want_append", True), self.reject()))
         bb.accepted.connect(self._do)
         bb.rejected.connect(self.reject)
         lay = QVBoxLayout(self)

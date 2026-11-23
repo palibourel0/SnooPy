@@ -94,3 +94,17 @@ mettre à jour. Quand il le demande :
   INDÉPENDAMMENT (ils peuvent se chevaucher ; durées minimales distinctes : 1 s / 0,5 s) ; un classifieur « éveil contre cet état » par état de
   sommeil ; réglages de définition seulement (durées 1–15 s, sommeil stable avant : 0 s
   par défaut ; exigence EMG en PS : option, inspirée de l'AASM humaine).
+- **Ajout de .bin à un .exp existant** (`pysleep/io/appendbin.py`, Fichier ▸ Ajouter des
+  fichiers .bin à un .exp, ou bouton de la fenêtre d'import) : heure de début lue dans le
+  nom et durée par la taille, comme à l'import. Deux modes : suite d'un groupe existant
+  (refus si configuration différente, doublon, chevauchement avec le groupe) ou NOUVEAU
+  groupe (autre enregistreur simultané, réglages et noms de voies de SA configuration,
+  nom « Imu 2 » modifiable ; seuls les fichiers ajoutés ne doivent pas se chevaucher entre
+  eux). Mode nouveau groupe choisi automatiquement si configuration différente,
+  chevauchement ou type absent. Configuration cherchée dans le dossier des nouveaux .bin,
+  sinon celle de l'enregistrement. Les .bin ne sont jamais touchés ; copie
+  `<nom>.exp.before_append_<date>.bak` avant réécriture ; hypnogrammes prolongés (.H vides)
+  sur les plages non couvertes. Décalage entre enregistreurs : recalage du groupe.
+- **Calibration IMU** (`pysleep/analysis/imucalib.py`, Outils ▸ Calibration IMU) : jamais
+  de modification des données ; la calibration (.pscalib) crée des voies dérivées « … cal »
+  (spec `imucal`).

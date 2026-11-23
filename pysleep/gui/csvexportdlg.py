@@ -1,12 +1,15 @@
-"""Scorage ▸ Exporter ▸ Exporter les pistes… (CSV au format BORIS) : choix des pistes et du
-fichier ; hypnogrammes exportés par épisodes (voir pysleep.io.csvexport)."""
+"""Scorage ▸ Exporter ▸ Exporter les pistes… : choix des pistes et du format :
+* pistes PySleep (un fichier par piste, hypnogrammes compris ; pysleep.io.exp.export_track_files),
+  relues par Scorage ▸ Importer ▸ Pistes PySleep ;
+* CSV au format BORIS (hypnogrammes par épisodes ; pysleep.io.csvexport)."""
 from __future__ import annotations
 
 import os
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
+                               QLineEdit, QMessageBox, QPushButton, QRadioButton, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout)
 
 from ..io.csvexport import TRACK_TYPE, episodes, write_events_csv
 from .i18n import tr
@@ -37,30 +40,64 @@ class ExportCsvDialog(QDialog):
             self.table.setItem(i, 1, QTableWidgetItem(tr(KIND[t.kind])))
         self._counts()
         stem = os.path.splitext(self.rec.path)[0] if self.rec.path else "pysleep"
-        self.path = QLineEdit(stem + "_events.csv")                  # dossier du .exp ouvert
+        self.csv_path = stem + "_events.csv"                         # dossier du .exp ouvert
+        self.dir_path = os.path.join(os.path.dirname(self.rec.path) if self.rec.path else "", "Export")
+        self.r_pysleep = QRadioButton(tr("Pistes PySleep (un fichier par piste, hypnogrammes compris)"))
+        self.r_csv = QRadioButton(tr("CSV BORIS (toutes les pistes dans un tableau)"))
+        self.r_pysleep.setChecked(True)
+        self.path = QLineEdit(self.dir_path)
+        self.path_lbl = QLabel(tr("Dossier"))
         b = QPushButton("…")
         b.clicked.connect(self._browse)
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Fichier")))
+        row.addWidget(self.path_lbl)
         row.addWidget(self.path, 1)
         row.addWidget(b)
-        hint = QLabel(tr("Une ligne par épisode d'hypnogramme (époques consécutives de même état regroupées), par "
-                         "événement (STATE) et par marqueur (POINT). Colonnes des exports BORIS (Start abs / Stop abs "
-                         "à l'heure de l'enregistrement) : le fichier se relit par Scorage ▸ Importer ▸ Événements "
-                         "BORIS (.csv). Subject = nom de la piste."))
+        self.hint = hint = QLabel()
         hint.setWordWrap(True)
         hint.setStyleSheet(css("color:#565f89;"))
+        self.r_csv.toggled.connect(self._format_changed)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText(tr("Exporter"))
         bb.accepted.connect(self._ok)
         bb.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
         lay.addWidget(self.table, 1)
+        lay.addWidget(QLabel(tr("Format")))
+        lay.addWidget(self.r_pysleep)
+        lay.addWidget(self.r_csv)
         lay.addWidget(self.unscored)
         lay.addLayout(row)
         lay.addWidget(hint)
         lay.addWidget(bb)
-        self.resize(640, 440)
+        self._format_changed()
+        self.resize(640, 500)
+
+    def is_csv(self):
+        return self.r_csv.isChecked()
+
+    def _format_changed(self, *_):
+        csv_ = self.is_csv()
+        cur = self.path.text().strip()
+        was = getattr(self, "_was_csv", None)
+        if cur and was is not None and was != csv_:  # garde le choix fait pour l'autre format
+            if was:
+                self.csv_path = cur
+            else:
+                self.dir_path = cur
+        self._was_csv = csv_
+        self.path.setText(self.csv_path if csv_ else self.dir_path)
+        self.path_lbl.setText(tr("Fichier") if csv_ else tr("Dossier"))
+        self.unscored.setVisible(csv_)
+        self.hint.setText(tr(
+            "Une ligne par épisode d'hypnogramme (époques consécutives de même état regroupées), par "
+            "événement (STATE) et par marqueur (POINT). Colonnes des exports BORIS (Start abs / Stop abs "
+            "à l'heure de l'enregistrement) : le fichier se relit par Scorage ▸ Importer ▸ Événements "
+            "BORIS (.csv). Subject = nom de la piste.") if csv_ else tr(
+            "Copie de chaque piste au format PySleep, avec ses états et ses heures absolues : hypnogrammes "
+            "(.epochs.tsv + .H, hypnodensité comprise), événements (.events.tsv), marqueurs (.markers.tsv). "
+            "Se relit par Scorage ▸ Importer ▸ Pistes PySleep, sur cet enregistrement ou un autre (placée aux "
+            "mêmes date et heure). Rien n'est écrasé."))
 
     def _counts(self, *_):
         for i, t in enumerate(self.tracks):
@@ -73,7 +110,10 @@ class ExportCsvDialog(QDialog):
             self.table.setItem(i, 2, QTableWidgetItem(n))
 
     def _browse(self):
-        p, _ = QFileDialog.getSaveFileName(self, self.windowTitle(), self.path.text(), "CSV (*.csv)")
+        if self.is_csv():
+            p, _ = QFileDialog.getSaveFileName(self, self.windowTitle(), self.path.text(), "CSV (*.csv)")
+        else:
+            p = QFileDialog.getExistingDirectory(self, self.windowTitle(), self.path.text())
         if p:
             self.path.setText(p)
 
@@ -84,6 +124,19 @@ class ExportCsvDialog(QDialog):
         tracks, p = self.selected(), self.path.text().strip()
         if not tracks or not p:
             QMessageBox.information(self, self.windowTitle(), tr("Choisissez au moins une piste et un fichier."))
+            return
+        if not self.is_csv():
+            from ..io.exp import export_track_files
+            try:
+                files = export_track_files(self.rec, tracks, p)
+            except (OSError, ValueError) as e:
+                QMessageBox.critical(self, self.windowTitle(), f"{p}\n\n{e}")
+                return
+            self.result = (p, files)
+            QMessageBox.information(self, self.windowTitle(),
+                                    f"{p}\n\n{len(files)} {tr('piste(s) exportée(s)')} :\n"
+                                    + "\n".join(os.path.basename(f) for f in files))
+            self.accept()
             return
         if not p.lower().endswith(".csv"):
             p += ".csv"
