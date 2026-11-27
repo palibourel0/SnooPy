@@ -1458,6 +1458,17 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Aires empilées (% du total)': 'Stacked areas (% of total)',
     'Aires empilées (valeurs)': 'Stacked areas (values)',
     'Aucune bande de fréquence définie (Signals ▸ Définition des bandes)': 'No frequency band defined (Signals ▸ Frequency band definitions)',
+    'Hypnogramme YouSleep (.json)…': 'YouSleep hypnogram (.json)…',
+    'Importer un hypnogramme YouSleep': 'Import a YouSleep hypnogram',
+    'Fichier analysé': 'Analysed file',
+    'Début (t = 0)': 'Start (t = 0)',
+    "d'après le nom du fichier analysé": 'from the name of the analysed file',
+    "d'après le nom du fichier JSON": 'from the name of the JSON file',
+    "heure inconnue : début de l'enregistrement par défaut, à vérifier": 'unknown time: start of the recording by default, to check',
+    'aucun recouvrement (vérifiez le début)': 'no overlap (check the start)',
+    "Temps du JSON comptés depuis le début du fichier analysé, placés à l'heure de l'enregistrement. Nouvelle piste ; le fichier JSON n'est pas modifié.": 'JSON times counted from the start of the analysed file, placed at the recording time. New track; the JSON file is not modified.',
+    "Aucun recouvrement avec l'enregistrement. Importer quand même ?": 'No overlap with the recording. Import anyway?',
+    'YouSleep (*.json);;Tous (*.*)': 'YouSleep (*.json);;All (*.*)',
 }
 
 

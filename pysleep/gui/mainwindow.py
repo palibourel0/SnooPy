@@ -407,6 +407,8 @@ class MainWindow(QMainWindow):
                      .import_boris_csv_dialog(sc, self))
         im.addAction(tr("SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt)…"),
                      lambda: __import__("pysleep.gui.sleepworksdlg", fromlist=["x"]).import_sleepworks_dialog(sc, self))
+        im.addAction(tr("Hypnogramme YouSleep (.json)…"),
+                     lambda: __import__("pysleep.gui.yousleepdlg", fromlist=["x"]).import_yousleep_dialog(sc, self))
         em = m.addMenu(tr("Exporter"))
         em.setEnabled(bool(sc.tracks))
         em.addAction(tr("Exporter les pistes…"),
