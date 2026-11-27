@@ -1453,6 +1453,11 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "groupe (navigateur : le déverrouiller puis glisser sa ligne).":
         "A clock offset between loggers can then be corrected by shifting the group "
         "(navigator: unlock it, then drag its row).",
+    'Toutes les bandes (aires empilées)': 'All bands (stacked areas)',
+    'Tracés superposés': 'Overlaid traces',
+    'Aires empilées (% du total)': 'Stacked areas (% of total)',
+    'Aires empilées (valeurs)': 'Stacked areas (values)',
+    'Aucune bande de fréquence définie (Signals ▸ Définition des bandes)': 'No frequency band defined (Signals ▸ Frequency band definitions)',
 }
 
 

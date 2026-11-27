@@ -33,6 +33,17 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem scikit-learn (scorage automatique, micro-eveils) : absent de l'environnement = absent de la
+rem version autonome, sans message de PyInstaller -> on s'arrete ici
+"%PY%" -c "import sklearn.ensemble" 2>nul
+if errorlevel 1 (
+    echo scikit-learn n'est pas installe dans l'environnement pysleep ^(scorage automatique,
+    echo micro-eveils^). Mettez l'environnement a jour avec :
+    echo     conda env update -n pysleep -f environment.yml
+    pause
+    exit /b 1
+)
+
 rem "call" : sinon cmd retire le 1er et le dernier guillemet de la commande (VER resterait vide)
 for /f "delims=" %%v in ('call "%PY%" -c "import pysleep; print(pysleep.__version__)"') do set "VER=%%v"
 if not defined VER (

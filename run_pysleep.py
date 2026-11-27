@@ -58,6 +58,16 @@ def selftest(path, out):
     check("décodage vidéo (FFmpeg)", _video)
     check("HDF5 (.mat v7.3)", lambda: __import__("h5py").version.hdf5_version)
     check("scipy.signal", lambda: __import__("scipy.signal", fromlist=["x"]).butter(2, 0.1)[0].shape)
+
+    def _sklearn():                       # scorage automatique / micro-éveils
+        import numpy as np
+        import sklearn
+        from sklearn.ensemble import RandomForestClassifier
+        X = np.random.default_rng(0).normal(size=(400, 5))
+        y = (X[:, 0] > 0).astype(int)
+        rf = RandomForestClassifier(n_estimators=20, n_jobs=-1, random_state=0).fit(X, y)
+        return f"scikit-learn {sklearn.__version__} : forêt aléatoire, exactitude {rf.score(X, y):.2f}"
+    check("scikit-learn", _sklearn)
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return 0 if not any(ln.startswith("ERREUR") for ln in lines) else 1

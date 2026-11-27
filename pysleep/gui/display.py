@@ -17,6 +17,9 @@ from ..core.derived import channel_key
 GROUP_COLORS = ["#7aa2f7", "#9ece6a", "#e0af68", "#f7768e", "#bb9af7", "#2ac3de", "#73daca", "#c0caf5"]
 DERIVED_COLOR = "#ff9e64"     # voie combinant PLUSIEURS groupes d'acquisition
 OVERLAY_COLORS = ["#7aa2f7", "#f7768e", "#9ece6a", "#e0af68", "#bb9af7", "#2ac3de", "#ff9e64", "#c0caf5"]
+# voie « toutes les bandes » (aires empilées) : des basses vers les hautes fréquences
+BAND_COLORS = ["#3d59a1", "#2ac3de", "#9ece6a", "#e0af68", "#ff9e64", "#f7768e", "#bb9af7", "#c0caf5"]
+STACK_MODES = ("stack", "stackpct")     # aires empilées : puissance / % du total
 _ids = count()
 
 
@@ -45,6 +48,7 @@ class Lane:
     auto: bool = False              # échelle provisoire (à recalculer quand la pyramide est prête)
     gain: float = 1.0               # zoom d'amplitude (+ / -) par rapport à la plage définie
     mode: str = "line"              # line | map (carte d'intensité) | tf (temps-fréquence)
+    #                                 | stack / stackpct (traces en aires empilées : valeurs / % du total)
     height: float = 1.0             # hauteur relative de la bande
     tf: dict | None = None          # réglages temps-fréquence
     user_named: bool = False        # nom choisi par l'utilisateur (non écrasé par les traitements)

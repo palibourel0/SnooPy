@@ -246,9 +246,14 @@ def angles(ctx, lanes):
 
 def set_mode(ctx, lanes, mode):
     for l in lanes:
+        was = l.mode
         l.mode = mode
         if mode == "map" and l.height < 1:
             l.height = 1.0
+        if mode == "stackpct":
+            l.set_range(0.0, 100.0)
+        elif was == "stackpct" or mode == "stack":
+            l.amp = 0.0                                 # échelle à recalculer (valeurs)
     ctx.channelsChanged.emit()
 
 
@@ -319,9 +324,45 @@ def fill_process_menu(m: QMenu, ctx, lanes, parent=None):
     if not lanes:
         return _none(m)
     m.addAction(tr("Puissance / amplitude de bande…"), lambda: band_power(ctx, lanes, parent))
+    m.addAction(tr("Toutes les bandes (aires empilées)"), lambda: all_bands(ctx, lanes))
     m.addAction(tr("Spectrogramme…"), lambda: add_tf(ctx, lanes, parent))
     m.addAction(tr("Fréquence instantanée…"), lambda: instant_frequency(ctx, lanes, parent))
+    win = parent.window() if parent is not None else None
+    if hasattr(win, "show_spectrum"):
+        m.addAction(tr("Power spectrum"), win.show_spectrum)
     return m
+
+
+def all_bands(ctx, lanes, smooth=1.0):
+    """Une voie par voie choisie : la puissance de CHAQUE bande définie (Hilbert, lissée sur
+    `smooth` s), en aires empilées (% du total par défaut ; Affichage ▸ pour les valeurs)."""
+    from .display import BAND_COLORS, Trace
+    from .livedlg import band_spec, is_band_lane
+    bands = get_bands()
+    if not bands:
+        ctx.status.emit(tr("Aucune bande de fréquence définie (Signals ▸ Définition des bandes)"))
+        return []
+    new = []
+    for l in [l for l in lanes if l.mode != "tf" and not is_band_lane(l)]:
+        traces = []
+        for i, (name, f1, f2) in enumerate(bands):
+            spec = band_spec(l.traces[0].spec, f1, f2, power=True, smooth=smooth)
+            ch = ctx.factory.channel(spec)
+            if ch is not None:
+                traces.append(Trace(ch, spec, BAND_COLORS[i % len(BAND_COLORS)], True))
+        if not traces:
+            continue
+        lane = Lane(traces, f"{l.name} : " + " / ".join(b[0] for b in bands), user=True)
+        lane.user_named = True
+        lane.mode = "stackpct"
+        lane.height = max(1.5, l.height)
+        lane.set_range(0.0, 100.0)
+        ctx.insert_lane(lane, after=l)
+        new.append(lane)
+    if new:
+        ctx.set_selected(new)
+        ctx.channelsChanged.emit()
+    return new
 
 
 def fill_combine_menu(c: QMenu, ctx, lanes):
@@ -395,7 +436,11 @@ def fill_display_menu(m: QMenu, ctx, lanes, parent=None, view=None):
         if any(abs(l.gain - 1) > 1e-9 for l in lanes):
             r.addAction(tr("Réinitialiser le zoom d'amplitude"), lambda: view.reset_amp(lanes))
     m.addSeparator()
-    for mode, label in (("line", "Tracé (ligne)"), ("map", "Carte d'intensité")):
+    modes = [("line", "Tracé (ligne)"), ("map", "Carte d'intensité")]
+    if all(len(l.traces) > 1 for l in lanes):         # plusieurs tracés : aires empilées possibles
+        modes = [("line", "Tracés superposés"), ("stackpct", "Aires empilées (% du total)"),
+                 ("stack", "Aires empilées (valeurs)")]
+    for mode, label in modes:
         a = m.addAction(tr(label), lambda mode=mode: set_mode(ctx, lanes, mode))
         a.setCheckable(True)
         a.setChecked(all(l.mode == mode for l in lanes))
