@@ -251,6 +251,7 @@ class TFLaneDialog(QDialog):
         self.vmax = QDoubleSpinBox(decimals=1, minimum=-1e6, maximum=1e6, value=float(hi), prefix="max ")
         for sp in (self.vmin, self.vmax):
             sp.setEnabled(not self.auto.isChecked())
+            sp.setKeyboardTracking(False)          # valeur appliquée une fois tapée (pas à chaque chiffre)
         self.form = QFormLayout()
         self.form.addRow(self.tfp)
         self.form.addRow(tr("Échelle"), _row(self.db, self.alpha))

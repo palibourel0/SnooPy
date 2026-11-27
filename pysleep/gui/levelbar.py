@@ -2,11 +2,12 @@
 temps-fréquence (voies TF de la vue principale, lignes TF et codes couleur du
 navigateur).
 
-La barre couvre les limites CHOISIES (min en bas, max en haut, valeurs écrites à
-côté), plus une petite marge ; deux poignées horizontales placent la limite basse
-et la limite haute de la palette. Glisser une poignée = nouvelle limite (appliquée
-en direct), la barre se recentre ensuite ; double-clic sur la barre = limites
-automatiques (géré par l'appelant via le signal de sa ViewBox).
+La barre couvre la plage des données (élargie pour contenir les limites, avec une
+marge) ; deux poignées horizontales placent la limite basse et la limite haute de la
+palette (valeurs écrites à côté). Glisser une poignée = nouvelle limite (appliquée en
+direct) ; la poignée reste où on l'a lâchée. En limites automatiques, les poignées suivent
+les limites calculées. Double-clic sur la barre = limites automatiques (géré par
+l'appelant via le signal de sa ViewBox).
 """
 from __future__ import annotations
 
@@ -86,11 +87,13 @@ class LevelBar:
         self.y0, self.y1, self.unit = y0, y1, unit
         lo, hi = float(levels[0]), float(levels[1])
         self.levels = (lo, hi)
-        # la barre montre les limites CHOISIES (pas la plage possible des données) : min et max
-        # aux deux bouts, avec une marge pour glisser les poignées au-delà ; recentrée ensuite
+        # la barre couvre la plage des DONNÉES (stable tant qu'elles ne changent pas), élargie
+        # pour contenir les limites avec une marge (on peut glisser au-delà) : les poignées sont
+        # à la valeur des limites -> elles suivent les limites automatiques, et une poignée
+        # lâchée reste où on l'a mise (avant : barre recentrée, poignées toujours au même endroit)
         m = BAR_MARGIN * max(hi - lo, 1e-12)
-        self.drange = (lo - m, hi + m)
-        del drange
+        a, b = (float(drange[0]), float(drange[1])) if drange is not None else (lo, hi)
+        self.drange = (min(a, lo - m), max(b, hi + m))
         cm = cmap if not isinstance(cmap, str) else _cmap(cmap)
         img = pg.ImageItem(axisOrder="row-major")
         img.setImage(np.linspace(*self.drange, 128)[:, None], autoLevels=False, levels=(lo, hi))
