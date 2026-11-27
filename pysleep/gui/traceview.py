@@ -27,7 +27,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics
 from ..core.derived import PROCESS
 from ..core.pyramid import query
 from . import lanes as lane_actions
-from .display import fmt_amp, robust_scale, scale_from_pyramid, trace_color
+from .display import STACK_MODES, fmt_amp, robust_scale, scale_from_pyramid, trace_color
 from .i18n import tr
 from .timeaxis import TimeAxis
 from .theme import ink
@@ -430,7 +430,7 @@ class TraceView(pg.PlotWidget):
             return
         geo = self._geometry()
         vis = [g[0] for g in geo]
-        keep = {t.uid for l in vis if l.mode == "line" for t in l.traces}
+        keep = {t.uid for l in vis if l.mode in ("line",) + STACK_MODES for t in l.traces}
         for k in list(self.curves):
             if k not in keep:
                 self.removeItem(self.curves.pop(k))
@@ -441,15 +441,26 @@ class TraceView(pg.PlotWidget):
                 self.removeItem(self.images.pop(k))
                 self.drawn.pop(-k - 1, None)
         for l in vis:
-            if l.mode == "line":
-                for t in l.traces:
+            if l.mode in ("line",) + STACK_MODES:
+                for i, t in enumerate(l.traces):
                     c = self.curves.get(t.uid)
                     if c is None:
                         c = FastCurve(connect="finite", skipFiniteCheck=True)
                         self.addItem(c)
                         self.curves[t.uid] = c
                     col = QColor(trace_color(self.ctx.groups, l, t))
-                    c.setPen(pg.mkPen(col if t.user_color else ink(col), width=1))
+                    col = col if t.user_color else QColor(ink(col))
+                    if l.mode in STACK_MODES:           # aire : contour fin + remplissage
+                        fill = QColor(col)
+                        fill.setAlpha(225)
+                        c.setPen(pg.mkPen(col.darker(130), width=1))
+                        c.setBrush(pg.mkBrush(fill))
+                        c.setZValue(-1 - 0.01 * i)      # les cumuls les plus hauts derrière
+                    else:
+                        c.setPen(pg.mkPen(col, width=1))
+                        c.setBrush(None)
+                        c.setFillLevel(None)
+                        c.setZValue(0)
             elif l.uid not in self.images:
                 im = pg.ImageItem(axisOrder="col-major")
                 im.setZValue(-5)
@@ -598,6 +609,9 @@ class TraceView(pg.PlotWidget):
         rt = []
         for l, top, bot, c, h in geo:
             big = unit_px * h >= 34                     # assez haut pour deux étiquettes (max / min)
+            if l.mode == "stackpct":
+                rt += [(top - 0.12 * h, "100 %"), (bot + 0.12 * h, "0 %")] if big else [(c, "0–100 %")]
+                continue
             if l.mode == "tf":
                 p = l.tf or {}
                 a, b = p.get("fmin", 0), p.get("fmax", 0)
@@ -944,8 +958,20 @@ class TraceView(pg.PlotWidget):
         self.schedule()
 
     def _lane_values(self, lane):
+        if lane.mode in STACK_MODES:                   # aires empilées : le total (ou 0–100 %)
+            _x, cum = self._stack_values(lane)
+            return cum[-1] if cum is not None else np.empty(0, np.float32)
         ys = [self.bufs[t.uid].y for t in lane.traces if t.uid in self.bufs]
         return np.concatenate(ys) if ys else np.empty(0, np.float32)
+
+    def _stack_scale(self, l):
+        """Aires empilées : de 0 au total (99,5e percentile) ; 0–100 % en « stackpct »."""
+        if l.mode == "stackpct":
+            l.set_range(0.0, 100.0)
+            return
+        tot = self._lane_values(l)
+        tot = tot[np.isfinite(tot)]
+        l.set_range(0.0, float(np.percentile(tot, 99.5)) if tot.size and np.percentile(tot, 99.5) > 0 else 1.0)
 
     def autoscale(self, lanes=None):
         """Échelle robuste sur la fenêtre affichée (touche A : toutes les bandes)."""
@@ -955,6 +981,9 @@ class TraceView(pg.PlotWidget):
                 if l.tf is not None:
                     l.tf["clim"] = None
                     self.tf.pop(l.uid, None)
+                continue
+            if l.mode in STACK_MODES:
+                self._stack_scale(l)
                 continue
             l.base, l.amp = robust_scale(self._lane_values(l))
             l.auto = False
@@ -980,6 +1009,11 @@ class TraceView(pg.PlotWidget):
         self.ctx.channelsChanged.emit()
 
     def _scale_lane(self, l):
+        if l.mode in STACK_MODES:
+            if not all(t.uid in self.bufs for t in l.traces):
+                self._refresh(force_fetch=True, draw=False)
+            self._stack_scale(l)
+            return
         res = [scale_from_pyramid(t.channel, self.ctx.pyramids.get(id(t.channel.group))) for t in l.traces]
         if all(r is not None for r in res):
             l.base = float(np.median([r[0] for r in res]))
@@ -1090,6 +1124,45 @@ class TraceView(pg.PlotWidget):
         self.schedule()
         self._update_cbars()
 
+    def _stack_values(self, l):
+        """(x, cumuls) des traces d'une voie en aires empilées : une ligne par trace, cumul
+        des traces précédentes (valeurs négatives ramenées à 0) ; % du total en « stackpct »."""
+        bs = [self.bufs.get(t.uid) for t in l.traces]
+        if any(b is None or len(b.x) < 2 for b in bs):
+            return None, None
+        x = bs[0].x[0::2] if bs[0].env else bs[0].x
+        V = []
+        for b in bs:
+            bx, by = (b.x[0::2], (b.y[0::2] + b.y[1::2]) / 2) if b.env else (b.x, b.y)
+            v = by if len(bx) == len(x) and np.array_equal(bx, x) else np.interp(x, bx, by)
+            V.append(np.clip(np.nan_to_num(v, nan=0.0), 0, None))
+        cum = np.cumsum(np.array(V, dtype=np.float64), axis=0)
+        if l.mode == "stackpct":
+            tot = cum[-1]
+            cum = np.where(tot > 0, 100.0 * cum / np.where(tot > 0, tot, 1.0), np.nan)
+        return x, cum
+
+    def _draw_stack(self, l, top, bot, c, h):
+        state = (tuple(self.bufs[t.uid].ver for t in l.traces if t.uid in self.bufs), c, l.base, l.amp, l.gain,
+                 l.mode, self._ver)
+        if self.drawn.get(("stack", l.uid)) == state:
+            return
+        x, cum = self._stack_values(l)
+        if x is None:
+            return
+        amp = l.amp if l.amp > 0 else 1.0
+        k = 0.5 / amp * l.gain * h
+        y0 = float(np.clip((0.0 - l.base) * k, -0.5 * h, 0.5 * h) + c)
+        for t, yc in zip(l.traces, cum):
+            cur = self.curves.get(t.uid)
+            if cur is None:
+                continue
+            y = np.clip((yc - l.base) * k, -0.5 * h, 0.5 * h) + c
+            cur.setFillLevel(y0)
+            cur.set_fast(x, y.astype(np.float64), "finite")
+            self.drawn[t.uid] = None
+        self.drawn[("stack", l.uid)] = state
+
     def _draw_image(self, l, top, bot, h, t0, t1, w, npx):
         im = self.images.get(l.uid)
         if im is None:
@@ -1144,7 +1217,7 @@ class TraceView(pg.PlotWidget):
         npx = max(200, int(self.vb.width()))
         for l, top, bot, c, h in self.geo:
             if l.mode != "tf":
-                for t in (l.traces if l.mode == "line" else l.traces[:1]):
+                for t in (l.traces if l.mode in ("line",) + STACK_MODES else l.traces[:1]):
                     b = self.bufs.get(t.uid)
                     if (force_fetch or b is None or b.chan != id(t.channel)       # traitement changé
                             or t0 < b.lo - 1e-9 or t1 > b.hi + 1e-9
@@ -1152,6 +1225,9 @@ class TraceView(pg.PlotWidget):
                             or (b.env and npx > 1.25 * b.npx)):   # vue élargie (fenêtre agrandie) : plus de détail
                         self.bufs[t.uid] = self._fetch(t, t0, t1, npx)
             if not draw:
+                continue
+            if l.mode in STACK_MODES:
+                self._draw_stack(l, top, bot, c, h)
                 continue
             if l.mode != "line":
                 self._draw_image(l, top, bot, h, t0, t1, w, npx)

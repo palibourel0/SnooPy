@@ -18,6 +18,13 @@ if os.path.isdir(_libbin):
     os.environ["PATH"] = _libbin + os.pathsep + os.environ.get("PATH", "")
 
 
+try:                                        # scorage automatique / micro-éveils : indispensable
+    import sklearn.ensemble  # noqa: F401
+except ImportError:
+    raise SystemExit("scikit-learn manque dans l'environnement pysleep : "
+                     "conda env update -n pysleep -f environment.yml")
+
+
 def _keep(name):
     return not any(x in name for x in (".examples", ".tests", ".jupyter"))
 
@@ -25,8 +32,9 @@ def _keep(name):
 hidden = (collect_submodules("pysleep")
           + collect_submodules("pyqtgraph", filter=_keep)
           + collect_submodules("scipy.signal")
-          + ["sklearn.ensemble", "sklearn.tree", "sklearn.utils._typedefs",      # scorage automatique
-             "sklearn.utils._heap", "sklearn.utils._sorting", "sklearn.utils._vector_sentinel"]
+          + collect_submodules("sklearn.ensemble") + collect_submodules("sklearn.tree")   # scorage automatique
+          + ["sklearn.utils._typedefs", "sklearn.utils._heap", "sklearn.utils._sorting",
+             "sklearn.utils._vector_sentinel", "sklearn.utils._cython_blas"]
           + ["h5py.defs", "h5py.utils", "h5py.h5ac", "h5py._proxy"])
 
 datas = (collect_data_files("pyqtgraph", excludes=["**/examples/**", "**/tests/**"])   # palettes, icônes

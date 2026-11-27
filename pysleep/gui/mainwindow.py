@@ -326,10 +326,13 @@ class MainWindow(QMainWindow):
         m.addSection(tr("Spectral"))
         a = m.addAction(tr("Puissance / amplitude de bande…"), lambda: proc.band_power(self.ctx, sel, self))
         a.setEnabled(bool(sel))
+        a = m.addAction(tr("Toutes les bandes (aires empilées)"), lambda: proc.all_bands(self.ctx, sel))
+        a.setEnabled(bool(sel))
         a = m.addAction(tr("Spectrogramme…"), lambda: proc.add_tf(self.ctx, sel, self))
         a.setEnabled(bool(sel))
         a = m.addAction(tr("Fréquence instantanée…"), lambda: proc.instant_frequency(self.ctx, sel, self))
         a.setEnabled(bool(sel))
+        m.addAction(tr("Power spectrum"), self.show_spectrum)
         m.addAction(tr("Définition des bandes de fréquence…"), lambda: proc.BandsDialog(self).exec())
         if len(sel) >= 2:
             m.addSection(tr("Combiner"))
@@ -500,6 +503,13 @@ class MainWindow(QMainWindow):
             return
         from .artefactdlg import ArtefactDialog
         ArtefactDialog(self.ctx, self).exec()
+
+    def show_spectrum(self):
+        """Signals ▸ Spectral ▸ Power spectrum : affiche le panneau (voie sélectionnée)."""
+        d = self.docks.get("SpectrumPanel")
+        if d is not None:
+            d.show()
+            d.raise_()
 
     def auto_scoring(self):
         """Outils ▸ Scorage automatique (fenêtre non modale ; réutilisée tant qu'elle existe)."""
