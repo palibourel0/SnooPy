@@ -380,7 +380,7 @@ class RowRenderer:
     def _lb_done(self, lo, hi):
         self.nav.rows_changed()
         from PySide6.QtCore import QTimer
-        QTimer.singleShot(0, self.draw_scale)          # barre recentrée sur les nouvelles limites
+        QTimer.singleShot(0, self.draw_scale)          # étiquettes et barre à jour (limites gardées)
 
     def _range_values(self):
         if self.row.kind == "tf":

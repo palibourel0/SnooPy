@@ -681,7 +681,7 @@ class TraceView(pg.PlotWidget):
             if bar is None:
                 from PySide6.QtCore import QTimer
                 bar = self.cbars[l.uid] = LevelBar(self.cbox, partial(self._cbar_change, l),
-                                                   lambda *_: QTimer.singleShot(0, self._update_cbars))   # recentrer
+                                                   lambda *_: QTimer.singleShot(0, self._update_cbars))   # à jour
             pad = 0.05 * h
             bar.set(bot + pad, top - pad, dr, clim, (l.tf or {}).get("cmap", "inferno"), labels=h * ppu >= 45)
         for uid in list(self.cbars):
