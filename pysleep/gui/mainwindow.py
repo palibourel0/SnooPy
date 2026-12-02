@@ -415,8 +415,6 @@ class MainWindow(QMainWindow):
         im.addAction(tr("Projet BORIS (.boris)…"), lambda: self._import_boris())
         im.addAction(tr("Événements BORIS (.csv)…"), lambda: __import__("pysleep.gui.boriscsvdlg", fromlist=["x"])
                      .import_boris_csv_dialog(sc, self))
-        im.addAction(tr("SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt)…"),
-                     lambda: __import__("pysleep.gui.sleepworksdlg", fromlist=["x"]).import_sleepworks_dialog(sc, self))
         self.plugins.fill_menu(im, self.Menu.TRACK_IMPORT, separator=False)
         em = m.addMenu(tr("Exporter"))
         em.setEnabled(bool(sc.tracks))

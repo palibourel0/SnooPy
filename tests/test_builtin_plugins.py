@@ -1,0 +1,61 @@
+"""Plugins fournis : chacun se charge, déclare ses entrées de menu (au bon endroit) et ses
+modules (calcul, fenêtre) s'importent. Une entrée par plugin migré."""
+import importlib
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from pysleep.gui.pluginmanager import PluginManager  # noqa: E402
+from pysleep.plugin import Menu  # noqa: E402
+from pysleep.plugins import BUILTIN  # noqa: E402
+
+# id -> ([(emplacement, libellé, needs)], modules à importer)
+EXPECTED = {
+    "sleepworks": ([(Menu.TRACK_IMPORT, "SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt)…", "recording")],
+                   ["reader", "dialog"]),
+    "yousleep": ([(Menu.TRACK_IMPORT, "Hypnogramme YouSleep (.json)…", "recording")], ["reader", "dialog"]),
+}
+
+
+class _Ctx:
+    rec = None
+    selected = []
+
+
+@pytest.fixture(scope="module")
+def manager():
+    os.environ.pop("PYSLEEP_PLUGIN_PATH", None)
+    old = os.environ.get("APPDATA")
+    os.environ["APPDATA"] = os.path.join(os.path.dirname(__file__), "__no_user_plugins__")
+    try:
+        m = PluginManager(_Ctx())
+        m.load_all(disabled=set())
+    finally:
+        if old is None:
+            os.environ.pop("APPDATA", None)
+        else:
+            os.environ["APPDATA"] = old
+    return m
+
+
+def test_every_builtin_is_listed():
+    assert sorted(BUILTIN) == sorted(EXPECTED), "ajouter le plugin à EXPECTED (et ses tests)"
+
+
+@pytest.mark.parametrize("pid", sorted(EXPECTED))
+def test_builtin_plugin(manager, pid):
+    info = next(i for i in manager.infos if i.id == pid)
+    assert info.state == "active", info.error
+    assert info.source == "builtin"
+    acts, modules = EXPECTED[pid]
+    assert [(a.menu, a.label, a.needs) for a in info.actions] == acts
+    for mod in modules:
+        importlib.import_module(f"pysleep.plugins.{pid}.{mod}")
+
+
+def test_menu_order(manager):
+    """Ordre des entrées = ordre de BUILTIN."""
+    imp = [a.plugin for a in manager.actions_for(Menu.TRACK_IMPORT)]
+    assert imp == [p for p in BUILTIN if p in imp]

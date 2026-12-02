@@ -225,6 +225,19 @@ def tr(s: str) -> str:
     return _tr(s)
 
 
+def stage_states(labels, unscored=None):
+    """Libellés de stades (« W », « N2 », « R »…) -> (états, {libellé: code}) pour une piste
+    d'hypnogramme : 0 = non scoré, stades connus dans l'ordre, puis les autres."""
+    from .scoring.stages import UNSCORED, stage_states as _ss
+    return _ss(labels, UNSCORED if unscored is None else unscored)
+
+
+def wall_seconds(rec, dt) -> float:
+    """Heure murale (datetime) -> secondes depuis le début de l'enregistrement."""
+    from .scoring.stages import wall_seconds as _ws
+    return _ws(rec, dt)
+
+
 def css(style: str) -> str:
     """Adapte une feuille de style Qt au thème (couleurs du thème sombre -> thème clair)."""
     from .gui.theme import css as _css
@@ -246,4 +259,5 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
-__all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "Panel", "State", "tr", "css"]
+__all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "Panel", "State", "tr", "css", "stage_states",
+           "wall_seconds"]

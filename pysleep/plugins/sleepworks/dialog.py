@@ -14,9 +14,9 @@ from PySide6.QtWidgets import (QCheckBox, QDateEdit, QDialog, QDialogButtonBox, 
                                QHeaderView, QLabel, QLineEdit, QMessageBox, QTableWidget, QTableWidgetItem,
                                QVBoxLayout)
 
-from ..io import sleepworks as S
-from .i18n import tr
-from .theme import css
+from . import reader as S
+from pysleep.gui.i18n import tr
+from pysleep.gui.theme import css
 
 
 class Session:
