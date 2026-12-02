@@ -4,8 +4,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.scoring.tracks import EpochTrack, EventTrack, State  # noqa: E402
-from pysleep.plugins.videogen.render import Bout, bouts_from_epochs, bouts_from_events  # noqa: E402
+from snoopy.scoring.tracks import EpochTrack, EventTrack, State  # noqa: E402
+from snoopy.plugins.videogen.render import Bout, bouts_from_epochs, bouts_from_events  # noqa: E402
 
 
 def _ep():
@@ -26,7 +26,7 @@ def test_bouts_from_epochs():
 def test_curve_points_stable_while_scrolling():
     """Défilement : les paquets min/max sont calés sur une grille fixe -> mêmes valeurs
     d'une image à l'autre (pas de scintillement), et le tracé couvre toute la fenêtre."""
-    from pysleep.plugins.videogen.render import curve_points
+    from snoopy.plugins.videogen.render import curve_points
     rng = np.random.default_rng(0)
     fs, y = 128.0, rng.standard_normal(128 * 120).astype(np.float32)
     seen = {}

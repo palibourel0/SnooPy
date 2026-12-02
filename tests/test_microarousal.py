@@ -5,8 +5,8 @@ import pytest
 
 pytest.importorskip("sklearn")
 
-from pysleep.plugins.microarousal import detect as M  # noqa: E402
-from pysleep.scoring.tracks import EpochTrack, EventTrack, State  # noqa: E402
+from snoopy.plugins.microarousal import detect as M  # noqa: E402
+from snoopy.scoring.tracks import EpochTrack, EventTrack, State  # noqa: E402
 
 SL, WK = 3, 1                                   # codes SWS, AW
 

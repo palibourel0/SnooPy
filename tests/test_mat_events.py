@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io.exp import format_tstart, import_mat_events, load_exp, save_exp, write_exp_v2  # noqa: E402
-from pysleep.io.matevents import read_mat_events  # noqa: E402
-from pysleep.scoring.tracks import EventTrack  # noqa: E402
+from snoopy.io.exp import format_tstart, import_mat_events, load_exp, save_exp, write_exp_v2  # noqa: E402
+from snoopy.io.matevents import read_mat_events  # noqa: E402
+from snoopy.scoring.tracks import EventTrack  # noqa: E402
 
 scipy_io = pytest.importorskip("scipy.io")
 
@@ -51,7 +51,7 @@ def test_import_display_roundtrip_no_copy(tmp_path):
     assert [e.channel for e in tr.in_window(0, 5)] == ["C2", "C1"]
     assert tr.overview(0, 20, 20, channels=["C1"]) == [(2.0, 3.0, 1)]
     save_exp(rec)
-    # converti en TSV PySleep dans Events/ ; le .mat d'origine n'est pas modifié
+    # converti en TSV SnooPy dans Events/ ; le .mat d'origine n'est pas modifié
     assert sorted(os.listdir(tmp_path)) == sorted(before + ["Events"])
     assert os.path.dirname(tr.path) == str(tmp_path / "Events") and tr.source == os.path.abspath(p)
     t2 = next(t for t in load_exp(rec.path).tracks if isinstance(t, EventTrack))

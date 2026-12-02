@@ -1,0 +1,368 @@
+"""Scoring ▸ Définitions des événements : les états de TOUTES les pistes (hypnogrammes,
+événements, marqueurs) dans une seule fenêtre.
+
+À gauche les pistes, à droite le tableau des états de la piste choisie : code, nom,
+touche, couleur, description, catégorie, modifiables directement. Les définitions se
+chargent / s'enregistrent (bibliothèque de SnooPy) et s'importent / s'exportent (fichier).
+Rien n'est appliqué avant OK / Appliquer ; un code modifié est aussi changé dans les
+données déjà scorées de la piste.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QBrush, QColor
+from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QDialog, QDialogButtonBox, QHBoxLayout,
+                               QHeaderView, QLabel, QListWidget, QListWidgetItem, QMenu, QMessageBox,
+                               QPushButton, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout)
+
+from ..scoring.tracks import EpochTrack, EventTrack, MarkerTrack, State
+from .i18n import tr
+from .theme import css
+
+COLS = ("Code", "Nom", "Touche", "Couleur", "Description", "Catégorie")
+KINDS = {"Epoch": "hypnogramme", "Event": "événements", "Marker": "marqueurs"}
+
+
+def used_codes(track) -> dict:
+    """{code: nombre d'époques / d'événements / de marqueurs} dans les données de la piste."""
+    if isinstance(track, EpochTrack):
+        v, n = np.unique(track.values, return_counts=True)
+        return {int(a): int(b) for a, b in zip(v, n) if int(a) != int(track.default)}
+    items = track.events if isinstance(track, EventTrack) else track.markers if isinstance(track, MarkerTrack) else []
+    out = {}
+    for it in items:
+        out[it.code] = out.get(it.code, 0) + 1
+    return out
+
+
+def remap_codes(track, mapping: dict) -> int:
+    """Remplace les codes des données (ancien -> nouveau). Renvoie le nombre de valeurs changées."""
+    mapping = {int(a): int(b) for a, b in mapping.items() if int(a) != int(b)}
+    if not mapping:
+        return 0
+    n = 0
+    if isinstance(track, EpochTrack):
+        old = track.values.copy()
+        for a, b in mapping.items():
+            m = old == a
+            track.values[m] = b
+            n += int(m.sum())
+    else:
+        items = track.events if isinstance(track, EventTrack) else track.markers
+        for it in items:
+            if it.code in mapping:
+                it.code = mapping[it.code]
+                n += 1
+        if isinstance(track, EventTrack):
+            track._changed()
+    if n:
+        track.dirty = True
+    return n
+
+
+class EventDefinitionsDialog(QDialog):
+    def __init__(self, scoring, parent=None):
+        super().__init__(parent)
+        self.sc = scoring
+        self.setWindowTitle(tr("Définitions des événements"))
+        self.tracks = list(scoring.tracks)
+        # copie de travail : {piste: [[orig_code ou None, State], ...]}
+        self.work = {id(t): [[s.code, replace(s)] for s in t.states] for t in self.tracks}
+        self.cur = None
+        self._busy = False
+
+        self.list = QListWidget()
+        for t in self.tracks:
+            it = QListWidgetItem(f"{t.name}\n   {tr(KINDS.get(t.kind, t.kind))} · {len(t.states)} {tr('états')}")
+            it.setData(Qt.UserRole, t)
+            self.list.addItem(it)
+        self.list.setMinimumWidth(200)
+        self.list.currentRowChanged.connect(self._show_track)
+
+        self.table = QTableWidget(0, len(COLS))
+        self.table.setHorizontalHeaderLabels([tr(c) for c in COLS])
+        self.table.verticalHeader().hide()
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        hh = self.table.horizontalHeader()
+        for i in range(4):
+            hh.setSectionResizeMode(i, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(4, QHeaderView.Stretch)
+        self.table.itemChanged.connect(self._edited)
+        self.table.cellDoubleClicked.connect(self._double)
+
+        b_add, b_del = QPushButton(tr("+ état")), QPushButton(tr("− état"))
+        b_add.clicked.connect(self._add)
+        b_del.clicked.connect(self._delete)
+        self.b_load = QToolButton(text=tr("Charger une définition") + " ▾")
+        self.b_load.setPopupMode(QToolButton.InstantPopup)
+        self.b_load.setMenu(QMenu(self.b_load))
+        self.b_load.menu().aboutToShow.connect(self._fill_load_menu)
+        b_save = QPushButton(tr("Enregistrer la définition…"))
+        b_save.clicked.connect(self._save)
+        b_exp = QPushButton(tr("Exporter…"))
+        b_exp.clicked.connect(self._export)
+        tools = QHBoxLayout()
+        for w in (b_add, b_del):
+            tools.addWidget(w)
+        tools.addStretch()
+        for w in (self.b_load, b_save, b_exp):
+            tools.addWidget(w)
+
+        self.msg = QLabel()
+        self.msg.setWordWrap(True)
+        self.hint = QLabel(tr("Double-clic sur une cellule pour la modifier (couleur : double-clic). La touche "
+                              "score l'état sur la piste active ; un code modifié est aussi changé dans les "
+                              "données déjà scorées."))
+        self.hint.setWordWrap(True)
+        self.hint.setStyleSheet(css("color:#565f89;"))
+        title_css = css("font-weight:bold; color:#c0caf5; padding:2px 0;")
+        self.left_title = QLabel(tr("Pistes"))
+        self.left_title.setStyleSheet(title_css)
+        self.right_title = QLabel()                       # « Définition de … » : piste choisie à gauche
+        self.right_title.setStyleSheet(title_css)
+        right = QVBoxLayout()
+        right.addWidget(self.right_title)
+        right.addWidget(self.table, 1)
+        right.addLayout(tools)
+        right.addWidget(self.msg)
+        right.addWidget(self.hint)
+        left = QVBoxLayout()
+        left.addWidget(self.left_title)
+        left.addWidget(self.list, 1)
+        top = QHBoxLayout()
+        top.addLayout(left)
+        top.addLayout(right, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Apply | QDialogButtonBox.Cancel)
+        bb.accepted.connect(lambda: self.apply() and self.accept())
+        bb.button(QDialogButtonBox.Apply).clicked.connect(self.apply)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(top, 1)
+        lay.addWidget(bb)
+        self.resize(900, 460)
+        act = scoring.active
+        self.list.setCurrentRow(self.tracks.index(act) if act in self.tracks else 0)
+
+    # ------------------------------------------------------------------ tableau
+    def _rows(self):
+        return self.work.get(id(self.cur), [])
+
+    def _show_track(self, i):
+        self.cur = self.tracks[i] if 0 <= i < len(self.tracks) else None
+        if self.cur is not None:
+            what = {"Epoch": tr("États de l'hypnogramme"), "Event": tr("Types d'événements de la piste"),
+                    "Marker": tr("Types de marqueurs de la piste")}.get(self.cur.kind, tr("Définition de la piste"))
+            self.right_title.setText(f"{what} « {self.cur.name} »")
+        else:
+            self.right_title.setText("")
+        self._fill()
+
+    def _fill(self):
+        self._busy = True
+        rows = sorted(self._rows(), key=lambda r: r[1].code)
+        self.work[id(self.cur)] = rows
+        self.table.setRowCount(len(rows))
+        for r, (_orig, s) in enumerate(rows):
+            vals = (str(s.code), s.label, s.key, s.color, s.description, s.category)
+            for c, v in enumerate(vals):
+                it = QTableWidgetItem(v)
+                if c == 3:
+                    it.setBackground(QBrush(QColor(s.color)))
+                    it.setForeground(QBrush(QColor("#1a1b26")))
+                    it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                self.table.setItem(r, c, it)
+        self._busy = False
+        self._check()
+
+    def _edited(self, it):
+        if self._busy or self.cur is None:
+            return
+        rows = self._rows()
+        r, c = it.row(), it.column()
+        if not 0 <= r < len(rows):
+            return
+        s = rows[r][1]
+        v = it.text().strip()
+        if c == 0:
+            try:
+                s.code = int(v)
+            except ValueError:
+                pass
+        elif c == 1:
+            s.label = v
+        elif c == 2:
+            s.key = v[:1]
+        elif c == 4:
+            s.description = v
+        elif c == 5:
+            s.category = v
+        if c in (0, 2):
+            self._fill()                     # tri par code / touche tronquée
+        else:
+            self._check()
+
+    def _double(self, r, c):
+        if c != 3 or self.cur is None:
+            return
+        s = self._rows()[r][1]
+        col = QColorDialog.getColor(QColor(s.color), self, s.label)
+        if col.isValid():
+            s.color = col.name()
+            self._fill()
+
+    def _add(self):
+        if self.cur is None:
+            return
+        rows = self._rows()
+        code = max([s.code for _o, s in rows], default=0) + 1
+        rows.append([None, State(code, f"{tr('État')} {code}", "", "#808080")])
+        self._fill()
+        self.table.selectRow(len(rows) - 1)
+        self.table.editItem(self.table.item(next(i for i, (_o, s) in enumerate(self._rows()) if s.code == code), 1))
+
+    def _delete(self):
+        rows = self._rows()
+        sel = sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True)
+        if not sel:
+            return
+        used = used_codes(self.cur)
+        busy = [(rows[r][0], used[rows[r][0]]) for r in sel if rows[r][0] in used]
+        if busy and QMessageBox.question(
+                self, self.windowTitle(),
+                tr("Des données utilisent ces états") + " : " + ", ".join(f"{tr('code')} {c} ({n})" for c, n in busy)
+                + "\n" + tr("Les données restent (affichées « Code n »). Retirer quand même ?")) != QMessageBox.Yes:
+            return
+        for r in sel:
+            rows.pop(r)
+        self._fill()
+
+    def _check(self) -> bool:
+        """Codes en double = erreur ; touches en double = avertissement."""
+        rows = self._rows()
+        codes = [s.code for _o, s in rows]
+        keys = [s.key.lower() for _o, s in rows if s.key]
+        dc = sorted({c for c in codes if codes.count(c) > 1})
+        dk = sorted({k for k in keys if keys.count(k) > 1})
+        msg, ok = [], True
+        if dc:
+            msg.append(f"{tr('Codes en double')} : {', '.join(map(str, dc))}")
+            ok = False
+        if dk:
+            msg.append(f"{tr('Touches en double')} : {', '.join(dk)}")
+        if any(not s.label for _o, s in rows):
+            msg.append(tr("Un état n'a pas de nom."))
+            ok = False
+        self.msg.setText(" · ".join(msg))
+        self.msg.setStyleSheet(css("color:#f7768e;" if not ok else "color:#e0af68;"))
+        return ok
+
+    # ------------------------------------------------------------------ définitions (préréglages)
+    def _fill_load_menu(self):
+        from .presets import library
+        m = self.b_load.menu()
+        m.clear()
+        lib = library("states")
+        for name in sorted(lib):
+            m.addAction(f"{name}  ({len(lib[name])})", lambda n=name: self._load(lib[n]))
+        if lib:
+            m.addSeparator()
+            dm = m.addMenu(tr("Supprimer une définition"))
+            for name in sorted(lib):
+                dm.addAction(name, lambda n=name: self._delete_preset(n))
+            m.addSeparator()
+        m.addAction(tr("Depuis un fichier…"), self._import)
+        others = [t for t in self.tracks if t is not self.cur]
+        if others:
+            om = m.addMenu(tr("Copier d'une autre piste"))
+            for t in others:
+                om.addAction(t.name, lambda t=t: self._load([s for _o, s in self.work[id(t)]], states=True))
+
+    def _load(self, data, states=False):
+        from .presets import data_to_states
+        if self.cur is None:
+            return
+        new = [replace(s) for s in data] if states else data_to_states(data)
+        old = {s.code: o for o, s in self._rows()}
+        # même code qu'avant : on garde le lien avec les données ; sinon nouvel état
+        self.work[id(self.cur)] = [[old.get(s.code, None) if s.code in old else None, s] for s in new]
+        self._fill()
+        orphan = sorted(set(used_codes(self.cur)) - {s.code for s in new})
+        if orphan:
+            self.msg.setText(f"{tr('Codes présents dans les données mais absents de la définition')} : "
+                             + ", ".join(map(str, orphan)))
+
+    def _save(self):
+        from .presets import ask_name, save_preset, states_to_data
+        if self.cur is None:
+            return
+        name = ask_name(self, tr("Enregistrer la définition…"), self.cur.name)
+        if name:
+            save_preset("states", name, states_to_data([s for _o, s in self._rows()]))
+            self.msg.setText(f"{tr('Définition enregistrée')} : {name}")
+
+    def _delete_preset(self, name):
+        from .presets import delete_preset
+        delete_preset("states", name)
+
+    def _import(self):
+        from .presets import import_file
+        r = import_file(self, "states")
+        if r:
+            self._load(r[1])
+
+    def _export(self):
+        from .presets import export_file, states_to_data
+        if self.cur is not None:
+            export_file(self, "states", states_to_data([s for _o, s in self._rows()]), self.cur.name)
+
+    # ------------------------------------------------------------------ appliquer
+    def apply(self) -> bool:
+        bad = []
+        for t in self.tracks:
+            self.cur, prev = t, self.cur
+            ok = self._check()
+            self.cur = prev
+            if not ok:
+                bad.append(t.name)
+        self._check()
+        if bad:
+            QMessageBox.warning(self, self.windowTitle(), tr("À corriger avant d'appliquer") + " : " + ", ".join(bad))
+            return False
+        # pistes actives (clavier) : aucune touche en double entre elles (avec les nouvelles définitions)
+        actives = [t for t in self.sc.keyboard_tracks() if id(t) in self.work]
+        clashes = []
+        for i, a in enumerate(actives):
+            sa = [s for _o, s in self.work[id(a)] if s.key]
+            for b in actives[i + 1:]:
+                for s in sa:
+                    for _o, so in self.work[id(b)]:
+                        if so.key and so.key.lower() == s.key.lower():
+                            clashes.append(f"« {s.key} » : {s.label} ({a.name}) / {so.label} ({b.name})")
+        if clashes:
+            QMessageBox.warning(self, self.windowTitle(),
+                                tr("Touche déjà utilisée par une piste active") + " :\n" + "\n".join(clashes[:12]))
+            return False
+        changed = 0
+        for t in self.tracks:
+            rows = self.work[id(t)]
+            new = sorted((replace(s) for _o, s in rows), key=lambda s: s.code)
+            mapping = {o: s.code for o, s in rows if o is not None and o != s.code}
+            if [vars(a) for a in new] == [vars(b) for b in t.states] and not mapping:
+                continue
+            remap_codes(t, mapping)
+            t.states = new
+            t.dirty = True
+            changed += 1
+            for row in rows:                  # le lien avec les données suit le nouveau code
+                row[0] = row[1].code
+        if changed:
+            rec = self.sc.ctx.rec
+            if rec is not None:
+                rec._tracks_meta_changed = True
+            self.sc.changed.emit()
+            self.sc.activeChanged.emit()
+            self.sc.ctx.tracksChanged.emit()
+        return True

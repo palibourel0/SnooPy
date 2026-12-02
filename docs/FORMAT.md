@@ -1,4 +1,4 @@
-# Fichiers d'un enregistrement PySleep
+# Fichiers d'un enregistrement SnooPy
 
 ```
 26ses04/
@@ -21,6 +21,11 @@ Chaque fichier a un seul rôle :
 | `.pysleep` | analyse partagée (montage, prétraitements, groupes, ordre des pistes) | changement d'affichage, fermeture |
 | `%LOCALAPPDATA%\PySleep\views\*.local.json` | état du poste : fenêtre, panneaux, position, curseur | fermeture |
 | `%LOCALAPPDATA%\PySleep\cache\` | pyramides multi-échelles (recalculables) | à la première ouverture |
+
+> **Nom historique.** Le logiciel s'appelait PySleep avant SnooPy (2026-12-02). Les
+> identifiants de format gardent l'ancien nom pour que les fichiers existants restent lisibles
+> (et par les deux versions) : extension `.pysleep`, en-têtes `# PySleep events/markers/epochs`,
+> dossiers locaux `%LOCALAPPDATA%\PySleep\…`, `.pscalib` (`pysleep-imu-calibration`).
 
 Effacer le `.pysleep` ne fait perdre que l'affichage, jamais le scorage. Un enregistrement
 s'ouvre sans `.pysleep` (EXP ou EDF) : ses pistes sont retrouvées dans `Events/`.
@@ -148,7 +153,7 @@ Les champs des `# state` (code, libellé, touche, couleur, description, catégor
   `Rat1_autoscored_Automatic_hypnogram_density.bin`) et `# density_codes` (codes des états,
   séparés par `,`, ex. `1,2,3,4`). Le fichier contient, pour chaque valeur de l'hypnogramme
   (même origine, même `rate`), la probabilité de chaque état dans l'ordre de `density_codes` :
-  float32 petit-boutiste, valeurs entrelacées (`n × nombre d'états`). Une version de PySleep
+  float32 petit-boutiste, valeurs entrelacées (`n × nombre d'états`). Une version de SnooPy
   qui ne connaît pas l'hypnodensité garde ces deux lignes telles quelles.
 
 `label`, `start_time` et `time` sont informatifs (recalculés à chaque sauvegarde).
@@ -161,5 +166,5 @@ retirée part dans `Events/Deleted/` à l'enregistrement.
 * `.exp` v2 : lu, puis migré en v3 au premier enregistrement (copie `<nom>.exp.v2.bak`) ;
   ses pistes sont réécrites dans `Events/` (les `.H` existants sont référencés sur place).
 * Imports BORIS, `.mat` SlipAnalysis, hypnogrammes d'un autre `.exp` : convertis en pistes
-  PySleep dans `Events/` ; les fichiers d'origine ne sont pas modifiés.
+  SnooPy dans `Events/` ; les fichiers d'origine ne sont pas modifiés.
 * Aucun fichier de données (`.bin`, vidéos, `.H` d'origine) n'est déplacé ni copié.

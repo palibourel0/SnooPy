@@ -1,6 +1,6 @@
 import numpy as np
 
-from pysleep.core.spectral import tf_apply_scale, tf_reference, tf_scale
+from snoopy.core.spectral import tf_apply_scale, tf_reference, tf_scale
 
 
 def test_scale_from_old_sessions():

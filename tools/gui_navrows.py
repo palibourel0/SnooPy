@@ -13,9 +13,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from pysleep.gui import theme  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
-from pysleep.gui.navrows import NavRow  # noqa: E402
+from snoopy.gui import theme  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.gui.navrows import NavRow  # noqa: E402
 
 exp, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
@@ -83,7 +83,7 @@ nav.show_all()
 pump()
 
 # ---- mesures : puissance de bande, ratio, puissance filtrée
-from pysleep.gui.navrows import NavRowDialog  # noqa: E402
+from snoopy.gui.navrows import NavRowDialog  # noqa: E402
 spec = eeg.traces[0].spec
 nav.set_rows([
     NavRow(kind="curve", spec=spec, name="δ dB", measure="band", fa=["delta", 0.5, 4.0], vscale="db",
@@ -159,7 +159,7 @@ ok("welch_sub" in vis["welch"] and "welch_sub" not in vis["multitaper"] and "win
    "sous-fenêtre : Welch seulement ; fenêtre absente en ondelettes")
 
 # ---- modification d'une ligne en direct (Annuler rétablit)
-from pysleep.gui import navigator as NV  # noqa: E402
+from snoopy.gui import navigator as NV  # noqa: E402
 nav.set_rows([NavRow(kind="curve", spec=acc.traces[0].spec, name=acc.name, height=2, color="#9ece6a").to_json()])
 pump(5)
 rr0 = nav.rows[0]

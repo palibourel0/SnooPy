@@ -9,13 +9,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from PySide6.QtCore import QSettings  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox  # noqa: E402
 
-from pysleep.gui import presets, theme  # noqa: E402
-from pysleep.gui.filterbank import FilterChainDialog, get_bank, set_bank  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.gui import presets, theme  # noqa: E402
+from snoopy.gui.filterbank import FilterChainDialog, get_bank, set_bank  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
 
 exp, work = sys.argv[1], sys.argv[2]
 os.makedirs(work, exist_ok=True)
-st = QSettings("PySleep", "PySleep")
+st = QSettings("SnooPy", "SnooPy")
 backup = {k: st.value(k) for k in ("filter_bank", "presets/states", "presets/workspaces")}
 app = QApplication([])
 theme.apply(app)
@@ -57,7 +57,7 @@ sc.fill_states_presets_menu(m, w)
 apply_menu = next(a.menu() for a in m.actions() if a.menu() and a.text().startswith(("Apply", "Appliquer")))
 apply_menu.actions()[0].trigger()
 ok([s.label for s in t.states] == labels0, f"préréglage appliqué à la piste active : {labels0}")
-from pysleep.gui.scoring import NewTrackDialog  # noqa: E402
+from snoopy.gui.scoring import NewTrackDialog  # noqa: E402
 nd = NewTrackDialog(sc, w)
 ok(any("Rongeur 5 états" in nd.states.itemText(i) for i in range(nd.states.count())),
    "préréglage proposé à la création d'une piste")

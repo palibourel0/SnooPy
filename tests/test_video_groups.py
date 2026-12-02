@@ -1,8 +1,8 @@
 """Groupes vidéo à l'importation : un groupe par caméra, deviné du nom ou choisi."""
 from datetime import datetime, timedelta, timezone
 
-from pysleep.gui.videoimport import add_videos, guess_group
-from pysleep.io.exp import load_exp, save_exp
+from snoopy.gui.videoimport import add_videos, guess_group
+from snoopy.io.exp import load_exp, save_exp
 from tests.test_tracks import _make_rec
 
 TZ = timezone(timedelta(hours=1))

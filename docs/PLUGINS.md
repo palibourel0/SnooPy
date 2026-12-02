@@ -1,15 +1,15 @@
-# Écrire un plugin PySleep
+# Écrire un plugin SnooPy
 
-PySleep est une **plateforme de visualisation** : un cœur (ouvrir un enregistrement,
+SnooPy est une **plateforme de visualisation** : un cœur (ouvrir un enregistrement,
 afficher signaux, vidéos, GPS et pistes de scorage, naviguer, scorer à la main) et des
 **plugins** qui ajoutent des formats, des traitements, des analyses et des outils.
 
 Ce guide s'adresse à toute personne qui veut écrire son propre plugin. Il suffit de
 connaître Python et numpy ; Qt (PySide6) n'est nécessaire que pour les fenêtres.
 
-- API publique : `pysleep/plugin.py` (**le seul module de PySleep qu'un plugin importe**)
+- API publique : `snoopy/plugin.py` (**le seul module de SnooPy qu'un plugin importe**)
 - Plugin modèle, à copier : `docs/plugin_template/`
-- Exemples réels : `pysleep/plugins/` — `yousleep` (import simple), `boris` (deux imports),
+- Exemples réels : `snoopy/plugins/` — `yousleep` (import simple), `boris` (deux imports),
   `phynitty` (création d'un `.exp`), `gps` (menu propre + panneau carte), `artefacts`
   (outil qui crée une piste d'événements), `quantif` et `statespectrum` (analyses),
   `microarousal` (outil qui dépend d'un autre plugin : `requires`)
@@ -20,24 +20,24 @@ connaître Python et numpy ; Qt (PySide6) n'est nécessaire que pour les fenêtr
 ## 1. Démarrage rapide
 
 1. Copier le dossier `docs/plugin_template` dans le dossier des plugins de l'utilisateur :
-   `%APPDATA%\PySleep\plugins\` (sous Windows ; **Outils ▸ Plugins… ▸ Ouvrir le dossier des
+   `%APPDATA%\SnooPy\plugins\` (sous Windows ; **Outils ▸ Plugins… ▸ Ouvrir le dossier des
    plugins** l'ouvre et le crée au besoin).
 2. Le renommer, par exemple `mon_plugin`, puis dans `__init__.py` changer `id`, `name`,
    `author`, `description`.
-3. Relancer PySleep. Le plugin apparaît dans **Outils ▸ Plugins…**, avec son état
+3. Relancer SnooPy. Le plugin apparaît dans **Outils ▸ Plugins…**, avec son état
    (actif / désactivé / erreur) et, en cas d'erreur, le message complet.
 
 Pendant le développement, plutôt que de copier le dossier à chaque modification, on peut
-pointer PySleep vers le dossier de travail avec la variable d'environnement
-`PYSLEEP_PLUGIN_PATH` (plusieurs dossiers séparés par `;`), puis relancer PySleep :
+pointer SnooPy vers le dossier de travail avec la variable d'environnement
+`SNOOPY_PLUGIN_PATH` (plusieurs dossiers séparés par `;`), puis relancer SnooPy :
 
 ```powershell
-$env:PYSLEEP_PLUGIN_PATH = "D:\dev\mes_plugins"; python -m pysleep
+$env:SNOOPY_PLUGIN_PATH = "D:\dev\mes_plugins"; python -m snoopy
 ```
 
-La version autonome (`PySleep.exe`) charge aussi les plugins du dossier de l'utilisateur.
+La version autonome (`SnooPy.exe`) charge aussi les plugins du dossier de l'utilisateur.
 Ils peuvent utiliser les bibliothèques incluses : **numpy, scipy, scikit-learn, PySide6,
-pyqtgraph, h5py**. Une autre bibliothèque nécessite de lancer PySleep depuis Python
+pyqtgraph, h5py**. Une autre bibliothèque nécessite de lancer SnooPy depuis Python
 (environnement `pysleep`) où elle est installée.
 
 ---
@@ -56,14 +56,14 @@ mon_plugin/
     README.md        ce que fait le plugin, ses réglages, ses références
 ```
 
-Séparer calcul et interface : le calcul se teste sans ouvrir PySleep et peut servir dans
+Séparer calcul et interface : le calcul se teste sans ouvrir SnooPy et peut servir dans
 un script (traitement d'un dossier entier). Dans un dossier, les imports relatifs
 fonctionnent (`from .compute import detect`).
 
 ### La classe Plugin
 
 ```python
-from pysleep.plugin import Menu, Plugin
+from snoopy.plugin import Menu, Plugin
 
 class SpindlePlugin(Plugin):
     id = "spindles"                  # unique, minuscules, sans espace ; ne plus le changer
@@ -89,7 +89,7 @@ class SpindlePlugin(Plugin):
 - Un fichier peut contenir plusieurs classes `Plugin` ; toutes sont chargées.
 - `requires` : si un plugin nécessaire est absent, désactivé ou en erreur, celui-ci n'est
   pas activé (message dans Outils ▸ Plugins). Il peut alors importer les modules de l'autre
-  (`from pysleep.plugins.autoscore import job`, ou `pysleep_user_plugins.<nom>` pour un
+  (`from snoopy.plugins.autoscore import job`, ou `snoopy_user_plugins.<nom>` pour un
   plugin de l'utilisateur).
 
 ---
@@ -126,7 +126,7 @@ Libellés : terminer par « … » quand l'action ouvre une fenêtre.
 ### add_process — un traitement de voie (voie dérivée)
 
 Une voie dérivée n'est **jamais écrite sur le disque** : elle est recalculée à la volée sur
-la portion affichée. PySleep mémorise seulement sa description (dans l'affichage et les
+la portion affichée. SnooPy mémorise seulement sa description (dans l'affichage et les
 layouts), par exemple `{"op": "spindles.sigma_env", "p": {"win": 0.5}, "args": [voie]}`.
 
 ```python
@@ -155,8 +155,8 @@ app.add_action(Menu.SIGNALS, "Enveloppe sigma", lambda app: app.apply_process(
 app.add_reader([".abc"], open_abc, "Format ABC")
 ```
 
-`open_abc(path)` renvoie un objet `Recording` (voir `pysleep/io/base.py` et l'exemple
-`pysleep/io/edf.py`). Les extensions déjà prises en charge (`.exp`, `.edf`) sont refusées.
+`open_abc(path)` renvoie un objet `Recording` (voir `snoopy/io/base.py` et l'exemple
+`snoopy/io/edf.py`). Les extensions déjà prises en charge (`.exp`, `.edf`) sont refusées.
 Pour un format qu'on veut **convertir** une fois pour toutes en `.exp` (et garder ses
 pistes, vidéos…), préférer une action `Menu.FILE_IMPORT` qui écrit un `.exp`.
 
@@ -181,7 +181,7 @@ def fill_menu(self, app, m):           # appelé à chaque ouverture ; m : QMenu
 ### add_panel — une fenêtre ancrable
 
 ```python
-from pysleep.plugin import Panel
+from snoopy.plugin import Panel
 
 class MonPanneau(Panel):
     title = "Mon panneau"
@@ -202,7 +202,7 @@ Le panneau peut être déplacé, détaché, masqué (menu Vue) ; sa position est
 
 ## 4. L'objet `app`
 
-Chaque action reçoit `app` (`pysleep.plugin.PluginAPI`) :
+Chaque action reçoit `app` (`snoopy.plugin.PluginAPI`) :
 
 | Membre | Rôle |
 |---|---|
@@ -232,7 +232,7 @@ début de l'enregistrement) ; classes `Plugin`, `Menu`, `Panel`, `State`.
 
 ## 5. Le bus de l'application (`app.ctx`)
 
-Les briques de PySleep ne se connaissent pas : elles communiquent par les signaux Qt de
+Les briques de SnooPy ne se connaissent pas : elles communiquent par les signaux Qt de
 `ctx`. Un plugin s'y abonne (`ctx.viewChanged.connect(f)`) :
 
 | Signal | Quand |
@@ -285,7 +285,7 @@ pour un calcul sur tout l'enregistrement.
 Créer une piste de résultats :
 
 ```python
-from pysleep.plugin import State
+from snoopy.plugin import State
 t = app.new_event_track("Spindle", [State(1, "Spindle", color="#e0af68")])
 for a, b, p in detections:
     t.add(a, b, 1, f"p={p:.2f}")
@@ -307,10 +307,10 @@ app.tracks_changed(t)          # affichée ; enregistrée avec le scorage (Ctrl+
 4. **Noms écrits dans les fichiers en anglais, sans abréviation** (pistes, états,
    événements : « Spindle », « Micro-arousal »).
 5. **Libellés de l'interface traduits** (§ 8).
-6. **Importer seulement `pysleep.plugin`** dans PySleep. Le reste est interne et peut
+6. **Importer seulement `snoopy.plugin`** dans SnooPy. Le reste est interne et peut
    changer sans prévenir ; si une fonction manque à l'API, demander qu'elle y soit ajoutée.
 7. Les dépendances lourdes s'importent **dans les fonctions** qui en ont besoin, pas en
-   tête de fichier : le démarrage de PySleep reste rapide.
+   tête de fichier : le démarrage de SnooPy reste rapide.
 
 ---
 
@@ -333,12 +333,12 @@ On peut écrire les libellés en anglais et fournir le français dans `"fr"`.
 ## 9. Erreurs et débogage
 
 - Un plugin qui échoue (erreur à l'import, dans `activate`, version d'API trop récente) est
-  **isolé** : ses déclarations sont retirées, PySleep démarre normalement, l'erreur
+  **isolé** : ses déclarations sont retirées, SnooPy démarre normalement, l'erreur
   complète est dans **Outils ▸ Plugins…**.
-- Une erreur dans une action affiche un message avec le détail (traceback) ; PySleep
+- Une erreur dans une action affiche un message avec le détail (traceback) ; SnooPy
   continue.
-- `print()` s'affiche dans la console quand PySleep est lancé depuis Python
-  (`python -m pysleep`).
+- `print()` s'affiche dans la console quand SnooPy est lancé depuis Python
+  (`python -m snoopy`).
 - Activer / désactiver un plugin (Outils ▸ Plugins) prend effet au prochain démarrage.
 
 ---
@@ -346,25 +346,25 @@ On peut écrire les libellés en anglais et fournir le français dans `"fr"`.
 ## 10. Distribuer un plugin
 
 - **Le plus simple** : un `.zip` du dossier du plugin ; l'utilisateur le décompresse dans
-  `%APPDATA%\PySleep\plugins\` et relance PySleep.
-- **Paquet Python** (pip), pour une installation dans l'environnement de PySleep : déclarer
-  la classe dans le groupe d'entry points `pysleep.plugins` :
+  `%APPDATA%\SnooPy\plugins\` et relance SnooPy.
+- **Paquet Python** (pip), pour une installation dans l'environnement de SnooPy : déclarer
+  la classe dans le groupe d'entry points `snoopy.plugins` :
 
   ```toml
   # pyproject.toml
-  [project.entry-points."pysleep.plugins"]
-  spindles = "pysleep_spindles:SpindlePlugin"
+  [project.entry-points."snoopy.plugins"]
+  spindles = "snoopy_spindles:SpindlePlugin"
   ```
 
-Indiquer dans le README la version de l'API (`api = 1`) et celle de PySleep testée.
+Indiquer dans le README la version de l'API (`api = 1`) et celle de SnooPy testée.
 
 ---
 
 ## 11. Versions de l'API
 
-`pysleep.plugin.API_VERSION` augmente quand l'API change de façon incompatible. Un plugin
-déclarant une version plus récente que celle de PySleep est marqué « incompatible » (il
-faut mettre PySleep à jour). Les ajouts compatibles (nouvelles fonctions) ne changent pas
+`snoopy.plugin.API_VERSION` augmente quand l'API change de façon incompatible. Un plugin
+déclarant une version plus récente que celle de SnooPy est marqué « incompatible » (il
+faut mettre SnooPy à jour). Les ajouts compatibles (nouvelles fonctions) ne changent pas
 la version : un plugin écrit pour l'API 1 reste valable.
 
 ---
@@ -377,7 +377,7 @@ traitement d'image en extraire des courbes (position, mouvement, posture…). Pr
 une prochaine version de l'API :
 
 - **Producteurs de voies** : un plugin calcule de nouvelles voies (ex. à partir d'une
-  vidéo) et PySleep les écrit comme un **nouveau groupe** de l'enregistrement (nouveaux
+  vidéo) et SnooPy les écrit comme un **nouveau groupe** de l'enregistrement (nouveaux
   fichiers, jamais d'écrasement), affiché, traité et scoré comme n'importe quel signal.
 - **Enregistrement sans signaux** : créer un `.exp` à partir de vidéos seules (ou de GPS
   seul) ; la vidéo, le GPS et les signaux deviennent des modalités de même rang.

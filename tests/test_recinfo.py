@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io.exp import (edit_recording, format_tstart, load_exp, rename_keys_in_session,  # noqa: E402
+from snoopy.io.exp import (edit_recording, format_tstart, load_exp, rename_keys_in_session,  # noqa: E402
                             save_exp, write_exp_v2)
 
 TZ = timezone(timedelta(hours=1))

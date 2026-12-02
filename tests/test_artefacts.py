@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.plugins.artefacts.detect import ArtefactParams, SHORT, detect, define_windows, write_csv  # noqa: E402
-from pysleep.io.exp import format_tstart, import_track_file, load_exp, write_exp  # noqa: E402
-from pysleep.scoring.tracks import EpochTrack, State  # noqa: E402
+from snoopy.plugins.artefacts.detect import ArtefactParams, SHORT, detect, define_windows, write_csv  # noqa: E402
+from snoopy.io.exp import format_tstart, import_track_file, load_exp, write_exp  # noqa: E402
+from snoopy.scoring.tracks import EpochTrack, State  # noqa: E402
 
 FS, FA, DUR = 128, 32, 1200
 RANGE_EEG, RANGE_ACC = 0.0128, 8.0

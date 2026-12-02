@@ -11,10 +11,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from pysleep.gui import lanes as LA  # noqa: E402
-from pysleep.gui import theme  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
-from pysleep.gui.session import session_path  # noqa: E402
+from snoopy.gui import lanes as LA  # noqa: E402
+from snoopy.gui import theme  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.gui.session import session_path  # noqa: E402
 
 path, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
@@ -92,7 +92,7 @@ print(f"D1−D2 exact : {np.allclose(ch.read(s0, s0 + 1000), ref)} ; "
       f"‖Acc‖ ≈ 1 g : médiane {np.nanmedian(acc.traces[0].channel.read(64 * 3600, 64 * 3700)):.3f}")
 
 # --- dupliquer, zoom d'amplitude, plage par groupe (dialogue)
-from pysleep.gui.dialogs import RangeDialog  # noqa: E402
+from snoopy.gui.dialogs import RangeDialog  # noqa: E402
 dup = LA.duplicate(ctx, [lane["D4"]])[0]
 w.trace.zoom_amp(2.0, [lane["D3"]])
 dlg = RangeDialog(ctx, [lane["embedded"]], fit=w.trace.fit_range)

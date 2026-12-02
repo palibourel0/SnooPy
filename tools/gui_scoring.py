@@ -15,11 +15,11 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from pysleep.gui import theme  # noqa: E402
-from pysleep.gui.filterbank import FilterChainDialog  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
-from pysleep.io.exp import format_tstart, load_exp, write_exp_v2  # noqa: E402
-from pysleep.scoring import State  # noqa: E402
+from snoopy.gui import theme  # noqa: E402
+from snoopy.gui.filterbank import FilterChainDialog  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.io.exp import format_tstart, load_exp, write_exp_v2  # noqa: E402
+from snoopy.scoring import State  # noqa: E402
 
 work = sys.argv[1]
 shutil.rmtree(work, ignore_errors=True)
@@ -98,7 +98,7 @@ ok(L["EEG1"].traces[0].spec["p"]["type"] == "hp" and L["EEG1"].traces[0].spec["a
    "retrait d'un filtre de la chaîne")
 
 # --- plage d'origine
-from pysleep.gui.process import original_range  # noqa: E402
+from snoopy.gui.process import original_range  # noqa: E402
 original_range(ctx, [L["EMG"]])
 ok(np.allclose(L["EMG"].range, (-0.0064, 0.0064 - 0.0128 / 65536)), f"plage d'origine EMG {L['EMG'].range}")
 

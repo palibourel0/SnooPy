@@ -8,9 +8,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from pysleep.gui import theme  # noqa: E402
-from pysleep.plugins.phynitty.import_dialog import ImportDialog  # noqa: E402
-from pysleep.io import open_recording  # noqa: E402
+from snoopy.gui import theme  # noqa: E402
+from snoopy.plugins.phynitty.import_dialog import ImportDialog  # noqa: E402
+from snoopy.io import open_recording  # noqa: E402
 
 src, out_dir = sys.argv[1], sys.argv[2]
 os.makedirs(out_dir, exist_ok=True)

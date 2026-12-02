@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.core.spectral import FULL_TF_DEFAULT, full_tf, psd_channel, tf_channel, tf_core  # noqa: E402
+from snoopy.core.spectral import FULL_TF_DEFAULT, full_tf, psd_channel, tf_channel, tf_core  # noqa: E402
 
 FS = 200.0
 CASES = [("multitaper", {}), ("stft", {}), ("welch", {}), ("wavelet", {"wavelet": "morlet"}),

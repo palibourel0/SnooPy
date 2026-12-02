@@ -1,8 +1,8 @@
 """Scorage automatique + détection des micro-éveils sur un dossier d'animaux (un sous-dossier
 par animal contenant un ancien « .exp » ou un Rat<n>.exp), avec rapport de comparaison.
 
-Même code que Outils ▸ Scorage automatique / Détection des micro-éveils (plugins pysleep.plugins.autoscore et microarousal) :
-  1. conversion au format PySleep actuel si besoin : <n>/Rat<n>.exp (rien n'est modifié) ;
+Même code que Outils ▸ Scorage automatique / Détection des micro-éveils (plugins snoopy.plugins.autoscore et microarousal) :
+  1. conversion au format SnooPy actuel si besoin : <n>/Rat<n>.exp (rien n'est modifié) ;
   2. descripteurs à 1 s (fenêtre spectrale de 2 s) ; cache dans <dossier cache> ;
   3. apprentissage : 2 h au milieu de la phase claire + 2 h au milieu de la phase sombre des
      animaux scorés (phase claire = 12 h les plus riches en sommeil) ;
@@ -24,11 +24,11 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np  # noqa: E402
 
-from pysleep.plugins.autoscore import scorer as A  # noqa: E402
-from pysleep.plugins.autoscore import job as J  # noqa: E402
-from pysleep.plugins.microarousal import detect as M  # noqa: E402
-from pysleep.io.exp import convert_to_v2, load_exp, new_event_track, save_tracks  # noqa: E402
-from pysleep.scoring.tracks import State  # noqa: E402
+from snoopy.plugins.autoscore import scorer as A  # noqa: E402
+from snoopy.plugins.autoscore import job as J  # noqa: E402
+from snoopy.plugins.microarousal import detect as M  # noqa: E402
+from snoopy.io.exp import convert_to_v2, load_exp, new_event_track, save_tracks  # noqa: E402
+from snoopy.scoring.tracks import State  # noqa: E402
 
 ROOT, CACHE = sys.argv[1], sys.argv[2]
 SCORED = [s.strip() for s in (sys.argv[3] if len(sys.argv) > 3 else "1,2,3").split(",")]
@@ -172,7 +172,7 @@ def block(m, title):
 
 L.append("# Automatic scoring and micro-arousal detection — report")
 L.append("")
-L.append(f"{time.strftime('%Y-%m-%d %H:%M')} — PySleep, folder `{ROOT}`.")
+L.append(f"{time.strftime('%Y-%m-%d %H:%M')} — SnooPy, folder `{ROOT}`.")
 L.append("")
 L.append("## Method")
 L.append("")

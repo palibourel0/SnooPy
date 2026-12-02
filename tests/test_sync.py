@@ -1,8 +1,8 @@
 """Synchronisation par paires de repères : décalage, dérive (sans fichier timer), signaux."""
 from datetime import datetime, timedelta, timezone
 
-from pysleep.gui.sync import SyncPairs, compute
-from pysleep.io.exp import VideoFile, VideoGroup, calibrate_video_file
+from snoopy.gui.sync import SyncPairs, compute
+from snoopy.io.exp import VideoFile, VideoGroup, calibrate_video_file
 from tests.test_tracks import _make_rec
 
 TZ = timezone(timedelta(hours=1))

@@ -16,11 +16,11 @@ except Exception:       # noqa: BLE001
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication([])
-from pysleep.gui.i18n import set_language  # noqa: E402
+from snoopy.gui.i18n import set_language  # noqa: E402
 
 set_language("fr")
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
-from pysleep.gui.pluginmanager import PluginDialog  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.gui.pluginmanager import PluginDialog  # noqa: E402
 
 w = MainWindow()
 

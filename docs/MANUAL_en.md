@@ -1,4 +1,4 @@
-# PySleep — User manual
+# SnooPy — User manual
 
 *Version 0.9.3. This manual follows the code: it is updated with every change of
 functionality (see "Updating this manual" at the end). The screenshots are taken on a real
@@ -6,7 +6,7 @@ rat recording (EEG, EMG, accelerometer) with the interface in English; this reco
 no video, so the video panel and the video dialogs appear empty. The French manual
 (`MANUAL.md`) is the reference text.*
 
-PySleep is used to **view**, **score** and **analyse** long recordings (several days) of
+SnooPy is used to **view**, **score** and **analyse** long recordings (several days) of
 electrophysiology and sensors (EEG, EMG, accelerometer, temperature, GPS…) together with
 their **videos**. It replaces SlipAnalysis (MATLAB) and reads its files. Data are never
 loaded entirely into memory: you go from one second to one week without waiting.
@@ -20,12 +20,16 @@ the language of the interface.
 ## 1. Installing and starting
 
 **With Python (development computer).** Once the `pysleep` conda environment is created
-(see the README): double-click **`PySleep.bat`**, or drop a `.exp` / `.edf` file on it to
+(see the README): double-click **`SnooPy.bat`**, or drop a `.exp` / `.edf` file on it to
 open it directly.
 
-**Standalone version (no Python).** Unzip `PySleep-<version>-win64.zip` and start
-`PySleep.exe`. To build this version: `Build_PySleep.bat` (PyInstaller). **Close
-PySleep.exe before rebuilding**, otherwise its files are locked and the build stops.
+**Standalone version (no Python).** Unzip `SnooPy-<version>-win64.zip` and start
+`SnooPy.exe`. To build this version: `Build_SnooPy.bat` (PyInstaller). **Close
+SnooPy.exe before rebuilding**, otherwise its files are locked and the build stops.
+
+**Former name.** SnooPy used to be called PySleep. At the first start, its settings (recent
+files, layouts, workspaces, tool options) are taken over; existing files (`.pysleep`,
+`Events/`, automatic scoring models) open unchanged.
 
 ## 2. Files
 
@@ -76,7 +80,7 @@ layout* goes back to the default one.
 
 ### 4.1 Open
 **File ▸ Open…** (Ctrl+O): a `.exp` (v2) or a `.edf`. **File ▸ Recent** reopens the last
-files. When a file is reopened, PySleep restores the view, the channel settings, the
+files. When a file is reopened, SnooPy restores the view, the channel settings, the
 display groups and the scoring tracks.
 
 **File ▸ Close recording** (Ctrl+W): offers to save modified scoring, stores the view,
@@ -370,7 +374,7 @@ changed in the data already scored. Nothing is applied before *OK* / *Apply*.
 ![Event definitions](manual/img_en/eventdefs.png)
 
 **Track definition ≠ preset.** The states of a track are saved **in its file** (local to
-the recording). A **preset** is a state list put in the PySleep library to create other
+the recording). A **preset** is a state list put in the SnooPy library to create other
 tracks on other recordings: it is saved **on purpose** (*Save…* in this window, or the box
 "Also save these states as a definition" when importing). Importing a hypnogram no
 longer fills the library. Presets can be exported (`.psstates`) to take them to another
@@ -381,7 +385,7 @@ computer.
 - **Hypnogram (.exp)…**: hypnograms of another `.exp` (SlipAnalysis). Option: also save its
   states as a reusable definition (unchecked by default).
 - **Events (.mat)…**: SlipAnalysis events.
-- **PySleep tracks (hypnograms, events, markers)…**: exported tracks (§ 7.9) or tracks
+- **SnooPy tracks (hypnograms, events, markers)…**: exported tracks (§ 7.9) or tracks
   of another recording (`.epochs.tsv`, `.events.tsv`, `.markers.tsv`), placed at the same
   date and time. A hypnogram becomes a new track of this recording (on its grid,
   hypnodensity included); the original files are not modified.
@@ -399,10 +403,10 @@ computer.
 ### 7.9 Exporting scoring
 **Scoring ▸ Export ▸ Export tracks…**: choice of the tracks, then of the **format**:
 
-**PySleep tracks** (default): a copy of each checked track, with its states and absolute
+**SnooPy tracks** (default): a copy of each checked track, with its states and absolute
 times, in a folder (`Export` next to the `.exp` by default): hypnograms (`.epochs.tsv` +
 `.H`, hypnodensity included), events (`.events.tsv`), markers (`.markers.tsv`). Nothing is
-overwritten. They are read back by *Import ▸ PySleep tracks*, on this recording or
+overwritten. They are read back by *Import ▸ SnooPy tracks*, on this recording or
 another one.
 
 **BORIS CSV**: all checked tracks in **a single CSV file**, with the columns of BORIS
@@ -421,7 +425,7 @@ events / markers. Absolute times are those of the recording: the file can be rea
 with *Import ▸ BORIS events (.csv)*, and opens in Excel or R.
 
 ### 7.10 Saving
-**Ctrl + S** (*Scoring ▸ Save scoring*) writes the modified tracks to `Events/`. PySleep
+**Ctrl + S** (*Scoring ▸ Save scoring*) writes the modified tracks to `Events/`. SnooPy
 asks on closing whether unsaved scoring remains.
 
 **Automatic save** (on by default, *File ▸ Options ▸ Scoring*): the scoring is saved a few
@@ -734,7 +738,7 @@ Generation runs in the background, with progress and cancellation.
 
 ![Generate video](manual/img_en/videogen.png)
 
-## 12. Options
+## 12. Options and plugins
 **File ▸ Options…**: *General* (language, theme, playback mode, sampling rate and range in
 the channel list), *Display* (including the maximum width of the names on the left of the
 traces), *Scoring* (display of the tracks, band height, **show the hypnodensity**,
@@ -746,6 +750,23 @@ Settings (filter and state presets, workspaces, colours, units) are specific to 
 computer; to take them along, export / import the presets (`.psfilters`, `.psstates`,
 `.psworkspace`).
 
+### Plugins
+Imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), tools (automatic scoring,
+micro-arousals, artefacts, IMU calibration, video generation) and analyses (states
+quantification, state spectra) are **plugins**: modules that add their entries to the
+*File*, *Signals*, *Scoring ▸ Import / Export*, *Analysis* and *Tools* menus, or a panel.
+**Tools ▸ Plugins…** lists them with their version, their source (*built-in*, *user*,
+*package*) and their status; the description of the selected plugin gives the entries it
+adds. Unticking a plugin disables it (its menus disappear); this takes effect at the
+**next start**. A plugin in error is reported there without preventing SnooPy from
+starting.
+
+![Plugins](manual/img_en/plugins.png)
+
+**Adding a plugin**: copy its folder (or its `.py` file) into the user plugin folder,
+`%APPDATA%\SnooPy\plugins` (*Open the plugin folder* button), then restart. Writing a
+plugin: guide `docs/PLUGINS.md` and template `docs/plugin_template/`.
+
 ## 13. Common problems
 
 | Problem | Solution |
@@ -754,12 +775,13 @@ computer; to take them along, export / import the presets (`.psfilters`, `.pssta
 | A video does not appear at the right time | § 9 Synchronisation; check the time zone (*Recording info*) |
 | BORIS events fall outside the recording | time zone of the "time offset" or *Offset* when importing; afterwards: *Track manager ▸ Shift times…* |
 | Imported states appear in every session | only check "Also save as definition" for a list to reuse; delete a preset in *Event definitions* |
-| `Build_PySleep.bat` fails (PermissionError) | close `PySleep.exe` (and the explorer opened in `dist`) then run again |
+| `Build_SnooPy.bat` fails (PermissionError) | close `SnooPy.exe` (and the explorer opened in `dist`) then run again |
 | Slow opening the first time | creation of the index cache (`%LOCALAPPDATA%\PySleep\cache`), once per computer |
 | ± SEM invisible in the state spectra | normal with thousands of windows (SEM thinner than the curve); choose ± standard deviation |
 | Automatic scoring: too much quiet wake (QW) confused | check on screen (hypnodensity); add scored hours of the animal to the training |
 | Many micro-arousals in paradoxical sleep | check PS in *Also require an EMG or movement increase during* |
 | Automatic scoring / micro-arousals unavailable | the environment must contain scikit-learn (`conda env update -f environment.yml`) |
+| A menu entry (import, tool, analysis) has disappeared | plugin disabled or in error: *Tools ▸ Plugins…*, tick it again (next start) or read its error |
 
 ## 14. Keyboard shortcuts (summary)
 

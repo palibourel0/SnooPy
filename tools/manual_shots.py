@@ -20,15 +20,15 @@ sys.stdout.reconfigure(encoding="utf-8")
 from PySide6.QtGui import QAction  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # noqa: E402
 
-from pysleep.gui import i18n  # noqa: E402
+from snoopy.gui import i18n  # noqa: E402
 
 LANG = sys.argv[sys.argv.index("--lang") + 1] if "--lang" in sys.argv else "fr"
 args = [a for i, a in enumerate(sys.argv) if a != "--lang" and (i == 0 or sys.argv[i - 1] != "--lang")]
 i18n.set_language(LANG)                     # interface dans la langue du manuel
 tr = i18n.tr
 FR_OF = {v: k for k, v in i18n.EN.items()} if LANG == "en" else {}
-from pysleep.gui import livedlg, theme  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.gui import livedlg, theme  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
 
 exp = args[1]
 out = args[2] if len(args) > 2 else os.path.join(ROOT, "docs", "manual", "img" if LANG == "fr" else "img_en")
@@ -168,8 +168,8 @@ for a in w.menuBar().actions():
     m.hide()
 
 print("dialogues")
-from pysleep.gui import process as proc  # noqa: E402
-from pysleep.gui.filterbank import FilterChainDialog  # noqa: E402
+from snoopy.gui import process as proc  # noqa: E402
+from snoopy.gui.filterbank import FilterChainDialog  # noqa: E402
 
 shot_call(lambda: FilterChainDialog(ctx, eeg, w).exec(), "preproc")
 shot_call(lambda: proc.band_power(ctx, eeg[:1], w), "band")
@@ -180,6 +180,7 @@ for text, name in (("Importer (Phynitty", "import_phynitty"),
                    ("Vidéos (ajouter / retirer)", "videos"),
                    ("Convertir", "convert_v1"),
                    ("Options", "options"),
+                   ("Plugins", "plugins"),
                    ("Synchronisation vidéo", "sync"),
                    ("Gestionnaire des groupes", "groups"),
                    ("Gestionnaire des pistes", "tracks"),

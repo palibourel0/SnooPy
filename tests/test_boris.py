@@ -5,9 +5,9 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.plugins.boris.project import (TimeMapper, behavior_states, default_ref, import_boris, read_boris,  # noqa: E402
+from snoopy.plugins.boris.project import (TimeMapper, behavior_states, default_ref, import_boris, read_boris,  # noqa: E402
                               split_events)
-from pysleep.scoring.tracks import EventTrack, MarkerTrack  # noqa: E402
+from snoopy.scoring.tracks import EventTrack, MarkerTrack  # noqa: E402
 
 TZ = timezone(timedelta(hours=1))
 

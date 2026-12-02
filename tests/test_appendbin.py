@@ -1,4 +1,4 @@
-"""Ajout de .bin à un .exp existant (plugin Phynitty : pysleep.plugins.phynitty.appendbin), données synthétiques."""
+"""Ajout de .bin à un .exp existant (plugin Phynitty : snoopy.plugins.phynitty.appendbin), données synthétiques."""
 import gc
 import os
 import sys
@@ -7,10 +7,10 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.plugins.phynitty.appendbin import append_bins, plan_append  # noqa: E402
-from pysleep.io.exp import (format_tstart, load_exp, new_epoch_track, new_event_track,  # noqa: E402
+from snoopy.plugins.phynitty.appendbin import append_bins, plan_append  # noqa: E402
+from snoopy.io.exp import (format_tstart, load_exp, new_epoch_track, new_event_track,  # noqa: E402
                             save_exp, write_exp)
-from pysleep.scoring import EpochTrack, State  # noqa: E402
+from snoopy.scoring import EpochTrack, State  # noqa: E402
 
 TZ = timezone(timedelta(hours=1))
 STATES = [State(0, "ND", "0", "#808080"), State(1, "WK", "1", "#0000ff"), State(2, "SWS", "2", "#ff0000")]
@@ -209,7 +209,7 @@ def test_second_logger_new_group(tmp_path):
     assert abs(g2.segments[0].start_sample / 32 - 3) < 1e-6
     assert _hyp(rec).value_at(300) == 2                       # scorage intact
     # décalage d'horloge entre enregistreurs : recalage du nouveau groupe
-    from pysleep.io.exp import set_time_shift
+    from snoopy.io.exp import set_time_shift
     set_time_shift(rec, g2, -3.0)
     save_exp(rec)
     del rec, g2

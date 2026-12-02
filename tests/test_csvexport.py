@@ -5,9 +5,9 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from pysleep.plugins.boris.csvrows import behaviors, import_rows, read_boris_csv
-from pysleep.io.csvexport import episodes, write_events_csv
-from pysleep.scoring.tracks import EpochTrack, EventTrack, Marker, MarkerTrack, State
+from snoopy.plugins.boris.csvrows import behaviors, import_rows, read_boris_csv
+from snoopy.io.csvexport import episodes, write_events_csv
+from snoopy.scoring.tracks import EpochTrack, EventTrack, Marker, MarkerTrack, State
 
 TZ = timezone(timedelta(hours=1))
 

@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io.exp import convert_to_v2, load_exp  # noqa: E402
+from snoopy.io.exp import convert_to_v2, load_exp  # noqa: E402
 
 V1 = """<?xml version="1.0" encoding="utf-8"?>
 <Animal>
@@ -62,7 +62,7 @@ def test_convert_v1(tmp_path):
 def test_converted_path_same_folder(tmp_path):
     """Le .exp converti est proposé dans le MÊME dossier que l'ancien ; un ancien .exp sans
     nom (« .exp ») prend le nom de son dossier."""
-    from pysleep.io.exp import converted_path
+    from snoopy.io.exp import converted_path
     d = tmp_path / "4"
     d.mkdir()
     assert converted_path(str(d / ".exp")) == str(d / "4_v2.exp")

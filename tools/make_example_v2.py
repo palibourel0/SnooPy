@@ -15,9 +15,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io.exp import (format_tstart, load_exp, new_event_track, new_marker_track,  # noqa: E402
+from snoopy.io.exp import (format_tstart, load_exp, new_event_track, new_marker_track,  # noqa: E402
                             save_exp, write_exp_v2)
-from pysleep.scoring import State  # noqa: E402
+from snoopy.scoring import State  # noqa: E402
 
 raw_dir, merged_exp = sys.argv[1], sys.argv[2]
 merged = load_exp(merged_exp)

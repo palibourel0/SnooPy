@@ -13,14 +13,14 @@ from PySide6.QtCore import QSettings, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from pysleep.gui import process as P  # noqa: E402
-from pysleep.gui import theme  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
-from pysleep.gui.scoring import NewTrackDialog, StateDialog  # noqa: E402
+from snoopy.gui import process as P  # noqa: E402
+from snoopy.gui import theme  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.gui.scoring import NewTrackDialog, StateDialog  # noqa: E402
 
 exp, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
-st = QSettings("PySleep", "PySleep")
+st = QSettings("SnooPy", "SnooPy")
 backup = {k: st.value(k) for k in ("nav/hyp_colors", "nav/hyp_steps", "nav/events", "nav/files", "nav/videos",
                                    "amp_unit", "score/style", "score/band_px", "score/shade_pct", "language",
                                    "show_details", "right_scale", "opengl", "lane_label_px")}
@@ -93,7 +93,7 @@ while (w.trace.tf_pending or tf_lane.uid not in w.trace.tf) and time.perf_counte
     time.sleep(0.02)
 pump()
 n_lanes = len(ctx.lanes)
-from pysleep.gui import livedlg  # noqa: E402
+from snoopy.gui import livedlg  # noqa: E402
 livedlg.run_dialog = lambda d: d.reject()            # simule « Annuler » dans le dialogue de réglages
 P.add_tf(ctx, [tf_lane], w)
 ok(len(ctx.lanes) == n_lanes, "Time-frequency (channel) sur une voie TF : réglage, pas de nouvelle voie")
@@ -121,7 +121,7 @@ pump()
 w.grab().save(os.path.join(out, "fix_lanes.png"))
 
 # ---- hypnogramme du navigateur via les réglages
-from pysleep.gui.dialogs import SettingsDialog  # noqa: E402
+from snoopy.gui.dialogs import SettingsDialog  # noqa: E402
 sd = SettingsDialog(w)
 sd.hyp.setCurrentIndex(sd.hyp.findData("steps"))
 sd.save()

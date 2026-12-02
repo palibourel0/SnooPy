@@ -11,12 +11,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from pysleep.gui import lanes as LA  # noqa: E402
-from pysleep.gui import process as P  # noqa: E402
-from pysleep.gui import theme  # noqa: E402
-from pysleep.gui.groups import DisplayGroup, add_to_group  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
-from pysleep.gui.session import session_path  # noqa: E402
+from snoopy.gui import lanes as LA  # noqa: E402
+from snoopy.gui import process as P  # noqa: E402
+from snoopy.gui import theme  # noqa: E402
+from snoopy.gui.groups import DisplayGroup, add_to_group  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.gui.session import session_path  # noqa: E402
 
 base, out = sys.argv[1], sys.argv[2]
 exp = os.path.join(base, "PA wake v2.exp")
