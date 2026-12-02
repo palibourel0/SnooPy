@@ -41,6 +41,6 @@ def register(cls):
 
 def load_builtin():
     """Importe les briques fournies (chacune s'enregistre elle-même)."""
-    from . import channels, gps, spectrum, video  # noqa: F401
+    from . import channels, spectrum, video  # noqa: F401
     from .. import scoring  # noqa: F401
     from .. import eventlist  # noqa: F401          (Liste des événements, ancrable)

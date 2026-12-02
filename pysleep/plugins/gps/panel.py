@@ -36,11 +36,11 @@ BASEMAPS = {
 }
 MAX_OVERZOOM = 7                    # on remonte au plus de 7 niveaux (1 px source -> 128 px)
 
-from ...io.gps import haversine, mercator
-from ..i18n import tr
-from ..timeaxis import fmt_clock
-from . import Panel, register
-from ..theme import css, ink
+from pysleep.io.gps import haversine, mercator
+from pysleep.gui.i18n import tr
+from pysleep.gui.timeaxis import fmt_clock
+from pysleep.gui.panels import Panel
+from pysleep.gui.theme import css, ink
 
 R = 6378137.0
 MAX_POINTS = 60000                  # points de la trace complète affichés (décimée)
@@ -228,7 +228,6 @@ class TileLayer:
 
 
 # ---------------------------------------------------------------------------
-@register
 class GpsPanel(Panel):
     title = "GPS"
     area = "right"
@@ -355,7 +354,7 @@ class GpsPanel(Panel):
         ep = None
         if self.b_state.isChecked() and rec is not None:
             act = self.ctx.scoring.active
-            from ...scoring.tracks import EpochTrack
+            from pysleep.scoring.tracks import EpochTrack
             ep = act if isinstance(act, EpochTrack) else next((tt for tt in rec.tracks if isinstance(tt, EpochTrack)), None)
         if ep is not None and len(ep.values):
             idx = np.floor((t - ep.origin) * ep.rate).astype(np.int64)

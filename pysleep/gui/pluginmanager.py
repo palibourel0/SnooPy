@@ -61,6 +61,7 @@ class PluginManager:
         self.ctx, self.window = ctx, window
         self.actions: list[P.Action] = []
         self.panels: list[type] = []
+        self.menus: list[P.MenuDef] = []
         self.infos: list[PluginInfo] = []
         self._shortcuts: list[QAction] = []
 
@@ -141,6 +142,7 @@ class PluginManager:
         r = api._reg
         self.actions = [a for a in self.actions if a not in r.actions]
         self.panels = [c for c in self.panels if c not in r.panels]
+        self.menus = [m for m in self.menus if m not in r.menus]
         for undo in r.undo:
             try:
                 undo()
@@ -184,6 +186,25 @@ class PluginManager:
             return bool(P.NEEDS[a.needs](api))
         except Exception:       # noqa: BLE001
             return False
+
+    def install_menus(self, menubar, before):
+        """Menus principaux des plugins (add_menu), insérés avant l'action `before` (Outils)."""
+        from PySide6.QtWidgets import QMenu
+        for md in self.menus:
+            m = QMenu(tr(md.title), menubar)
+            m.aboutToShow.connect(lambda m=m, md=md: self._fill_own_menu(m, md))
+            menubar.insertMenu(before, m)
+
+    def _fill_own_menu(self, m, md):
+        m.clear()
+        api = self.api_for(md.plugin)
+        if api is None:
+            return
+        try:
+            md.fill(api, m)
+        except Exception:       # noqa: BLE001
+            m.addAction(tr("Erreur du plugin")).setEnabled(False)
+            traceback.print_exc()
 
     def install_shortcuts(self, window):
         """Raccourcis clavier des actions (actifs même menu fermé)."""

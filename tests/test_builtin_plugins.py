@@ -13,6 +13,7 @@ from pysleep.plugins import BUILTIN  # noqa: E402
 
 # id -> ([(emplacement, libellé, needs)], modules à importer)
 EXPECTED = {
+    "gps": ([], ["dialog", "panel"]),
     "phynitty": ([(Menu.FILE_IMPORT, "Importer (Phynitty : .bin + .cfg)…", None),
                   (Menu.FILE_IMPORT, "Ajouter des fichiers .bin à un .exp…", None)],
                  ["importer", "appendbin", "import_dialog", "append_dialog"]),
@@ -48,6 +49,20 @@ def manager():
 
 def test_every_builtin_is_listed():
     assert sorted(BUILTIN) == sorted(EXPECTED), "ajouter le plugin à EXPECTED (et ses tests)"
+
+
+# menus principaux (add_menu) et panneaux (add_panel) déclarés
+OWN = {
+    "gps": (["GPS"], ["GpsPanel"]),
+}
+
+
+@pytest.mark.parametrize("pid", sorted(OWN))
+def test_builtin_menus_panels(manager, pid):
+    menus, panels = OWN[pid]
+    assert [m.title for m in manager.menus if m.plugin == pid] == menus
+    mod = f"pysleep.plugins.{pid}"
+    assert [c.__name__ for c in manager.panels if c.__module__.startswith(mod)] == panels
 
 
 @pytest.mark.parametrize("pid", sorted(EXPECTED))

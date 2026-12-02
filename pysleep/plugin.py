@@ -86,9 +86,17 @@ class ProcessDef:
 
 
 @dataclass
+class MenuDef:
+    plugin: str
+    title: str
+    fill: Callable                       # fill(app, menu)
+
+
+@dataclass
 class _Registered:
     """Ce qu'un plugin a déclaré (pour l'annuler si son activation échoue)."""
     actions: list = field(default_factory=list)
+    menus: list = field(default_factory=list)
     panels: list = field(default_factory=list)
     undo: list = field(default_factory=list)
 
@@ -167,6 +175,14 @@ class PluginAPI:
         self._reg.actions.append(a)
         self._manager.actions.append(a)
 
+    def add_menu(self, title: str, fill: Callable) -> None:
+        """Menu principal propre au plugin (placé avant Outils), pour une modalité ou un domaine
+        qui a plusieurs commandes (ex. GPS). fill(app, menu) le remplit à chaque ouverture
+        (menu : QMenu vidé ; libellés à traduire avec tr)."""
+        m = MenuDef(self._plugin.id, title, fill)
+        self._reg.menus.append(m)
+        self._manager.menus.append(m)
+
     def add_panel(self, cls) -> None:
         """Ajoute un panneau ancrable (classe dérivée de pysleep.plugin.Panel)."""
         self._reg.panels.append(cls)
@@ -199,6 +215,25 @@ class PluginAPI:
                 t.dirty = False
             self.rec._tracks_meta_changed = False
         self.window.open_file(path, save_current=ask_save)
+
+    def panel(self, name, show: bool = False):
+        """Panneau (widget) par nom de classe ou classe, ou None ; show=True : l'affiche et le
+        met au premier plan."""
+        key = name if isinstance(name, str) else name.__name__
+        d = getattr(self.window, "docks", {}).get(key)
+        if d is None:
+            return None
+        if show:
+            d.show()
+            d.raise_()
+        return d.widget()
+
+    def recording_changed(self) -> None:
+        """Signale une modification de l'enregistrement ouvert hors pistes de scorage (trace GPS
+        ajoutée / retirée, vidéo…) : réaffichage (navigateur…) et .exp à réenregistrer."""
+        if self.rec is not None:
+            self.rec._tracks_meta_changed = True
+        self.ctx.tracksChanged.emit()
 
     def save_current(self) -> bool:
         """Enregistre le scorage (après confirmation de l'utilisateur) et l'affichage de

@@ -6,10 +6,10 @@ import os
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QVBoxLayout)
 
-from ..io.gps import GpsTrack, guess_columns, read_header
-from .i18n import tr
-from .timeaxis import fmt_clock, fmt_duration
-from .theme import css
+from pysleep.io.gps import GpsTrack, guess_columns, read_header
+from pysleep.gui.i18n import tr
+from pysleep.gui.timeaxis import fmt_clock, fmt_duration
+from pysleep.gui.theme import css
 
 
 class GpsImportDialog(QDialog):
