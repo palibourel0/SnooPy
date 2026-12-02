@@ -41,7 +41,10 @@ datas = (collect_data_files("pyqtgraph", excludes=["**/examples/**", "**/tests/*
          + [(os.path.join("pysleep", "gui", "resources"), os.path.join("pysleep", "gui", "resources")),
             ("LICENSE", "."), ("README.md", "."), (os.path.join("docs", "FORMAT.md"), "docs"),
             (os.path.join("docs", "MANUAL.pdf"), "docs"),
-            (os.path.join("docs", "MANUAL_en.pdf"), "docs")])                  # Aide ▸ Manuel
+            (os.path.join("docs", "MANUAL_en.pdf"), "docs"),                   # Aide ▸ Manuel
+            (os.path.join("docs", "PLUGINS.md"), "docs"),                      # guide des plugins
+            (os.path.join("docs", "plugin_template", "__init__.py"),
+             os.path.join("docs", "plugin_template"))])                        # plugin modèle
 
 a = Analysis(
     ["run_pysleep.py"],

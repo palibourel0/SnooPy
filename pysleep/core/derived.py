@@ -42,6 +42,21 @@ from ..io.base import Channel, Group, Segment
 
 COMBINE = {"diff", "sum", "mean", "norm", "roll", "pitch", "imucal"}
 PROCESS = {"filter", "movavg", "dcremove", "rms", "hilbert", "abs", "sq", "despike", "instfreq"}
+PLUGIN_PROCESS: dict = {}       # op -> ProcessDef (traitements ajoutés par des plugins)
+
+
+def register_process(pdef):
+    """Ajoute un traitement de voie (plugins, voir pysleep.plugin.ProcessDef) ; renvoie de quoi
+    l'annuler."""
+    if pdef.op in PROCESS or pdef.op in COMBINE or pdef.op in ("ch",):
+        raise ValueError(f"traitement déjà défini : {pdef.op}")
+    PLUGIN_PROCESS[pdef.op] = pdef
+    PROCESS.add(pdef.op)
+
+    def undo():
+        PLUGIN_PROCESS.pop(pdef.op, None)
+        PROCESS.discard(pdef.op)
+    return undo
 
 
 def channel_key(ch) -> str:
@@ -100,6 +115,9 @@ def _si(v):
 
 
 def process_label(op, p) -> str:
+    if op in PLUGIN_PROCESS:
+        d = PLUGIN_PROCESS[op]
+        return d.label(p) if d.label else op
     if op == "despike":
         sg = {1: "+", -1: "−"}.get(int(p.get("sign", 0)), "±")
         return f"Peaks {sg}{_si(float(p.get('amp', 1e-4)))} ≤{float(p.get('width', 10)):g}ms"
@@ -149,6 +167,9 @@ def spec_label(spec, short=True) -> str:
 
 # ---------------------------------------------------------------------------
 def _pad_samples(op, p, fs) -> int:
+    if op in PLUGIN_PROCESS:
+        d = PLUGIN_PROCESS[op]
+        return int(d.pad(p, fs)) if d.pad else 0
     if op == "filter":
         fc = min(v for v in (p.get("f1"), p.get("f2")) if v) if p.get("type") != "lp" else p.get("f1", 1)
         order = p.get("order", 4)
@@ -229,6 +250,8 @@ def despike(x, fs, amp, width_ms, sign=0):
 
 
 def _apply_process(op, p, x, fs):
+    if op in PLUGIN_PROCESS:
+        return np.asarray(PLUGIN_PROCESS[op].func(x, fs, **p), dtype=np.float64)
     if op == "despike":
         return despike(x, fs, p.get("amp", 1e-4), float(p.get("width", 10)), p.get("sign", 0))
     if op == "abs":

@@ -120,3 +120,15 @@ mettre à jour. Quand il le demande :
   UNE piste d'hypnogramme et UNE piste d'événements ; date tirée de « Date de création ».
 - **Import Phynitty** : préfixe des .bin facultatif (`EPHY_<date>.bin`) ; `CFG_<date>.csv`
   du boîtier accepté.
+- **Architecture en plugins** (décidée le 2026-12-02 ; `pysleep/plugin.py` = API publique
+  versionnée, `pysleep/gui/pluginmanager.py` = chargement, Outils ▸ Plugins ; guide
+  `docs/PLUGINS.md`, modèle `docs/plugin_template/`, tenus à jour avec l'API) : tout NOUVEL
+  outil, import / export, traitement de voie, analyse est un plugin ; les fonctions
+  existantes migrent une par une vers `pysleep/plugins/<nom>/` (liste `BUILTIN`), y compris
+  quantification et spectres par état. Niveaux : lecteur, création (Menu.FILE_IMPORT),
+  import / export de pistes, traitement de voie (`add_process`, op préfixée par l'id),
+  analyse, outil, panneau. Cœur : .exp/.bin, vue, navigateur, scorage manuel, pistes,
+  sessions. Un plugin n'importe que `pysleep.plugin` ; erreurs isolées ; plugins de
+  l'utilisateur dans `%APPDATA%\PySleep\plugins` (+ `PYSLEEP_PLUGIN_PATH`, entry points
+  `pysleep.plugins`). Objectif : vidéo, GPS et signaux de même rang (projet vidéo seule,
+  plugins de traitement d'image qui produisent des voies = API 2 : « producteurs de voies »).

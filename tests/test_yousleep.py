@@ -5,7 +5,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io import yousleep as Y  # noqa: E402
+from pysleep.plugins.yousleep import reader as Y  # noqa: E402
 from test_tracks import _make_rec  # noqa: E402
 
 TZ = timezone(timedelta(hours=1))
