@@ -17,10 +17,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from ..analysis.statespectrum import compute, to_csv
-from ..scoring.tracks import EpochTrack, EventTrack
-from .i18n import tr
-from .theme import css, ink
+from .compute import compute, to_csv
+from pysleep.scoring.tracks import EpochTrack, EventTrack
+from pysleep.gui.i18n import tr
+from pysleep.gui.theme import css, ink
 
 VIEWS = (("spectra", "Spectres"), ("bands", "Puissance par bande (barres)"))
 BY = (("channel", "voie (courbes = états)"), ("state", "état (courbes = voies)"))
@@ -127,7 +127,7 @@ class StateSpectrumDialog(QDialog):
         self.art_types = QListWidget()
         self.art.currentIndexChanged.connect(lambda *_: self._fill_art_types())
 
-        from .livedlg import TFParamsEdit
+        from pysleep.gui.livedlg import TFParamsEdit
         p0 = self.st.value("statespec/params", None)
         import json
         try:
@@ -138,7 +138,7 @@ class StateSpectrumDialog(QDialog):
         self.tfp.form.setRowVisible(self.tfp.w["win"], False)       # la fenêtre = la fenêtre d'analyse
         self.tfp.method.currentIndexChanged.connect(
             lambda *_: self.tfp.form.setRowVisible(self.tfp.w["win"], False))
-        from .process import get_bands
+        from pysleep.gui.process import get_bands
         self.bands = _checklist([(f"{n}  {a:g}–{b:g} Hz", (n, a, b)) for n, a, b in get_bands()])
 
         self.b_run = QPushButton(tr("Calculer"))
@@ -427,7 +427,7 @@ class StateSpectrumDialog(QDialog):
             QMessageBox.information(self, self.windowTitle(),
                                     tr("Choisissez un hypnogramme, au moins un état et au moins une voie."))
             return
-        from .scoring import base_channel_names
+        from pysleep.gui.scoring import base_channel_names
         chans = [(l.name, l.traces[0].channel, sorted(base_channel_names(l.traces[0].channel)) or [l.name],
                   l.unit) for l in lanes]
         self._lane_colors = {l.name: l.color for l in lanes}
@@ -780,7 +780,7 @@ class StateSpectrumDialog(QDialog):
     def _save(self):
         if self.res is None:
             return
-        from ..analysis.statespectrum import save
+        from .compute import save
         d = os.path.dirname(os.path.abspath(self.rec.path))
         stem = os.path.splitext(os.path.basename(self.rec.path))[0] + "_state_spectra"
         p, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer l'analyse…"), os.path.join(d, stem + ".psspec"),
@@ -793,7 +793,7 @@ class StateSpectrumDialog(QDialog):
         self.msg.setText(f"{tr('Analyse enregistrée')} : {p}")
 
     def _open(self):
-        from ..analysis.statespectrum import load
+        from .compute import load
         d = os.path.dirname(os.path.abspath(self.rec.path))
         p, _ = QFileDialog.getOpenFileName(self, tr("Ouvrir une analyse…"), d, "PySleep (*.psspec)")
         if not p:
@@ -812,7 +812,7 @@ class StateSpectrumDialog(QDialog):
     def _export(self):
         if self.res is None:
             return
-        from ..analysis.statespectrum import to_xlsx
+        from .compute import to_xlsx
         d = os.path.dirname(os.path.abspath(self.rec.path))
         stem = os.path.splitext(os.path.basename(self.rec.path))[0] + "_state_spectra"
         p, _ = QFileDialog.getSaveFileName(self, tr("Exporter (Excel)…"), os.path.join(d, stem + ".xlsx"),

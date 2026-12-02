@@ -10,7 +10,9 @@ connaître Python et numpy ; Qt (PySide6) n'est nécessaire que pour les fenêtr
 - API publique : `pysleep/plugin.py` (**le seul module de PySleep qu'un plugin importe**)
 - Plugin modèle, à copier : `docs/plugin_template/`
 - Exemples réels : `pysleep/plugins/` — `yousleep` (import simple), `boris` (deux imports),
-  `phynitty` (création d'un `.exp`), `gps` (menu propre + panneau carte)
+  `phynitty` (création d'un `.exp`), `gps` (menu propre + panneau carte), `artefacts`
+  (outil qui crée une piste d'événements), `quantif` et `statespectrum` (analyses),
+  `microarousal` (outil qui dépend d'un autre plugin : `requires`)
 - Version actuelle de l'API : **1**
 
 ---

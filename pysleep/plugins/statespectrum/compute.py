@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..core.spectral import FULL_TF_DEFAULT, WINDOW_METHODS, tf_channel
+from pysleep.core.spectral import FULL_TF_DEFAULT, WINDOW_METHODS, tf_channel
 
 CHUNK = 512                      # fenêtres calculées ensemble
 
@@ -297,7 +297,7 @@ def load(path: str):
 # ---------------------------------------------------------------------------
 # Export Excel : feuilles au format long (R, pandas) + feuilles larges (graphiques Excel)
 def to_xlsx(res: StateSpectra, path: str, settings: dict | None = None):
-    from ..io.xlsx import write_xlsx
+    from pysleep.io.xlsx import write_xlsx
     lab = {c: l for c, l, _col in res.states}
     order = sorted(res.psd, key=lambda k: (res.channels.index(k[0]) if k[0] in res.channels else 0, k[1]))
     spectra = [["channel", "unit", "state_code", "state", "freq_hz", "psd_mean", "psd_median", "psd_sd", "psd_sem",

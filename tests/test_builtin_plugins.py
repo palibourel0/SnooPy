@@ -13,6 +13,8 @@ from pysleep.plugins import BUILTIN  # noqa: E402
 
 # id -> ([(emplacement, libellé, needs)], modules à importer)
 EXPECTED = {
+    "quantif": ([(Menu.ANALYSIS, "Quantification des états…", None)], ["stats", "plots", "window"]),
+    "statespectrum": ([(Menu.ANALYSIS, "Spectres par état…", "recording")], ["compute", "dialog"]),
     "autoscore": ([(Menu.TOOLS, "Scorage automatique…", None)], ["scorer", "job", "dialog"]),
     "microarousal": ([(Menu.TOOLS, "Détection des micro-éveils…", None)], ["detect", "dialog"]),
     "imucalib": ([(Menu.TOOLS, "Calibration IMU…", None)], ["calib", "dialog"]),
@@ -95,8 +97,18 @@ DIALOGS = {
     "videogen": [("dialog", lambda m, ctx: m.VideoGenDialog(ctx, None))],
     "artefacts": [("dialog", lambda m, ctx: m.ArtefactDialog(ctx, None))],
     "autoscore": [("dialog", lambda m, ctx: m.AutoScoreDialog(ctx, None))],
+    "quantif": [("window", lambda m, ctx: _no_rec(ctx, lambda: m.QuantWindow(ctx, None)))],
     "microarousal": [("dialog", lambda m, ctx: m.MicroArousalDialog(ctx, None))],
 }
+
+
+def _no_rec(ctx, make):
+    """Construit une fenêtre sans enregistrement ouvert (celle-ci y ajouterait le sujet)."""
+    rec, ctx.rec = ctx.rec, None
+    try:
+        return make()
+    finally:
+        ctx.rec = rec
 
 
 @pytest.fixture(scope="module")
@@ -111,10 +123,19 @@ def ctx(tmp_path_factory):
     from PySide6.QtCore import QSettings
     st = QSettings("PySleep", "PySleep")
     saved = {k: st.value(k) for k in st.allKeys()}          # réglages de l'utilisateur : restaurés
+    from PySide6.QtWidgets import QMessageBox
+    boxes = {k: getattr(QMessageBox, k) for k in ("warning", "information", "critical", "question")}
+
+    def _modal(*a, **k):                                    # hors écran, un message modal bloquerait
+        raise AssertionError(f"message modal pendant le test : {a[1:3]}")
+    for k in boxes:
+        setattr(QMessageBox, k, staticmethod(_modal))
     c = AppContext()
     c.rec = _make_rec(tmp_path_factory.mktemp("rec"), [datetime(2026, 1, 1, 10)], dur_s=600)
     c._app = app
     yield c
+    for k, f in boxes.items():
+        setattr(QMessageBox, k, f)
     for k in st.allKeys():
         if k not in saved:
             st.remove(k)
