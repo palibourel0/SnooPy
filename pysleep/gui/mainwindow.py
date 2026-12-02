@@ -412,9 +412,6 @@ class MainWindow(QMainWindow):
         im.addAction(tr("Événements (.mat)…"), lambda: sc.import_events(self))
         im.addAction(tr("Pistes PySleep (hypnogrammes, événements, marqueurs)…"),
                      lambda: sc.import_track_files(self))
-        im.addAction(tr("Projet BORIS (.boris)…"), lambda: self._import_boris())
-        im.addAction(tr("Événements BORIS (.csv)…"), lambda: __import__("pysleep.gui.boriscsvdlg", fromlist=["x"])
-                     .import_boris_csv_dialog(sc, self))
         self.plugins.fill_menu(im, self.Menu.TRACK_IMPORT, separator=False)
         em = m.addMenu(tr("Exporter"))
         em.setEnabled(bool(sc.tracks))
@@ -1126,10 +1123,6 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "OpenGL", f"{tr('OpenGL indisponible')} : {e}")
             on = False
         self.settings.setValue("opengl", bool(on))
-
-    def _import_boris(self):
-        from .borisdlg import import_boris_dialog
-        import_boris_dialog(self.ctx.scoring, self)
 
     def open_settings(self, tab=None):
         dlg = SettingsDialog(self, tab if isinstance(tab, str) else None)
