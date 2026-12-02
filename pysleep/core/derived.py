@@ -7,7 +7,7 @@ Une voie est décrite par une « spec » JSON récursive :
     {"op": "roll" | "pitch", "args": [x, y, z]}              angles accéléro (°)
     {"op": "imucal", "args": [x, y, z], "p": {"row": [3], "offset": [3], "unit": "g", "name": ".."}}
         un axe calibré d'un accéléromètre / magnétomètre / gyroscope : row · ([x, y, z] − offset)
-        (Outils ▸ Calibration, pysleep.analysis.imucalib)
+        (Outils ▸ Calibration IMU, plugin pysleep.plugins.imucalib)
   traitements (1 argument + paramètres "p") :
     {"op": "filter", "args": [s], "p": {"type": "hp|lp|bp|bs|notch", "f1":.., "f2":.., "order": 4}}
     {"op": "movavg", "args": [s], "p": {"win": 0.5}}         moyenne glissante (s)

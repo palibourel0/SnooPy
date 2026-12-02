@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import autoscore as A
+from . import scorer as A
+from pysleep.io.exp import unique_track_name  # noqa: F401  (nom de piste libre)
 
 MODEL_EXT = ".psmodel"
 MODEL_VERSION = 1
@@ -196,7 +197,7 @@ def kappa_report(y, pred, classes):
 # écriture
 def auto_path(path, suffix="autoscored"):
     """<dossier>/<nom>_autoscored.exp (un .exp sans nom prend le nom de son dossier) ; jamais écrasé."""
-    from ..io.exp import unique_path
+    from pysleep.io.exp import unique_path
     folder = os.path.dirname(os.path.abspath(path))
     stem = os.path.basename(path)
     if stem.lower().endswith(".exp"):
@@ -204,16 +205,6 @@ def auto_path(path, suffix="autoscored"):
     if not stem.strip(" ."):
         stem = os.path.basename(folder) or "recording"
     return unique_path(os.path.join(folder, f"{stem}_{suffix}.exp"))
-
-
-def unique_track_name(rec, name):
-    names = {t.name for t in rec.tracks}
-    if name not in names:
-        return name
-    k = 2
-    while f"{name} {k}" in names:
-        k += 1
-    return f"{name} {k}"
 
 
 TRACK_NAME = "Automatic hypnogram"
@@ -253,8 +244,8 @@ def write_result(path, model, pred, post=None, mode="tracks", name=TRACK_NAME, c
     copy_track est le nom d'une piste, sa COPIE). post (n, nb de classes) : hypnodensité, dans une
     DEUXIÈME piste (« Automatic hypnodensity » : mêmes états, probabilités rattachées), à côté de
     l'hypnogramme. Renvoie le chemin du .exp qui porte les pistes."""
-    from ..io.exp import FORMAT_VERSION, load_exp, new_epoch_track, save_exp, save_tracks
-    from ..scoring.tracks import State
+    from pysleep.io.exp import FORMAT_VERSION, load_exp, new_epoch_track, save_exp, save_tracks
+    from pysleep.scoring.tracks import State
     rec = load_exp(path)
     states = [State(*s) for s in model.states]
     vals = result_arrays(model, pred)

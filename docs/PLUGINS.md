@@ -70,6 +70,7 @@ class SpindlePlugin(Plugin):
     author = "Nom, laboratoire"
     description = "Détecte les fuseaux du sommeil sur une voie EEG."
     api = 1                          # version de l'API pour laquelle il est écrit
+    requires = ()                    # id des plugins nécessaires, ex. ("autoscore",)
     translations = {"en": {"Détection des fuseaux…": "Spindle detection…"}}
 
     def activate(self, app):
@@ -84,6 +85,10 @@ class SpindlePlugin(Plugin):
   le plugin apporte (menus, traitements, panneaux, formats) : aucun calcul, aucune fenêtre.
 - Les actions reçoivent `app` (voir § 4) : `def run(self, app)`.
 - Un fichier peut contenir plusieurs classes `Plugin` ; toutes sont chargées.
+- `requires` : si un plugin nécessaire est absent, désactivé ou en erreur, celui-ci n'est
+  pas activé (message dans Outils ▸ Plugins). Il peut alors importer les modules de l'autre
+  (`from pysleep.plugins.autoscore import job`, ou `pysleep_user_plugins.<nom>` pour un
+  plugin de l'utilisateur).
 
 ---
 

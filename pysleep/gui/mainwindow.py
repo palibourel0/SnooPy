@@ -441,10 +441,6 @@ class MainWindow(QMainWindow):
         m = self.m_tools
         m.clear()
         self.plugins.fill_menu(m, self.Menu.TOOLS)                     # outils des plugins (ordre BUILTIN)
-        m.addAction(tr("Scorage automatique…"), self.auto_scoring)
-        m.addAction(tr("Détection des micro-éveils…"), self.micro_arousals)
-        m.addAction(tr("Calibration IMU…"),
-                    lambda: __import__("pysleep.gui.imucalibdlg", fromlist=["x"]).calibration_dialog(self.ctx, self))
         m.addSeparator()
         a = m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.open_sync)
         a.setEnabled(bool(self.ctx.rec is not None and self.ctx.rec.videos))
@@ -469,36 +465,6 @@ class MainWindow(QMainWindow):
         if d is not None:
             d.show()
             d.raise_()
-
-    def auto_scoring(self):
-        """Outils ▸ Scorage automatique (fenêtre non modale ; réutilisée tant qu'elle existe)."""
-        try:
-            import sklearn  # noqa: F401
-        except ImportError:
-            QMessageBox.warning(self, tr("Scorage automatique"),
-                                tr("Le module scikit-learn est nécessaire (environnement à mettre à jour)."))
-            return
-        from .autoscoredlg import AutoScoreDialog
-        d = getattr(self, "_autoscore", None)
-        if d is None or not d.isVisible():
-            d = self._autoscore = AutoScoreDialog(self.ctx, self)
-        d.show()
-        d.raise_()
-
-    def micro_arousals(self):
-        """Outils ▸ Détection des micro-éveils (fenêtre non modale)."""
-        try:
-            import sklearn  # noqa: F401
-        except ImportError:
-            QMessageBox.warning(self, tr("Détection des micro-éveils"),
-                                tr("Le module scikit-learn est nécessaire (environnement à mettre à jour)."))
-            return
-        from .microarousaldlg import MicroArousalDialog
-        d = getattr(self, "_microarousal", None)
-        if d is None or not d.isVisible():
-            d = self._microarousal = MicroArousalDialog(self.ctx, self)
-        d.show()
-        d.raise_()
 
     def quantification(self):
         from .quantif import QuantWindow

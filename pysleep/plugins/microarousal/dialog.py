@@ -17,10 +17,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QTableWidget,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-from ..analysis import autoscore_job as J
-from ..analysis import microarousal as M
-from .autoscoredlg import FilesChannelsMixin, _checked, _Worker, fit_to_screen, saved_name, scrolled
-from .i18n import tr
+from pysleep.plugins.autoscore import job as J
+from . import detect as M
+from pysleep.plugins.autoscore.dialog import FilesChannelsMixin, _checked, _Worker, fit_to_screen, saved_name, scrolled
+from pysleep.gui.i18n import tr
 
 WAKE_DEFAULT = {"AW", "QW", "WAKE", "W", "EA", "EC", "AWAKE"}
 ACTIVE_DEFAULT = {"AW", "EA", "ACTIVE WAKE"}
@@ -274,7 +274,7 @@ class MicroArousalDialog(FilesChannelsMixin, QDialog):
                     continue
                 key = (p, cmap.key())
                 if key not in cache:
-                    from ..io.exp import load_exp
+                    from pysleep.io.exp import load_exp
                     rec = load_exp(p)
                     eeg, emg, acc = cmap.resolve(rec, need_emg=False)
                     w.log.emit(f"{tr('Mesures continues')} : {base} ({rec.duration / 3600:.1f} h)…")
@@ -296,8 +296,8 @@ class MicroArousalDialog(FilesChannelsMixin, QDialog):
                 if is_open:
                     results.append((p, ev))
                 else:
-                    from ..io.exp import load_exp, new_event_track, save_tracks
-                    from ..scoring.tracks import State
+                    from pysleep.io.exp import load_exp, new_event_track, save_tracks
+                    from pysleep.scoring.tracks import State
                     rec = load_exp(p)
                     tr_ = new_event_track(rec, J.unique_track_name(rec, name), [State(*s) for s in M.TYPES])
                     M.add_events(tr_, ev)
@@ -346,7 +346,7 @@ class MicroArousalDialog(FilesChannelsMixin, QDialog):
         if rec is None or os.path.normcase(os.path.abspath(rec.path)) != os.path.normcase(path):
             self._say(tr("L'enregistrement n'est plus ouvert : résultat non ajouté."))
             return
-        from ..scoring.tracks import State
+        from pysleep.scoring.tracks import State
         sc = self.ctx.scoring
         t = sc.new_track("Event", J.unique_track_name(rec, name), [State(*s) for s in M.TYPES])
         M.add_events(t, events)
