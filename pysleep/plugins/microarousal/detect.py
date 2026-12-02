@@ -37,7 +37,7 @@ import numpy as np
 from scipy import signal as ss
 from scipy.ndimage import uniform_filter1d
 
-from .autoscore import FS_COMMON, _read_common
+from pysleep.plugins.autoscore.scorer import FS_COMMON, _read_common
 
 STEP = 0.25                                   # s : résolution des mesures et des événements
 WIN = 1.0                                     # s : fenêtre spectrale (Hann) centrée
@@ -372,7 +372,7 @@ def summary(events, codes, sleep_codes, step=STEP, labels=None):
 # écriture
 def add_events(track, events):
     """Ajoute les événements à une piste d'événements (types : codes de TYPES)."""
-    from ..scoring.tracks import Event
+    from pysleep.scoring.tracks import Event
     for a, b, t, p, motor in events:
         com = f"p={p:.2f}" + ("; with movement" if (t == MA and motor) else "")
         track.events.append(Event(float(a), float(b), int(t), com))

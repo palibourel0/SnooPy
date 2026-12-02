@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from pysleep.analysis import imucalib as C
+from pysleep.plugins.imucalib import calib as C
 from pysleep.core.derived import DerivedFactory
 
 

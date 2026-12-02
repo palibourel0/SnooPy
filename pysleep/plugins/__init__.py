@@ -10,6 +10,9 @@ BUILTIN = [                  # ordre = ordre dans les menus
     "gps",               # menu GPS, panneau carte
     "videogen",          # Outils ▸ Générer une vidéo
     "artefacts",         # Outils ▸ Détection d'artefacts
+    "autoscore",         # Outils ▸ Scorage automatique
+    "microarousal",      # Outils ▸ Détection des micro-éveils (nécessite autoscore)
+    "imucalib",          # Outils ▸ Calibration IMU
     "boris",             # Scorage ▸ Importer ▸ Projet BORIS (.boris), Événements BORIS (.csv)
     "sleepworks",        # Scorage ▸ Importer ▸ SleepWorks / NeuroWorks
     "yousleep",          # Scorage ▸ Importer ▸ Hypnogramme YouSleep (.json)

@@ -1473,7 +1473,7 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Les changements prendront effet au prochain démarrage.": "The changes will take effect at the next start.",
     "aucune classe dérivée de pysleep.plugin.Plugin": "no class derived from pysleep.plugin.Plugin",
     "identifiant déjà utilisé par un autre plugin": "identifier already used by another plugin",
-    "écrit pour l'API": "written for API", "Mettre PySleep à jour.": "Update PySleep.",
+    "écrit pour l'API": "written for API", "nécessite le(s) plugin(s)": "requires the plugin(s)", "Mettre PySleep à jour.": "Update PySleep.",
 }
 
 

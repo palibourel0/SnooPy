@@ -171,3 +171,26 @@ def test_new_event_track(tmp_path):
     assert t1.name != t2.name and t1.path != t2.path
     assert [(e.start, e.end, e.code) for e in t1.events] == [(1.0, 2.0, 1)]
     assert t1 in rec.tracks and t2 in rec.tracks
+
+
+def test_requires(tmp_path, monkeypatch):
+    """Un plugin dont un plugin requis est absent ou désactivé n'est pas activé (en cascade)."""
+    d = tmp_path / "plugins"
+    d.mkdir()
+    (d / "base_p.py").write_text("from pysleep.plugin import Plugin, Menu\nclass B(Plugin):\n    id = 'base_p'\n"
+                                 "    def activate(self, app):\n        app.add_action(Menu.TOOLS, 'B', lambda a: 0)\n",
+                                 encoding="utf-8")
+    (d / "child_p.py").write_text("from pysleep.plugin import Plugin, Menu\nclass C(Plugin):\n    id = 'child_p'\n"
+                                  "    requires = ('base_p',)\n    def activate(self, app):\n"
+                                  "        app.add_action(Menu.TOOLS, 'C', lambda a: 0)\n", encoding="utf-8")
+    (d / "grand_p.py").write_text("from pysleep.plugin import Plugin\nclass G(Plugin):\n    id = 'grand_p'\n"
+                                  "    requires = ('child_p',)\n", encoding="utf-8")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    monkeypatch.setenv("PYSLEEP_PLUGIN_PATH", str(d))
+    m = _load(disabled=set(BUILTIN))
+    st = {i.id: i.state for i in m.infos}
+    assert st["base_p"] == st["child_p"] == st["grand_p"] == "active"
+    m = _load(disabled=set(BUILTIN) | {"base_p"})
+    st = {i.id: i.state for i in m.infos}
+    assert st["base_p"] == "disabled" and st["child_p"] == "error" and st["grand_p"] == "error"
+    assert not [a for a in m.actions if a.plugin in ("base_p", "child_p")]

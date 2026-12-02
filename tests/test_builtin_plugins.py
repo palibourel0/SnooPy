@@ -13,6 +13,9 @@ from pysleep.plugins import BUILTIN  # noqa: E402
 
 # id -> ([(emplacement, libellé, needs)], modules à importer)
 EXPECTED = {
+    "autoscore": ([(Menu.TOOLS, "Scorage automatique…", None)], ["scorer", "job", "dialog"]),
+    "microarousal": ([(Menu.TOOLS, "Détection des micro-éveils…", None)], ["detect", "dialog"]),
+    "imucalib": ([(Menu.TOOLS, "Calibration IMU…", None)], ["calib", "dialog"]),
     "videogen": ([(Menu.TOOLS, "Générer une vidéo…", "recording")], ["render", "layout", "dialog"]),
     "artefacts": ([(Menu.TOOLS, "Détection d'artefacts…", "recording")], ["detect", "dialog"]),
     "gps": ([], ["dialog", "panel"]),
@@ -91,6 +94,8 @@ DIALOGS = {
                  ("append_dialog", lambda m, ctx: m.AppendBinDialog("", "", None))],
     "videogen": [("dialog", lambda m, ctx: m.VideoGenDialog(ctx, None))],
     "artefacts": [("dialog", lambda m, ctx: m.ArtefactDialog(ctx, None))],
+    "autoscore": [("dialog", lambda m, ctx: m.AutoScoreDialog(ctx, None))],
+    "microarousal": [("dialog", lambda m, ctx: m.MicroArousalDialog(ctx, None))],
 }
 
 
@@ -103,10 +108,19 @@ def ctx(tmp_path_factory):
     sys.path.insert(0, os.path.dirname(__file__))
     from test_tracks import _make_rec
     from pysleep.gui.context import AppContext
+    from PySide6.QtCore import QSettings
+    st = QSettings("PySleep", "PySleep")
+    saved = {k: st.value(k) for k in st.allKeys()}          # réglages de l'utilisateur : restaurés
     c = AppContext()
     c.rec = _make_rec(tmp_path_factory.mktemp("rec"), [datetime(2026, 1, 1, 10)], dur_s=600)
     c._app = app
-    return c
+    yield c
+    for k in st.allKeys():
+        if k not in saved:
+            st.remove(k)
+    for k, v in saved.items():
+        if st.value(k) != v:
+            st.setValue(k, v)
 
 
 @pytest.mark.parametrize("pid", sorted(DIALOGS))

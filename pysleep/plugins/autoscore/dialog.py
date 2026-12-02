@@ -26,8 +26,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QPushButton, QRadioButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
-from ..analysis import autoscore_job as J
-from .i18n import tr
+from . import job as J
+from pysleep.gui.i18n import tr
 
 PERIODS = (("phases", "N h au milieu du jour + N h au milieu de la nuit"),
            ("first", "les N premières heures scorées"),
@@ -142,7 +142,7 @@ class FilesChannelsMixin:
             if rec is not None and rec.path and os.path.normcase(os.path.abspath(rec.path)) == os.path.normcase(path):
                 e = _Entry(path, rec, is_open=True)
             else:
-                from ..io.exp import load_exp
+                from pysleep.io.exp import load_exp
                 e = _Entry(path, load_exp(path))
         except Exception as ex:      # noqa: BLE001
             QMessageBox.warning(self, self.windowTitle(), f"{os.path.basename(path)} : {ex}")
@@ -798,8 +798,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                 "key": self._train_key()}
 
     def _features(self, w, path, cmap, win, cache, use_acc, i=0, n=1, norm="inactive"):
-        from ..analysis import autoscore as A
-        from ..io.exp import load_exp
+        from . import scorer as A
+        from pysleep.io.exp import load_exp
         key = (path, cmap.key() if use_acc else cmap.key()[:2], float(win), norm)
         if key in cache:
             return cache[key]                       # (X, noms)
@@ -894,7 +894,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         if rec is None or os.path.normcase(os.path.abspath(rec.path)) != os.path.normcase(path):
             self._say(tr("L'enregistrement n'est plus ouvert : résultat non ajouté."))
             return
-        from ..scoring.tracks import State
+        from pysleep.scoring.tracks import State
         sc = self.ctx.scoring
         vals = J.result_arrays(model, pred)
         t = sc.new_track("Epoch", J.unique_track_name(rec, out["name"]), [State(*s) for s in model.states], 1.0, 1.0)

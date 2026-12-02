@@ -58,6 +58,7 @@ class Plugin:
     author: str = ""
     description: str = ""
     api: int = 1                 # version de l'API pour laquelle le plugin est écrit
+    requires: tuple = ()         # id des plugins nécessaires (sinon celui-ci n'est pas activé)
     # traductions de ses libellés : {"en": {"Mon outil…": "My tool…"}, "fr": {...}}
     translations: dict = {}
 
@@ -250,8 +251,7 @@ class PluginAPI:
         fichier neuf dans Events/ : rien n'est écrasé). states : liste de State(code, label, …).
         Ajouter les événements par track.add(début_s, fin_s, code, commentaire), puis appeler
         app.tracks_changed(track). L'utilisateur l'enregistre avec le scorage (Ctrl+S)."""
-        from .analysis.autoscore_job import unique_track_name
-        from .io.exp import new_event_track
+        from .io.exp import new_event_track, unique_track_name
         return new_event_track(self.rec, unique_track_name(self.rec, name), list(states))
 
     def tracks_changed(self, track=None) -> None:

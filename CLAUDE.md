@@ -80,7 +80,7 @@ mettre à jour. Quand il le demande :
 
 ## Décisions (à respecter d'un PC à l'autre)
 
-- **Scorage automatique** (`pysleep/analysis/autoscore.py`, `autoscore_job.py`, Outils ▸
+- **Scorage automatique** (plugin `pysleep/plugins/autoscore/` : `scorer.py`, `job.py`, Outils ▸
   Scorage automatique) : forêt aléatoire (pas de gradient boosting) + HMM, résolution 1 s,
   fenêtre spectrale 2 s, lissage 0,1, aucune transition interdite, **aucun seuil sur un
   signal**. Normalisation par enregistrement (médiane / écart interquartile) calculée sur les
@@ -89,14 +89,14 @@ mettre à jour. Quand il le demande :
   léger/profond : pas mieux). Sortie : « Automatic hypnogram » + son **hypnodensité**
   (probabilités par état, rattachée à la piste ; plus de piste de confiance), nouveaux
   fichiers `<nom>_autoscored.exp`.
-- **Micro-éveils** (`pysleep/analysis/microarousal.py`, Outils ▸ Détection des
+- **Micro-éveils** (plugin `pysleep/plugins/microarousal/detect.py`, Outils ▸ Détection des
   micro-éveils) : outil SÉPARÉ du scorage, en continu (pas 0,25 s), appris sur chaque
   enregistrement d'après son hypnogramme ; événements « Micro-arousal » (éveil cortical,
   avec ou sans mouvement) et « Micro-movement » (signature motrice), détectés
   INDÉPENDAMMENT (ils peuvent se chevaucher ; durées minimales distinctes : 1 s / 0,5 s) ; un classifieur « éveil contre cet état » par état de
   sommeil ; réglages de définition seulement (durées 1–15 s, sommeil stable avant : 0 s
   par défaut ; exigence EMG en PS : option, inspirée de l'AASM humaine).
-- **Ajout de .bin à un .exp existant** (`pysleep/io/appendbin.py`, Fichier ▸ Ajouter des
+- **Ajout de .bin à un .exp existant** (plugin `pysleep/plugins/phynitty/appendbin.py`, Fichier ▸ Ajouter des
   fichiers .bin à un .exp, ou bouton de la fenêtre d'import) : heure de début lue dans le
   nom et durée par la taille, comme à l'import. Deux modes : suite d'un groupe existant
   (refus si configuration différente, doublon, chevauchement avec le groupe) ou NOUVEAU
@@ -107,7 +107,7 @@ mettre à jour. Quand il le demande :
   sinon celle de l'enregistrement. Les .bin ne sont jamais touchés ; copie
   `<nom>.exp.before_append_<date>.bak` avant réécriture ; hypnogrammes prolongés (.H vides)
   sur les plages non couvertes. Décalage entre enregistreurs : recalage du groupe.
-- **Calibration IMU** (`pysleep/analysis/imucalib.py`, Outils ▸ Calibration IMU) : jamais
+- **Calibration IMU** (plugin `pysleep/plugins/imucalib/calib.py`, Outils ▸ Calibration IMU) : jamais
   de modification des données ; la calibration (.pscalib) crée des voies dérivées « … cal »
   (spec `imucal`). Deux méthodes seulement (accéléromètre / magnétomètre), gains toujours
   par axe : **Statique** (offset + gain par axe ; accéléromètre : moments calmes / positions
@@ -115,7 +115,7 @@ mettre à jour. Quand il le demande :
   alignement des axes ; TOUT le signal, accéléromètre compris). Lissage : médianes sur 1 s
   (glissantes pour un fichier court : beaucoup de points), aberrants (> 5 σ robustes)
   retirés. Gyroscope : phases immobiles seulement. Vue 3D (OpenGL) dans la fenêtre.
-- **Import SleepWorks / NeuroWorks** (`pysleep/io/sleepworks.py`, Scorage ▸ Importer) :
+- **Import SleepWorks / NeuroWorks** (plugin `pysleep/plugins/sleepworks/reader.py`, Scorage ▸ Importer) :
   `_hypno.csv` + `_events.txt` (UTF-16) appariés par préfixe ; plusieurs jours réunis dans
   UNE piste d'hypnogramme et UNE piste d'événements ; date tirée de « Date de création ».
 - **Import Phynitty** : préfixe des .bin facultatif (`EPHY_<date>.bin`) ; `CFG_<date>.csv`

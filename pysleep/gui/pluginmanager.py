@@ -53,6 +53,7 @@ class PluginInfo:
     state: str = "active"       # active | disabled | error | incompatible
     error: str = ""
     instance: object = None
+    api: object = None
     actions: list = field(default_factory=list)
 
 
@@ -107,6 +108,26 @@ class PluginManager:
                 continue
             for cls in classes:
                 self._activate(cls, source, path, disabled)
+        self._check_requires()
+
+    def _check_requires(self):
+        """Plugins dont un plugin requis (Plugin.requires) n'est pas actif : retirés (en boucle,
+        une dépendance retirée peut en entraîner d'autres)."""
+        changed = True
+        while changed:
+            changed = False
+            active = {i.id for i in self.infos if i.state == "active"}
+            for i in self.infos:
+                if i.state != "active":
+                    continue
+                missing = [r for r in getattr(i.instance, "requires", ()) or () if r not in active]
+                if missing:
+                    i.state = "error"
+                    i.error = tr("nécessite le(s) plugin(s)") + " : " + ", ".join(missing)
+                    if i.api is not None:
+                        self._rollback(i.api)
+                    i.instance, i.actions = None, []
+                    changed = True
 
     def _activate(self, cls, source, path, disabled):
         pid = cls.id or cls.__module__.rsplit(".", 1)[-1]
@@ -131,7 +152,7 @@ class PluginManager:
             api = P.PluginAPI(self, inst)
             add_translations(getattr(inst, "translations", None))
             inst.activate(api)
-            info.instance = inst
+            info.instance, info.api = inst, api
             info.actions = list(api._reg.actions)
         except Exception:       # noqa: BLE001
             info.state, info.error = "error", traceback.format_exc()

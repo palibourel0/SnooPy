@@ -918,6 +918,17 @@ def new_epoch_track(rec: Recording, name: str, states, epoch=30.0, rate=1.0, def
     return tr
 
 
+def unique_track_name(rec: Recording, name: str) -> str:
+    """`name`, ou « name 2 », « name 3 »… s'il est déjà pris par une piste."""
+    names = {t.name for t in rec.tracks}
+    if name not in names:
+        return name
+    k = 2
+    while f"{name} {k}" in names:
+        k += 1
+    return f"{name} {k}"
+
+
 def new_event_track(rec: Recording, name: str, states, allow_overlap=True) -> EventTrack:
     tr = EventTrack(name, states, allow_overlap=allow_overlap)
     tr.path = unique_path(os.path.join(os.path.dirname(rec.path), DIR_EVENTS,
