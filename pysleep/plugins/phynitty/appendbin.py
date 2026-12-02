@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from .binfile import BYTES, BinGroup
+from pysleep.io.binfile import BYTES, BinGroup
 
 TOL = timedelta(milliseconds=1)
 
@@ -59,7 +59,7 @@ class AppendPlan:
 
 def _wall_time(name: str, tz):
     """Heure de début lue dans le nom (comme à l'import), dans le fuseau de l'enregistrement."""
-    from .phynitty import TS_RE
+    from .importer import TS_RE
     m = TS_RE.search(name)
     if not m:
         return None
@@ -103,7 +103,7 @@ def _cfg_differs(gc, g) -> bool:
 def _types(paths, cfg, groups):
     """[(chemin, nom, type de groupe en minuscules ou None)] ; type : …_Ephy_/_Aux_/_Imu_/_Oxym_…
     du nom, sinon le seul groupe de la configuration (ou de l'enregistrement)."""
-    from .phynitty import FILE_RE, GROUP_NAMES
+    from .importer import FILE_RE, GROUP_NAMES
     out, seen = [], set()
     for p in paths:
         p = os.path.abspath(p)
@@ -155,7 +155,7 @@ def _check_added_overlaps(plan):
 
 def _plan_existing(plan, rec, groups, cfg, files):
     """Mode append : chaque fichier continue le groupe de son type."""
-    from .phynitty import FILE_RE
+    from .importer import FILE_RE
     plan.mode = "append"
     tz = rec.start.tzinfo if rec.start is not None else None
     types = {t for _p, _fn, t in files}
@@ -217,7 +217,7 @@ def _free_group_name(base: str, taken) -> str:
 def default_group_names(exp_groups, types, group_name=""):
     """Noms des nouveaux groupes, un par type : group_name (un seul type), sinon le type
     (« Imu »), suivi de 2, 3… s'il existe déjà."""
-    from .phynitty import GROUP_NAMES
+    from .importer import GROUP_NAMES
     taken, out = list(exp_groups), {}
     for t in sorted(types):
         base = group_name.strip() if group_name.strip() and len(types) == 1 else GROUP_NAMES.get(t, t.capitalize())
@@ -293,8 +293,8 @@ def plan_append(exp_path: str, paths, cfg_path: str = "", mode: str = "auto", gr
     la configuration diffère de celle du groupe, si les fichiers le chevauchent ou s'il
     n'existe pas ; sinon append). cfg_path : configuration des nouveaux fichiers (.cfg /
     CSV) ; vide : celle de leur dossier, sinon celle de l'enregistrement."""
-    from .exp import load_exp
-    from .phynitty import find_cfg, parse_cfg
+    from pysleep.io.exp import load_exp
+    from .importer import find_cfg, parse_cfg
 
     exp_path = os.path.abspath(exp_path)
     plan = AppendPlan(exp_path)
@@ -410,9 +410,9 @@ def append_bins(plan: AppendPlan):
     """Applique un plan vérifié : .exp sauvegardé puis réécrit (nouveaux groupes à la fin),
     hypnogrammes prolongés. Renvoie (enregistrement rechargé, chemin de la sauvegarde,
     nb de fichiers d'hypnogramme ajoutés)."""
-    from .exp import (_rel, format_tstart, format_utc_offset, groups_from_recording, load_exp, parse_tstart,
+    from pysleep.io.exp import (_rel, format_tstart, format_utc_offset, groups_from_recording, load_exp, parse_tstart,
                       save_exp, save_tracks, write_exp)
-    from ..scoring.tracks import EpochTrack
+    from pysleep.scoring.tracks import EpochTrack
     if not plan.ok:
         raise ValueError("\n".join(plan.errors) or "Aucun fichier à ajouter")
     path = plan.exp_path

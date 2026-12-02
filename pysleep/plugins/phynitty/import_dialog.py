@@ -9,10 +9,10 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpin
                                QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
-from ..io.phynitty import find_cfg, plan_import, write_import
-from .i18n import tr
-from .timeaxis import fmt_duration
-from .theme import css
+from .importer import find_cfg, plan_import, write_import
+from pysleep.gui.i18n import tr
+from pysleep.gui.timeaxis import fmt_duration
+from pysleep.gui.theme import css
 
 
 class ImportDialog(QDialog):
@@ -148,7 +148,7 @@ class ImportDialog(QDialog):
         ps, _ = QFileDialog.getOpenFileNames(self, tr("Vidéos"), self.folder.text(),
                                              tr("Vidéos (*.avi *.mp4 *.mkv *.mov *.mpg *.wmv);;Tous (*.*)"))
         from PySide6.QtWidgets import QComboBox
-        from .videoimport import guess_group
+        from pysleep.gui.videoimport import guess_group
         for p in ps:
             r = self.videos.rowCount()
             self.videos.insertRow(r)

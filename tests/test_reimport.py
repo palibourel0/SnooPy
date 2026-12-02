@@ -5,7 +5,7 @@ from datetime import datetime
 import numpy as np
 
 from pysleep.io.exp import attach_tracks, load_exp, new_event_track, owner_id, read_exp_id, save_exp
-from pysleep.io.phynitty import BinFile, GroupCfg, ImportPlan, _ch, write_import
+from pysleep.plugins.phynitty.importer import BinFile, GroupCfg, ImportPlan, _ch, write_import
 from pysleep.scoring.tracks import State
 
 

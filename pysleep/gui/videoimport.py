@@ -34,7 +34,7 @@ def guess_group(path, default="Camera"):
 def detect(path, rec):
     """{start, source, fps_file, duration, timer} pour un fichier vidéo."""
     from ..io.exp import _timers_for
-    from ..io.phynitty import video_info
+    from ..io.videoinfo import video_info
     from ..io.videotimers import timer_bounds
     ts, dur, fps = video_info(path)
     tz = rec.start.tzinfo if rec.start is not None else None

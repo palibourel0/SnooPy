@@ -1,4 +1,4 @@
-"""Ajout de .bin à un .exp existant (pysleep.io.appendbin), données synthétiques."""
+"""Ajout de .bin à un .exp existant (plugin Phynitty : pysleep.plugins.phynitty.appendbin), données synthétiques."""
 import gc
 import os
 import sys
@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io.appendbin import append_bins, plan_append  # noqa: E402
+from pysleep.plugins.phynitty.appendbin import append_bins, plan_append  # noqa: E402
 from pysleep.io.exp import (format_tstart, load_exp, new_epoch_track, new_event_track,  # noqa: E402
                             save_exp, write_exp)
 from pysleep.scoring import EpochTrack, State  # noqa: E402

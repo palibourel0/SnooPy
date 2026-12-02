@@ -9,7 +9,7 @@ import numpy as np  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from pysleep.gui import theme  # noqa: E402
-from pysleep.gui.importdlg import ImportDialog  # noqa: E402
+from pysleep.plugins.phynitty.import_dialog import ImportDialog  # noqa: E402
 from pysleep.io import open_recording  # noqa: E402
 
 src, out_dir = sys.argv[1], sys.argv[2]

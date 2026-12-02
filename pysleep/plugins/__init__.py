@@ -6,6 +6,7 @@ Les plugins fournis peuvent garder leurs traductions dans pysleep/gui/i18n.py (t
 un plugin extérieur fournit les siennes (Plugin.translations).
 """
 BUILTIN = [                  # ordre = ordre dans les menus
+    "phynitty",          # Fichier ▸ Importer (Phynitty), Ajouter des fichiers .bin à un .exp
     "boris",             # Scorage ▸ Importer ▸ Projet BORIS (.boris), Événements BORIS (.csv)
     "sleepworks",        # Scorage ▸ Importer ▸ SleepWorks / NeuroWorks
     "yousleep",          # Scorage ▸ Importer ▸ Hypnogramme YouSleep (.json)
