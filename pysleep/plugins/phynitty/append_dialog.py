@@ -11,10 +11,10 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QFileDia
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
                                QRadioButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
-from ..io.appendbin import append_bins, plan_append
-from .i18n import tr
-from .theme import css
-from .timeaxis import fmt_duration
+from .appendbin import append_bins, plan_append
+from pysleep.gui.i18n import tr
+from pysleep.gui.theme import css
+from pysleep.gui.timeaxis import fmt_duration
 
 
 class AppendBinDialog(QDialog):

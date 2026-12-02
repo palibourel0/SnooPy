@@ -13,6 +13,9 @@ from pysleep.plugins import BUILTIN  # noqa: E402
 
 # id -> ([(emplacement, libellé, needs)], modules à importer)
 EXPECTED = {
+    "phynitty": ([(Menu.FILE_IMPORT, "Importer (Phynitty : .bin + .cfg)…", None),
+                  (Menu.FILE_IMPORT, "Ajouter des fichiers .bin à un .exp…", None)],
+                 ["importer", "appendbin", "import_dialog", "append_dialog"]),
     "boris": ([(Menu.TRACK_IMPORT, "Projet BORIS (.boris)…", "recording"),
                (Menu.TRACK_IMPORT, "Événements BORIS (.csv)…", "recording")],
               ["project", "project_dialog", "csvrows", "csv_dialog"]),
@@ -62,3 +65,25 @@ def test_menu_order(manager):
     """Ordre des entrées = ordre de BUILTIN."""
     imp = list(dict.fromkeys(a.plugin for a in manager.actions_for(Menu.TRACK_IMPORT)))
     assert imp == [p for p in BUILTIN if p in imp]
+
+
+# fenêtres construites hors écran (sans exec) : id -> [(module, fabrique(module))]
+DIALOGS = {
+    "phynitty": [("import_dialog", lambda m: m.ImportDialog(None)),
+                 ("append_dialog", lambda m: m.AppendBinDialog("", "", None))],
+}
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize("pid", sorted(DIALOGS))
+def test_builtin_dialogs(qapp, pid):
+    for mod, make in DIALOGS[pid]:
+        d = make(importlib.import_module(f"pysleep.plugins.{pid}.{mod}"))
+        assert d.windowTitle()
+        d.deleteLater()

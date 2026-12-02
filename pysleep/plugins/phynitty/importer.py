@@ -19,14 +19,14 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .binfile import BYTES
-from .exp import _rel, format_tstart
+from pysleep.io.binfile import BYTES
+from pysleep.io.exp import _rel, format_tstart
+from pysleep.io.videoinfo import TS_RE, parse_timestamp, video_info  # noqa: F401
 
 # préfixe facultatif : certains boîtiers écrivent EPHY_<date>.bin sans nom d'animal
 FILE_RE = re.compile(r"^(?:(?P<prefix>.*?)_)?(?P<group>ephy|aux|imu|oxym)_(?P<ts>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3})"
                      r"\.bin$", re.IGNORECASE)
 GENERIC_DIRS = {"raw", "data", "bin", "logger", "recordings", "records"}
-TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})-(\d{3})")
 GROUP_NAMES = {"ephy": "Ephy", "aux": "Aux", "imu": "Imu", "oxym": "Oxym"}
 ACC_RANGE = {3: 4, 5: 8, 8: 16, 12: 32}                       # code -> plage totale (g)
 GYRO_RANGE = {0: 4000, 1: 2000, 2: 1000, 3: 500, 4: 250}      # code -> plage totale (°/s)
@@ -38,15 +38,6 @@ class GroupCfg:
     fs: float
     dtype: str
     channels: list = field(default_factory=list)   # dicts {Name, Unit, AcquisitionRangeMax, Offset, Gain, AdcZero}
-
-
-def parse_timestamp(s: str) -> datetime | None:
-    m = TS_RE.search(s)
-    if not m:
-        return None
-    d, hh, mm, ss, ms = m.groups()
-    return datetime.strptime(f"{d} {hh}:{mm}:{ss}", "%Y-%m-%d %H:%M:%S").replace(
-        microsecond=int(ms) * 1000).astimezone()
 
 
 def _ch(name, unit, rng, offset=0.0, gain=1.0, zero=0.0):
@@ -212,24 +203,6 @@ def scan_folder(folder) -> dict[str, list[BinFile]]:
     return out
 
 
-def video_info(path):
-    """(début, durée s, fps) ; début = horodatage du nom de fichier s'il y en a un."""
-    ts = parse_timestamp(os.path.basename(path))
-    dur, fps = 0.0, 25.0
-    try:
-        import av
-        with av.open(path) as c:
-            vs = c.streams.video[0]
-            fps = float(vs.average_rate or vs.base_rate or 25)
-            if c.duration:
-                dur = c.duration / 1e6
-            elif vs.duration and vs.time_base:
-                dur = float(vs.duration * vs.time_base)
-    except Exception:                                             # noqa: BLE001
-        pass
-    return ts, dur, fps
-
-
 @dataclass
 class ImportPlan:
     groups: list                   # [(GroupCfg, [BinFile])]
@@ -276,7 +249,7 @@ def write_import(plan: ImportPlan, exp_path, video_files=(), video_group="Camera
     """Écrit le .exp v2. Les fichiers (.bin, vidéos, .cfg) ne sont jamais déplacés
     ni copiés : le .exp mémorise leur chemin (relatif au .exp quand c'est possible).
     Un .exp remplacé garde son identifiant (keep_id) : le scorage de Events/ reste rattaché."""
-    from .exp import load_exp, new_epoch_track, read_exp_id, save_exp, write_exp_v2, VideoFile, VideoGroup
+    from pysleep.io.exp import load_exp, new_epoch_track, read_exp_id, save_exp, write_exp_v2, VideoFile, VideoGroup
     rec_id = read_exp_id(exp_path) if keep_id and os.path.exists(exp_path) else ""
     exp_dir = os.path.dirname(os.path.abspath(exp_path))
 
@@ -310,7 +283,7 @@ def write_import(plan: ImportPlan, exp_path, video_files=(), video_group="Camera
         for vg in groups.values():
             vg.files.sort(key=lambda f: f.start)
     if hypnogram_epoch:
-        from ..scoring.tracks import State
+        from pysleep.scoring.tracks import State
         states = [State(0, "ND", "0", "#808080"), State(1, "Wake", "1", "#f7768e"), State(2, "N1", "2", "#7dcfff"),
                   State(3, "N2", "3", "#7aa2f7"), State(4, "N3", "4", "#3d59a1"), State(5, "REM", "5", "#9ece6a")]
         new_epoch_track(rec, "Hypnogram", states, epoch=float(hypnogram_epoch), rate=1.0)

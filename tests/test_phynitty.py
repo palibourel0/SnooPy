@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io.phynitty import FILE_RE, find_cfg, plan_import, scan_folder  # noqa: E402
+from pysleep.plugins.phynitty.importer import FILE_RE, find_cfg, plan_import, scan_folder  # noqa: E402
 
 CSV = ("ephy rate, 256\nephy channels, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0\naux rate, 16\n"
        "aux channels, 1, 0, 0\nimu rate, 64\nonboard imu enabled, 1\nexternal imu enabled, 0\naccel enabled, 1\n"

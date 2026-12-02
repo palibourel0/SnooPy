@@ -191,6 +191,25 @@ class PluginAPI:
         from .gui import process
         process.apply_process(self.ctx, lanes, op, **p)
 
+    def open_recording(self, path: str, ask_save: bool = True) -> None:
+        """Ouvre un enregistrement à la place de celui affiché. ask_save=False : l'enregistrement
+        courant a déjà été enregistré (app.save_current()), rien n'est redemandé."""
+        if not ask_save and self.rec is not None:
+            for t in self.rec.tracks:
+                t.dirty = False
+            self.rec._tracks_meta_changed = False
+        self.window.open_file(path, save_current=ask_save)
+
+    def save_current(self) -> bool:
+        """Enregistre le scorage (après confirmation de l'utilisateur) et l'affichage de
+        l'enregistrement ouvert, par ex. avant de réécrire son .exp. False : annulé."""
+        if self.rec is None:
+            return True
+        if not self.window._maybe_save_scoring():
+            return False
+        self.window.save_view()
+        return True
+
     def new_event_track(self, name: str, states) -> object:
         """Crée une NOUVELLE piste d'événements dans l'enregistrement ouvert (nom rendu unique,
         fichier neuf dans Events/ : rien n'est écrasé). states : liste de State(code, label, …).
