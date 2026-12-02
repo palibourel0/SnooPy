@@ -13,6 +13,8 @@ from pysleep.plugins import BUILTIN  # noqa: E402
 
 # id -> ([(emplacement, libellé, needs)], modules à importer)
 EXPECTED = {
+    "videogen": ([(Menu.TOOLS, "Générer une vidéo…", "recording")], ["render", "layout", "dialog"]),
+    "artefacts": ([(Menu.TOOLS, "Détection d'artefacts…", "recording")], ["detect", "dialog"]),
     "gps": ([], ["dialog", "panel"]),
     "phynitty": ([(Menu.FILE_IMPORT, "Importer (Phynitty : .bin + .cfg)…", None),
                   (Menu.FILE_IMPORT, "Ajouter des fichiers .bin à un .exp…", None)],
@@ -82,23 +84,34 @@ def test_menu_order(manager):
     assert imp == [p for p in BUILTIN if p in imp]
 
 
-# fenêtres construites hors écran (sans exec) : id -> [(module, fabrique(module))]
+# fenêtres construites hors écran (sans exec) sur un enregistrement synthétique :
+# id -> [(module, fabrique(module, ctx))]
 DIALOGS = {
-    "phynitty": [("import_dialog", lambda m: m.ImportDialog(None)),
-                 ("append_dialog", lambda m: m.AppendBinDialog("", "", None))],
+    "phynitty": [("import_dialog", lambda m, ctx: m.ImportDialog(None)),
+                 ("append_dialog", lambda m, ctx: m.AppendBinDialog("", "", None))],
+    "videogen": [("dialog", lambda m, ctx: m.VideoGenDialog(ctx, None))],
+    "artefacts": [("dialog", lambda m, ctx: m.ArtefactDialog(ctx, None))],
 }
 
 
 @pytest.fixture(scope="module")
-def qapp():
+def ctx(tmp_path_factory):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from datetime import datetime
     from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_tracks import _make_rec
+    from pysleep.gui.context import AppContext
+    c = AppContext()
+    c.rec = _make_rec(tmp_path_factory.mktemp("rec"), [datetime(2026, 1, 1, 10)], dur_s=600)
+    c._app = app
+    return c
 
 
 @pytest.mark.parametrize("pid", sorted(DIALOGS))
-def test_builtin_dialogs(qapp, pid):
+def test_builtin_dialogs(ctx, pid):
     for mod, make in DIALOGS[pid]:
-        d = make(importlib.import_module(f"pysleep.plugins.{pid}.{mod}"))
+        d = make(importlib.import_module(f"pysleep.plugins.{pid}.{mod}"), ctx)
         assert d.windowTitle()
         d.deleteLater()

@@ -348,7 +348,7 @@ class _Renderer:
     # --- préparation d'un morceau
     def prepare(self, a, b):
         """Lit une fois les données de [a - fenêtre/2, b + fenêtre/2] pour chaque bande."""
-        from ..gui.traceview import compute_tf, lut
+        from pysleep.gui.traceview import compute_tf, lut
         hw = self.st.time_win / 2
         lo, hi = max(0.0, a - hw), min(self.rec.duration, b + hw)
         self.data = []
@@ -501,7 +501,7 @@ class _Renderer:
         from PySide6.QtGui import QColor
         if not self.st.event_tracks:
             return
-        from ..gui.scoring import base_channel_names
+        from pysleep.gui.scoring import base_channel_names
         names = {lane.name}
         for tr in lane.traces:
             names |= base_channel_names(tr.channel)
