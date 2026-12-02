@@ -16,11 +16,11 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from pysleep.gui import theme  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
-from pysleep.io.exp import format_tstart, new_epoch_track, new_event_track, new_marker_track, write_exp_v2  # noqa: E402
-from pysleep.scoring import State  # noqa: E402
-from pysleep.scoring.tracks import Event  # noqa: E402
+from snoopy.gui import theme  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.io.exp import format_tstart, new_epoch_track, new_event_track, new_marker_track, write_exp_v2  # noqa: E402
+from snoopy.scoring import State  # noqa: E402
+from snoopy.scoring.tracks import Event  # noqa: E402
 
 work = sys.argv[1]
 shutil.rmtree(work, ignore_errors=True)

@@ -18,8 +18,8 @@ from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QPageLayout, 
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DOCS = os.path.join(ROOT, "docs")
-MANUALS = [("MANUAL.md", "MANUAL.pdf", "PySleep — Manuel d'utilisation"),
-           ("MANUAL_en.md", "MANUAL_en.pdf", "PySleep — User manual")]
+MANUALS = [("MANUAL.md", "MANUAL.pdf", "SnooPy — Manuel d'utilisation"),
+           ("MANUAL_en.md", "MANUAL_en.pdf", "SnooPy — User manual")]
 DPI = 96                                     # unités du document = pixels à 96 dpi
 MARGIN_MM = 16
 ACCENT = QColor("#3b5bdb")
@@ -37,7 +37,7 @@ def build(preview=None, SRC=None, OUT=None, title=""):
                                      QMarginsF(MARGIN_MM, MARGIN_MM, MARGIN_MM, MARGIN_MM),
                                      QPageLayout.Millimeter))
     writer.setTitle(title)
-    writer.setCreator("PySleep tools/build_manual.py")
+    writer.setCreator("SnooPy tools/build_manual.py")
     page = writer.pageLayout().paintRectPixels(DPI)
     width = page.width()
 

@@ -1,4 +1,4 @@
-# Environnement Python de PySleep (identique sur tous les PC)
+# Environnement Python de SnooPy (identique sur tous les PC)
 #   conda env create -f environment.yml        (première fois)
 #   conda env update -f environment.yml --prune (après une mise à jour)
 # Versions = celles validées sur le poste de développement.

@@ -2,8 +2,8 @@
 import numpy as np
 import pytest
 
-from pysleep.plugins.imucalib import calib as C
-from pysleep.core.derived import DerivedFactory
+from snoopy.plugins.imucalib import calib as C
+from snoopy.core.derived import DerivedFactory
 
 
 def _sphere(n, rng):
@@ -92,7 +92,7 @@ def test_save_load_and_apply_as_derived_channels(tmp_path):
     np.testing.assert_allclose(back["acc"].matrix, cal.matrix)
 
     # voies dérivées « imucal » sur un faux enregistrement
-    from pysleep.io.base import Channel, Group, Segment
+    from snoopy.io.base import Channel, Group, Segment
 
     class G(Group):
         def __init__(self, data):
@@ -119,7 +119,7 @@ def test_save_load_and_apply_as_derived_channels(tmp_path):
 
 
 def _fake_rec(names, data, fs, units):
-    from pysleep.io.base import Channel, Group, Segment
+    from snoopy.io.base import Channel, Group, Segment
 
     class G(Group):
         def __init__(self):

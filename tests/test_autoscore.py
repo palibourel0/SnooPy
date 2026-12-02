@@ -5,8 +5,8 @@ import pytest
 
 pytest.importorskip("sklearn")
 
-from pysleep.plugins.autoscore import job as J  # noqa: E402
-from pysleep.scoring.tracks import EpochTrack, State  # noqa: E402
+from snoopy.plugins.autoscore import job as J  # noqa: E402
+from snoopy.scoring.tracks import EpochTrack, State  # noqa: E402
 
 STATES = [State(0, "ND"), State(1, "AW"), State(2, "QW"), State(3, "SWS"), State(4, "PS")]
 
@@ -96,7 +96,7 @@ def test_density_name():
 def test_density_roundtrip(tmp_path):
     """Hypnodensité rattachée à une piste d'époques : écriture, relecture, cases moyennées."""
     from datetime import datetime
-    from pysleep.scoring.tracks import load_epoch_manifest
+    from snoopy.scoring.tracks import load_epoch_manifest
     t0 = datetime(2026, 1, 1, 0, 0, 0).astimezone()
     t = EpochTrack("Automatic hypnogram", STATES, epoch=1.0, rate=1.0, default=0)
     ev = tmp_path / "Events"
@@ -119,7 +119,7 @@ def test_density_roundtrip(tmp_path):
 def test_inactivity_normalisation():
     """Normalisation sur les phases d'inactivité : repérées sur le mouvement (mélange de deux
     gaussiennes), indépendantes de la part d'éveil actif ; modèles anciens = tout l'enregistrement."""
-    from pysleep.plugins.autoscore import scorer as A
+    from snoopy.plugins.autoscore import scorer as A
     rng = np.random.default_rng(0)
     n = 6 * 3600
     active = np.zeros(n, bool)

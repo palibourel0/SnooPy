@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pysleep.scoring.eventlist import EventIndex, is_read_only, signature
-from pysleep.scoring.tracks import EpochTrack, EventTrack, MarkerTrack, State
+from snoopy.scoring.eventlist import EventIndex, is_read_only, signature
+from snoopy.scoring.tracks import EpochTrack, EventTrack, MarkerTrack, State
 
 
 def _tracks():
@@ -54,7 +54,7 @@ def test_index_large_is_fast():
     t = EventTrack("Artefacts", [State(c, f"S{c}") for c in range(1, 9)])
     rng = np.random.default_rng(0)
     st = np.sort(rng.uniform(0, 22 * 86400, 45000))
-    from pysleep.scoring.tracks import Event
+    from snoopy.scoring.tracks import Event
     t.events = [Event(float(a), float(a) + 4, int(c)) for a, c in zip(st, rng.integers(1, 9, len(st)))]
     t._reindex()
     t0 = time.perf_counter()
@@ -87,8 +87,8 @@ def test_is_read_only(tmp_path):
 # --- contrôleur de scorage ------------------------------------------------------
 @pytest.fixture
 def sc():
-    from pysleep.gui.context import AppContext
-    from pysleep.gui.scoring import Scoring
+    from snoopy.gui.context import AppContext
+    from snoopy.gui.scoring import Scoring
     ctx = AppContext()
     sc = Scoring(ctx)
     hyp, art, mk = _tracks()

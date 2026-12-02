@@ -7,17 +7,17 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep import plugin as P  # noqa: E402
-from pysleep.core import derived as D  # noqa: E402
-from pysleep.gui import i18n  # noqa: E402
-from pysleep.gui.pluginmanager import PluginManager  # noqa: E402
-from pysleep.io import READERS  # noqa: E402
-from pysleep.plugins import BUILTIN  # noqa: E402
+from snoopy import plugin as P  # noqa: E402
+from snoopy.core import derived as D  # noqa: E402
+from snoopy.gui import i18n  # noqa: E402
+from snoopy.gui.pluginmanager import PluginManager  # noqa: E402
+from snoopy.io import READERS  # noqa: E402
+from snoopy.plugins import BUILTIN  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 GOOD = '''
-from pysleep.plugin import Plugin, Menu
+from snoopy.plugin import Plugin, Menu
 class Good(Plugin):
     id = "good"
     name = "Good"
@@ -31,7 +31,7 @@ class Good(Plugin):
 '''
 
 BROKEN = '''
-from pysleep.plugin import Plugin, Menu
+from snoopy.plugin import Plugin, Menu
 class Broken(Plugin):
     id = "broken"
     def activate(self, app):
@@ -41,7 +41,7 @@ class Broken(Plugin):
 '''
 
 FUTURE = '''
-from pysleep.plugin import Plugin
+from snoopy.plugin import Plugin
 class Future(Plugin):
     id = "future"
     api = 99
@@ -62,7 +62,7 @@ def plugdir(tmp_path, monkeypatch):
     (d / "future.py").write_text(FUTURE, encoding="utf-8")
     (d / "syntax.py").write_text("def (:\n", encoding="utf-8")
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))       # pas le vrai dossier de l'utilisateur
-    monkeypatch.setenv("PYSLEEP_PLUGIN_PATH", str(d))
+    monkeypatch.setenv("SNOOPY_PLUGIN_PATH", str(d))
     return d
 
 
@@ -128,7 +128,7 @@ def test_disabled(plugdir):
 
 
 def test_duplicate_reader_refused(plugdir):
-    from pysleep.io import register_reader
+    from snoopy.io import register_reader
     with pytest.raises(ValueError):
         register_reader(".exp", lambda p: None)
 
@@ -139,7 +139,7 @@ def test_template_plugin(tmp_path, monkeypatch):
     d = tmp_path / "plugins"
     shutil.copytree(os.path.join(ROOT, "docs", "plugin_template"), d / "example_plugin")
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
-    monkeypatch.setenv("PYSLEEP_PLUGIN_PATH", str(d))
+    monkeypatch.setenv("SNOOPY_PLUGIN_PATH", str(d))
     m = _load(disabled=set(BUILTIN))
     try:
         info = next(i for i in m.infos if i.id == "example")
@@ -177,16 +177,16 @@ def test_requires(tmp_path, monkeypatch):
     """Un plugin dont un plugin requis est absent ou désactivé n'est pas activé (en cascade)."""
     d = tmp_path / "plugins"
     d.mkdir()
-    (d / "base_p.py").write_text("from pysleep.plugin import Plugin, Menu\nclass B(Plugin):\n    id = 'base_p'\n"
+    (d / "base_p.py").write_text("from snoopy.plugin import Plugin, Menu\nclass B(Plugin):\n    id = 'base_p'\n"
                                  "    def activate(self, app):\n        app.add_action(Menu.TOOLS, 'B', lambda a: 0)\n",
                                  encoding="utf-8")
-    (d / "child_p.py").write_text("from pysleep.plugin import Plugin, Menu\nclass C(Plugin):\n    id = 'child_p'\n"
+    (d / "child_p.py").write_text("from snoopy.plugin import Plugin, Menu\nclass C(Plugin):\n    id = 'child_p'\n"
                                   "    requires = ('base_p',)\n    def activate(self, app):\n"
                                   "        app.add_action(Menu.TOOLS, 'C', lambda a: 0)\n", encoding="utf-8")
-    (d / "grand_p.py").write_text("from pysleep.plugin import Plugin\nclass G(Plugin):\n    id = 'grand_p'\n"
+    (d / "grand_p.py").write_text("from snoopy.plugin import Plugin\nclass G(Plugin):\n    id = 'grand_p'\n"
                                   "    requires = ('child_p',)\n", encoding="utf-8")
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
-    monkeypatch.setenv("PYSLEEP_PLUGIN_PATH", str(d))
+    monkeypatch.setenv("SNOOPY_PLUGIN_PATH", str(d))
     m = _load(disabled=set(BUILTIN))
     st = {i.id: i.state for i in m.infos}
     assert st["base_p"] == st["child_p"] == st["grand_p"] == "active"

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io.exp import VideoFile, VideoGroup, format_tstart, load_exp, save_exp, write_exp_v2  # noqa: E402
+from snoopy.io.exp import VideoFile, VideoGroup, format_tstart, load_exp, save_exp, write_exp_v2  # noqa: E402
 
 TZ = timezone(timedelta(hours=1))
 

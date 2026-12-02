@@ -10,7 +10,7 @@ av = pytest.importorskip("av")
 
 
 def test_crop_rect_clamped():
-    from pysleep.gui.panels.video import crop_rect
+    from snoopy.gui.panels.video import crop_rect
     assert crop_rect({"zoom": 1.0}) == (0.0, 0.0, 1.0, 1.0)
     x0, y0, s, _ = crop_rect({"zoom": 4.0, "cx": 0.0, "cy": 1.0})       # centre ramené dans l'image
     assert s == 0.25 and x0 == 0.0 and y0 == 0.75
@@ -18,7 +18,7 @@ def test_crop_rect_clamped():
 
 
 def test_lut():
-    from pysleep.gui.panels.video import _lut
+    from snoopy.gui.panels.video import _lut
     assert _lut({"brightness": 0, "contrast": 100}) is None
     lut = _lut({"brightness": 50, "contrast": 100})
     assert lut[100] == 164
@@ -28,7 +28,7 @@ def test_lut():
 
 def test_render_zoom_and_brightness():
     from PySide6.QtGui import QGuiApplication
-    from pysleep.gui.panels.video import render_frame
+    from snoopy.gui.panels.video import render_frame
     QGuiApplication.instance() or QGuiApplication([])
     a = np.zeros((100, 200, 3), np.uint8)
     a[:, 100:] = 200                                      # moitié droite claire

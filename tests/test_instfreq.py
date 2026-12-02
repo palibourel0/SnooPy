@@ -1,7 +1,7 @@
 """Fréquence instantanée : dérivée de la phase de Hilbert d'un signal filtré."""
 import numpy as np
 
-from pysleep.core.derived import instantaneous_frequency, process_label
+from snoopy.core.derived import instantaneous_frequency, process_label
 
 
 def test_pure_sine_and_chirp():

@@ -4,7 +4,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.plugins.sleepworks import reader as S  # noqa: E402
+from snoopy.plugins.sleepworks import reader as S  # noqa: E402
 from test_tracks import _make_rec  # noqa: E402
 
 TZ = timezone(timedelta(hours=2))
@@ -86,7 +86,7 @@ def test_several_days_in_the_same_tracks(tmp_path):
 
 
 def test_dialog_sessions_pairing(tmp_path):
-    from pysleep.plugins.sleepworks.dialog import read_sessions
+    from snoopy.plugins.sleepworks.dialog import read_sessions
     d1, d2 = tmp_path / "a", tmp_path / "b"
     d1.mkdir()
     d2.mkdir()

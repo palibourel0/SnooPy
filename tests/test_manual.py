@@ -22,8 +22,8 @@ def test_manual_pdf_present():
 
 
 def test_manual_file_path_matches_spec():
-    from pysleep.gui.about import MANUAL_FILE
+    from snoopy.gui.about import MANUAL_FILE
     assert os.path.normcase(os.path.abspath(MANUAL_FILE)) == os.path.normcase(os.path.abspath(
         os.path.join(DOCS, "MANUAL.pdf")))
-    spec = open(os.path.join(ROOT, "pysleep.spec"), encoding="utf-8").read()
+    spec = open(os.path.join(ROOT, "snoopy.spec"), encoding="utf-8").read()
     assert '"MANUAL.pdf"' in spec

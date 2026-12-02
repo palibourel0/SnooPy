@@ -9,16 +9,16 @@ import numpy as np  # noqa: E402
 from PySide6.QtCore import QSettings  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from pysleep.gui import theme  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
-from pysleep.gui.navigator import NAV_OPTIONS  # noqa: E402
-from pysleep.gui.scoring import TrackManager  # noqa: E402
+from snoopy.gui import theme  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.gui.navigator import NAV_OPTIONS  # noqa: E402
+from snoopy.gui.scoring import TrackManager  # noqa: E402
 
 exp, out = sys.argv[1], sys.argv[2]
 app = QApplication([])
 theme.apply(app)
 ok = lambda c, m: print(("OK   " if c else "ÉCHEC ") + m)  # noqa: E731
-st = QSettings("PySleep", "PySleep")
+st = QSettings("SnooPy", "SnooPy")
 saved = {k: st.value(f"nav/{k}") for k, *_ in NAV_OPTIONS}
 
 

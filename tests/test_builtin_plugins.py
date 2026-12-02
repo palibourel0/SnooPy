@@ -7,9 +7,9 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.gui.pluginmanager import PluginManager  # noqa: E402
-from pysleep.plugin import Menu  # noqa: E402
-from pysleep.plugins import BUILTIN  # noqa: E402
+from snoopy.gui.pluginmanager import PluginManager  # noqa: E402
+from snoopy.plugin import Menu  # noqa: E402
+from snoopy.plugins import BUILTIN  # noqa: E402
 
 # id -> ([(emplacement, libellé, needs)], modules à importer)
 EXPECTED = {
@@ -40,7 +40,7 @@ class _Ctx:
 
 @pytest.fixture(scope="module")
 def manager():
-    os.environ.pop("PYSLEEP_PLUGIN_PATH", None)
+    os.environ.pop("SNOOPY_PLUGIN_PATH", None)
     old = os.environ.get("APPDATA")
     os.environ["APPDATA"] = os.path.join(os.path.dirname(__file__), "__no_user_plugins__")
     try:
@@ -68,7 +68,7 @@ OWN = {
 def test_builtin_menus_panels(manager, pid):
     menus, panels = OWN[pid]
     assert [m.title for m in manager.menus if m.plugin == pid] == menus
-    mod = f"pysleep.plugins.{pid}"
+    mod = f"snoopy.plugins.{pid}"
     assert [c.__name__ for c in manager.panels if c.__module__.startswith(mod)] == panels
 
 
@@ -80,7 +80,7 @@ def test_builtin_plugin(manager, pid):
     acts, modules = EXPECTED[pid]
     assert [(a.menu, a.label, a.needs) for a in info.actions] == acts
     for mod in modules:
-        importlib.import_module(f"pysleep.plugins.{pid}.{mod}")
+        importlib.import_module(f"snoopy.plugins.{pid}.{mod}")
 
 
 def test_menu_order(manager):
@@ -119,9 +119,9 @@ def ctx(tmp_path_factory):
     app = QApplication.instance() or QApplication([])
     sys.path.insert(0, os.path.dirname(__file__))
     from test_tracks import _make_rec
-    from pysleep.gui.context import AppContext
+    from snoopy.gui.context import AppContext
     from PySide6.QtCore import QSettings
-    st = QSettings("PySleep", "PySleep")
+    st = QSettings("SnooPy", "SnooPy")
     saved = {k: st.value(k) for k in st.allKeys()}          # réglages de l'utilisateur : restaurés
     from PySide6.QtWidgets import QMessageBox
     boxes = {k: getattr(QMessageBox, k) for k in ("warning", "information", "critical", "question")}
@@ -147,6 +147,6 @@ def ctx(tmp_path_factory):
 @pytest.mark.parametrize("pid", sorted(DIALOGS))
 def test_builtin_dialogs(ctx, pid):
     for mod, make in DIALOGS[pid]:
-        d = make(importlib.import_module(f"pysleep.plugins.{pid}.{mod}"), ctx)
+        d = make(importlib.import_module(f"snoopy.plugins.{pid}.{mod}"), ctx)
         assert d.windowTitle()
         d.deleteLater()

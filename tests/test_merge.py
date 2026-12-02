@@ -1,8 +1,8 @@
 """Fusion de pistes de même type et de même définition."""
 import numpy as np
 
-from pysleep.scoring.merge import can_merge, merge_into
-from pysleep.scoring.tracks import EpochTrack, Event, EventTrack, Marker, MarkerTrack, State
+from snoopy.scoring.merge import can_merge, merge_into
+from snoopy.scoring.tracks import EpochTrack, Event, EventTrack, Marker, MarkerTrack, State
 
 ST = [State(0, "ND"), State(1, "AW", "1"), State(2, "SWS", "2")]
 

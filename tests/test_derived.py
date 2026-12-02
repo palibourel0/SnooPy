@@ -7,10 +7,10 @@ import numpy as np
 from scipy import signal as ss
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.core.derived import (DerivedFactory, apply_chain, base_spec, process_chain,  # noqa: E402
+from snoopy.core.derived import (DerivedFactory, apply_chain, base_spec, process_chain,  # noqa: E402
                                   spec_label, wrap)
-from pysleep.core.spectral import band_power, morlet_cwt, psd_segments, spectrogram_mt  # noqa: E402
-from pysleep.io.exp import format_tstart, load_exp, write_exp_v2  # noqa: E402
+from snoopy.core.spectral import band_power, morlet_cwt, psd_segments, spectrogram_mt  # noqa: E402
+from snoopy.io.exp import format_tstart, load_exp, write_exp_v2  # noqa: E402
 
 FS = 200
 

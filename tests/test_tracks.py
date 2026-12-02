@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io.exp import (format_tstart, load_exp, new_epoch_track, new_event_track,  # noqa: E402
+from snoopy.io.exp import (format_tstart, load_exp, new_epoch_track, new_event_track,  # noqa: E402
                             parse_tstart, save_exp, write_exp_v2)
-from pysleep.scoring import EpochTrack, State  # noqa: E402
-from pysleep.scoring.tracks import aligned_start  # noqa: E402
+from snoopy.scoring import EpochTrack, State  # noqa: E402
+from snoopy.scoring.tracks import aligned_start  # noqa: E402
 
 TZ = timezone(timedelta(hours=1))
 STATES = [State(0, "ND", "0", "#808080"), State(1, "WK", "1", "#0000ff"), State(2, "SWS", "2", "#ff0000")]
@@ -122,7 +122,7 @@ def test_event_track(tmp_path):
 
 
 def test_marker_track(tmp_path):
-    from pysleep.io.exp import new_marker_track
+    from snoopy.io.exp import new_marker_track
     rec = _make_rec(tmp_path, [datetime(2026, 1, 1, 8, 0, 0, tzinfo=TZ)], dur_s=600)
     stims = [State(1, "Stim", "s", "#00ff00"), State(2, "TTL", "t", "#ffff00")]
     mk = new_marker_track(rec, "Stimulations", stims)
@@ -166,7 +166,7 @@ def test_many_tracks(tmp_path):
 def test_tracks_belong_to_their_recording(tmp_path):
     """Plusieurs .exp dans un dossier : chacun ne retrouve que ses pistes ; un nouvel import
     (même avec le même nom) ne reprend pas les pistes déjà présentes dans Events/."""
-    from pysleep.io.exp import groups_from_recording, write_exp
+    from snoopy.io.exp import groups_from_recording, write_exp
     rec = _make_rec(tmp_path, [datetime(2026, 1, 1, 8, 0, 0, tzinfo=TZ)], dur_s=600)
     ev = new_event_track(rec, "Ancien", STATES)
     ev.add(1, 2, 1)
@@ -184,7 +184,7 @@ def test_tracks_belong_to_their_recording(tmp_path):
 def test_time_shift_and_revert(tmp_path):
     """Recalage d'un groupe : TStart d'origine gardé, recalage à part dans le .exp, pistes
     du groupe de référence entraînées ; retour à l'origine exact."""
-    from pysleep.io.exp import reset_time_shifts, set_time_shift
+    from snoopy.io.exp import reset_time_shifts, set_time_shift
     rec = _make_rec(tmp_path, [datetime(2026, 1, 1, 8, 0, 0, tzinfo=TZ), datetime(2026, 1, 1, 9, 0, 0, tzinfo=TZ)],
                     dur_s=600)
     ev = new_event_track(rec, "Ev", STATES)
@@ -221,9 +221,9 @@ def test_overlap_detection(tmp_path):
 
 
 def test_export_import_pysleep_tracks_with_hypnogram(tmp_path):
-    """Scorage ▸ Exporter (pistes PySleep) puis Importer sur un autre enregistrement qui
+    """Scorage ▸ Exporter (pistes SnooPy) puis Importer sur un autre enregistrement qui
     commence plus tard : hypnogramme (et hypnodensité), événements, marqueurs, à la même heure."""
-    from pysleep.io.exp import events_dir, export_track_files, import_track_file, new_marker_track
+    from snoopy.io.exp import events_dir, export_track_files, import_track_file, new_marker_track
     t0 = datetime(2026, 1, 1, 8, 0, 0, tzinfo=TZ)
     a = tmp_path / "a"
     a.mkdir()
@@ -233,7 +233,7 @@ def test_export_import_pysleep_tracks_with_hypnogram(tmp_path):
     h.set_range(1800, 1830, 1)
     h.set_density(np.tile([0.1, 0.2, 0.7], (len(h.values), 1)), [0, 1, 2], rec_offset=h.origin)
     ev = new_event_track(rec, "Ev", STATES)
-    from pysleep.scoring.tracks import Event, Marker
+    from snoopy.scoring.tracks import Event, Marker
     ev.events.append(Event(1000.0, 1005.0, 1, "c", ""))
     ev._reindex()
     mk = new_marker_track(rec, "Mk", STATES)

@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.plugins.quantif.stats import analyse, cosinor, default_settings, export  # noqa: E402
-from pysleep.scoring.tracks import EpochTrack, State  # noqa: E402
+from snoopy.plugins.quantif.stats import analyse, cosinor, default_settings, export  # noqa: E402
+from snoopy.scoring.tracks import EpochTrack, State  # noqa: E402
 
 TZ = timezone(timedelta(hours=1))
 STATES = [State(0, "ND"), State(1, "W"), State(2, "NREM"), State(3, "REM")]

@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
-from pysleep.io.exp import VideoGroup, VideoFile, load_exp, save_exp
-from pysleep.io.videotimers import frame_at, read_timers, timer_bounds
+from snoopy.io.exp import VideoGroup, VideoFile, load_exp, save_exp
+from snoopy.io.videotimers import frame_at, read_timers, timer_bounds
 
 TZ = timezone(timedelta(hours=1))
 
@@ -51,7 +51,7 @@ def test_video_starts_at_first_timer_date(tmp_path):
 
 
 def test_video_stretch_saved_and_reset(tmp_path):
-    from pysleep.io.exp import calibrate_video_file, reset_time_shifts
+    from snoopy.io.exp import calibrate_video_file, reset_time_shifts
     from tests.test_tracks import _make_rec
     rec = _make_rec(tmp_path, [datetime(2026, 1, 25, 15, 0, 0, tzinfo=TZ)], dur_s=600)
     vid = tmp_path / "cam.avi"

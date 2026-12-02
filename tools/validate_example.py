@@ -7,8 +7,8 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io import open_recording  # noqa: E402
-from pysleep.core import Pyramid, query  # noqa: E402
+from snoopy.io import open_recording  # noqa: E402
+from snoopy.core import Pyramid, query  # noqa: E402
 
 B = sys.argv[1] if len(sys.argv) > 1 else r"Exemple\PA sleep\PA_2026-10-25_11-09-00-880"
 v1 = open_recording(os.path.join(B, "MergedBin", "PA wake.exp"))

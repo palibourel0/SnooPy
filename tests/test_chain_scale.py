@@ -1,7 +1,7 @@
 """Appliquer une chaîne de prétraitement (à un groupe) ne doit pas changer la plage Y
 choisie ; seuls les traitements qui changent la nature du signal repassent en auto."""
-from pysleep.core.derived import apply_chain, base_spec
-from pysleep.gui.process import _removes_dc, keeps_scale
+from snoopy.core.derived import apply_chain, base_spec
+from snoopy.gui.process import _removes_dc, keeps_scale
 
 RAW = {"op": "ch", "key": "G/C0"}
 DESPIKE = [{"op": "despike", "p": {"amp": 1e-4, "width_ms": 10, "sign": 0}}]

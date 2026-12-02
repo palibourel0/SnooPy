@@ -4,7 +4,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.core.derived import despike, process_label  # noqa: E402
+from snoopy.core.derived import despike, process_label  # noqa: E402
 
 
 def _sig():

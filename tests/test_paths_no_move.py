@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.io.exp import data_root, format_tstart, load_exp, save_exp, write_exp_v2  # noqa: E402
+from snoopy.io.exp import data_root, format_tstart, load_exp, save_exp, write_exp_v2  # noqa: E402
 
 
 def test_data_root(tmp_path):

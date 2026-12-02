@@ -1,8 +1,8 @@
 """Import du CSV d'événements BORIS (heures absolues corrigées)."""
 from datetime import datetime, timedelta, timezone
 
-from pysleep.plugins.boris.csvrows import behaviors, import_rows, merge_boris_csv, read_boris_csv, read_many
-from pysleep.scoring.tracks import EventTrack, MarkerTrack, State
+from snoopy.plugins.boris.csvrows import behaviors, import_rows, merge_boris_csv, read_boris_csv, read_many
+from snoopy.scoring.tracks import EventTrack, MarkerTrack, State
 
 TZ = timezone(timedelta(hours=1))
 HEAD = ("Observation id,Behavior,Behavioral category,Behavior type,Start (s),Stop (s),Comment start,Comment stop,"

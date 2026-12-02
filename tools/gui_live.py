@@ -10,9 +10,9 @@ os.environ.setdefault("PYQTGRAPH_QT_LIB", "PySide6")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from pysleep.gui import livedlg, theme  # noqa: E402
-from pysleep.gui import process as P  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.gui import livedlg, theme  # noqa: E402
+from snoopy.gui import process as P  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
 
 exp, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
@@ -143,7 +143,7 @@ def walk(m):
             items.append(a.text())
 
 
-from pysleep.gui.lanes import build_menu  # noqa: E402
+from snoopy.gui.lanes import build_menu  # noqa: E402
 pm = next(a.menu() for a in build_menu(ctx, [eeg], w, tv).actions() if a.menu() and a.text() in ("Process", "Traitement"))
 names = [a.text() for a in pm.actions() if a.text()]
 ok(names in (["Filter…", "Band power…", "Time-frequency…"], ["Filtre…", "Puissance de bande…", "Temps-fréquence…"])
@@ -155,7 +155,7 @@ d = dialogs.pop()
 bp = d.lanes[0]
 info = livedlg.parse_band_spec(bp.traces[0].spec)
 ok(len(ctx.lanes) == n1 + 1 and info["power"] and bp.unit.endswith("²"), f"Band power… : nouvelle voie {bp.name} en {bp.unit}")
-from pysleep.gui.display import fmt_amp  # noqa: E402
+from snoopy.gui.display import fmt_amp  # noqa: E402
 print("      échelle :", fmt_amp(2.5e-10, bp.unit), "|", fmt_amp(3e-9, bp.unit))
 d.out.setCurrentIndex(1)
 pump(5)
@@ -187,7 +187,7 @@ pump(5)
 ok(sp.params["method"] != "wavelet", "Annuler : réglages du spectre rétablis")
 livedlg.run_dialog = lambda d: dialogs.append(d) or 0
 
-from pysleep.gui import display as DSP  # noqa: E402
+from snoopy.gui import display as DSP  # noqa: E402
 DSP.set_amp_prefix("µ")
 tv._ticks()
 mu = [t for _y, t in tv.raxis._tickLevels[0]]

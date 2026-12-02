@@ -10,10 +10,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from pysleep.gui import process as P  # noqa: E402
-from pysleep.gui import theme  # noqa: E402
-from pysleep.gui.mainwindow import MainWindow  # noqa: E402
-from pysleep.scoring.tracks import EpochTrack  # noqa: E402
+from snoopy.gui import process as P  # noqa: E402
+from snoopy.gui import theme  # noqa: E402
+from snoopy.gui.mainwindow import MainWindow  # noqa: E402
+from snoopy.scoring.tracks import EpochTrack  # noqa: E402
 
 synth, real, out = sys.argv[1], sys.argv[2], sys.argv[3]
 os.makedirs(out, exist_ok=True)
@@ -61,7 +61,7 @@ ctx.scoring.changed.emit()
 pump(30)
 w.grab().save(os.path.join(out, "hypno_navigator.png"))
 
-from pysleep.gui.navrows import NavRow  # noqa: E402
+from snoopy.gui.navrows import NavRow  # noqa: E402
 
 
 def wait_rows(nav):

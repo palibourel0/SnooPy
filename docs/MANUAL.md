@@ -1,11 +1,11 @@
-# PySleep — Manuel d'utilisation
+# SnooPy — Manuel d'utilisation
 
 *Version 0.9.3. Ce manuel suit le code : il est mis à jour à chaque changement de
 fonctionnalité (voir « Mettre à jour ce manuel » à la fin). Les captures d'écran sont
 prises sur un vrai enregistrement (manchot, 26ses04 : EEG, EMG, ECG, accéléromètre,
 gyroscope, vidéo).*
 
-PySleep sert à **visualiser**, **scorer** et **analyser** des enregistrements longs
+SnooPy sert à **visualiser**, **scorer** et **analyser** des enregistrements longs
 (plusieurs jours) d'électrophysiologie et de capteurs (EEG, EMG, accéléromètre,
 température, GPS…) avec leurs **vidéos**. Il remplace SlipAnalysis (MATLAB) et relit ses
 fichiers. Les données ne sont jamais chargées entièrement en mémoire : on passe de la
@@ -21,13 +21,18 @@ manuel dans la langue de l'interface (version anglaise : `MANUAL_en.md` / `.pdf`
 ## 1. Installer et lancer
 
 **Avec Python (poste de développement).** Une fois l'environnement conda `pysleep` créé
-(voir le README) : double-clic sur **`PySleep.bat`**, ou glisser un `.exp` / `.edf` sur
+(voir le README) : double-clic sur **`SnooPy.bat`**, ou glisser un `.exp` / `.edf` sur
 ce fichier pour l'ouvrir directement.
 
-**Version autonome (sans Python).** Décompresser `PySleep-<version>-win64.zip` et lancer
-`PySleep.exe`. Pour construire cette version : `Build_PySleep.bat` (PyInstaller). **Fermer
-PySleep.exe avant de reconstruire**, sinon ses fichiers sont verrouillés et la
+**Version autonome (sans Python).** Décompresser `SnooPy-<version>-win64.zip` et lancer
+`SnooPy.exe`. Pour construire cette version : `Build_SnooPy.bat` (PyInstaller). **Fermer
+SnooPy.exe avant de reconstruire**, sinon ses fichiers sont verrouillés et la
 construction s'arrête.
+
+**Ancien nom.** SnooPy s'appelait PySleep. Au premier démarrage, ses réglages (fichiers
+récents, layouts, espaces de travail, options des outils) sont repris ; les fichiers
+existants (`.pysleep`, `Events/`, modèles de scorage automatique) s'ouvrent sans
+changement.
 
 ## 2. Les fichiers
 
@@ -79,7 +84,7 @@ disposition et la recharge ; *Réinitialiser la disposition* revient à celle pa
 
 ### 4.1 Ouvrir
 **Fichier ▸ Ouvrir…** (Ctrl+O) : un `.exp` (v2) ou un `.edf`. **Fichier ▸ Récents**
-rouvre les derniers fichiers. À la réouverture, PySleep retrouve la vue, les réglages des
+rouvre les derniers fichiers. À la réouverture, SnooPy retrouve la vue, les réglages des
 voies, les groupes d'affichage et les pistes de scorage.
 
 **Fichier ▸ Fermer l'enregistrement** (Ctrl+W) : propose d'enregistrer le scorage
@@ -394,7 +399,7 @@ Un code modifié l'est aussi dans les données déjà scorées. Rien n'est appli
 
 **Définition de piste ≠ préréglage.** Les états d'une piste sont enregistrés **dans son
 fichier** (local à l'enregistrement). Un **préréglage** est une liste d'états mise dans
-la bibliothèque de PySleep pour créer d'autres pistes sur d'autres enregistrements :
+la bibliothèque de SnooPy pour créer d'autres pistes sur d'autres enregistrements :
 on l'enregistre **volontairement** (*Enregistrer…* dans cette fenêtre, ou la case
 « Enregistrer aussi ces états comme définition » à l'import). Importer un hypnogramme ne
 remplit plus la bibliothèque. Préréglages exportables (`.psstates`) pour les
@@ -405,7 +410,7 @@ transporter sur un autre PC.
 - **Hypnogramme (.exp)…** : hypnogrammes d'un autre `.exp` (SlipAnalysis). Option :
   enregistrer aussi ses états comme définition réutilisable (non cochée par défaut).
 - **Événements (.mat)…** : événements SlipAnalysis.
-- **Pistes PySleep (hypnogrammes, événements, marqueurs)…** : pistes exportées
+- **Pistes SnooPy (hypnogrammes, événements, marqueurs)…** : pistes exportées
   (§ 7.9) ou d'un autre enregistrement (`.epochs.tsv`, `.events.tsv`, `.markers.tsv`),
   placées aux mêmes date et heure. Un hypnogramme devient une nouvelle piste de cet
   enregistrement (sur sa grille, hypnodensité comprise) ; les fichiers d'origine ne sont
@@ -426,10 +431,10 @@ transporter sur un autre PC.
 **Scorage ▸ Exporter ▸ Exporter les pistes…** (*Scoring ▸ Export ▸ Export tracks…*) : choix des
 pistes, puis du **format** :
 
-**Pistes PySleep** (par défaut) : une copie de chaque piste cochée, avec ses états et ses
+**Pistes SnooPy** (par défaut) : une copie de chaque piste cochée, avec ses états et ses
 heures absolues, dans un dossier (`Export` à côté du `.exp` par défaut) : hypnogrammes
 (`.epochs.tsv` + `.H`, hypnodensité comprise), événements (`.events.tsv`), marqueurs
-(`.markers.tsv`). Rien n'est écrasé. Elles se relisent par *Importer ▸ Pistes PySleep*,
+(`.markers.tsv`). Rien n'est écrasé. Elles se relisent par *Importer ▸ Pistes SnooPy*,
 sur cet enregistrement ou un autre.
 
 **CSV BORIS** : toutes les pistes cochées dans **un seul fichier CSV**, avec les colonnes
@@ -449,7 +454,7 @@ fichier se relit par *Importer ▸ Événements BORIS (.csv)*, et s'ouvre dans E
 
 ### 7.10 Enregistrer
 **Ctrl + S** (*Scorage ▸ Enregistrer le scorage*) écrit les pistes modifiées dans
-`Events/`. PySleep demande à la fermeture s'il reste du scorage non enregistré.
+`Events/`. SnooPy demande à la fermeture s'il reste du scorage non enregistré.
 
 **Sauvegarde automatique** (activée par défaut, *Fichier ▸ Options ▸ Scorage*) : le
 scorage est enregistré quelques secondes après la dernière modification (10 s par
@@ -777,7 +782,7 @@ La génération tourne en tâche de fond, avec progression et annulation.
 
 ![Générer une vidéo](manual/img/videogen.png)
 
-## 12. Options
+## 12. Options et plugins
 **Fichier ▸ Options…** : *Général* (langue, thème, mode de lecture, fréquence et plage
 dans la liste des voies), *Affichage* (dont la largeur maximale des noms à gauche des
 tracés), *Scorage* (affichage des pistes, hauteur du bandeau, **afficher
@@ -789,6 +794,24 @@ Les réglages (préréglages de filtres et d'états, espaces de travail, couleur
 sont propres à chaque PC ; pour les transporter, exporter / importer les préréglages
 (`.psfilters`, `.psstates`, `.psworkspace`).
 
+### Plugins
+Les imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), les outils (scorage automatique,
+micro-éveils, artefacts, calibration IMU, génération de vidéo) et les analyses
+(quantification, spectres par état) sont des **plugins** : des modules qui ajoutent leurs
+entrées aux menus *Fichier*, *Signaux*, *Scorage ▸ Importer / Exporter*, *Analyse* et
+*Outils*, ou un panneau. **Outils ▸ Plugins…** (Tools ▸ Plugins…) les liste avec leur
+version, leur origine (*fourni*, *utilisateur*, *paquet*) et leur état ; la description
+du plugin sélectionné indique les entrées qu'il ajoute. Décocher un plugin le désactive
+(ses menus disparaissent) ; l'effet est appliqué au **prochain démarrage**. Un plugin en
+erreur est signalé ici sans empêcher SnooPy de démarrer.
+
+![Plugins](manual/img/plugins.png)
+
+**Ajouter un plugin** : copier son dossier (ou son fichier `.py`) dans le dossier des
+plugins de l'utilisateur, `%APPDATA%\SnooPy\plugins` (bouton *Ouvrir le dossier des
+plugins*), puis redémarrer. Écrire un plugin : guide `docs/PLUGINS.md` et modèle
+`docs/plugin_template/`.
+
 ## 13. Problèmes fréquents
 
 | Problème | Solution |
@@ -797,12 +820,13 @@ sont propres à chaque PC ; pour les transporter, exporter / importer les prér�
 | Une vidéo n'apparaît pas au bon moment | § 9 Synchronisation ; vérifier le fuseau (*Informations sur l'enregistrement*) |
 | Des événements BORIS tombent hors de l'enregistrement | fuseau du « time offset » ou *Décalage* à l'import ; après coup : *Gestionnaire des pistes ▸ Décaler les temps…* |
 | Des états importés apparaissent dans toutes les sessions | ne cocher « Enregistrer aussi comme définition » que pour une liste à réutiliser ; supprimer un préréglage dans *Définitions des événements* |
-| `Build_PySleep.bat` échoue (PermissionError) | fermer `PySleep.exe` (et l'explorateur ouvert dans `dist`) puis relancer |
+| `Build_SnooPy.bat` échoue (PermissionError) | fermer `SnooPy.exe` (et l'explorateur ouvert dans `dist`) puis relancer |
 | Ouverture lente la première fois | création du cache d'index (`%LOCALAPPDATA%\PySleep\cache`), une seule fois par PC |
 | ± SEM invisible dans les spectres par état | normal avec des milliers de fenêtres (SEM plus fine que la courbe) ; choisir ± écart-type |
 | Scorage automatique : trop d'éveil calme (QW) confondu | vérifier à l'écran (hypnodensité) ; ajouter des heures scorées de l'animal à l'apprentissage |
 | Beaucoup de micro-éveils en sommeil paradoxal | cocher PS dans *Exiger aussi une hausse de l'EMG ou du mouvement pendant* |
 | Scorage automatique / micro-éveils indisponibles | l'environnement doit contenir scikit-learn (`conda env update -f environment.yml`) |
+| Une entrée de menu (import, outil, analyse) a disparu | plugin désactivé ou en erreur : *Outils ▸ Plugins…*, le recocher (prochain démarrage) ou lire son erreur |
 
 ## 14. Raccourcis clavier (résumé)
 

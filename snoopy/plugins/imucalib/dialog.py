@@ -1,0 +1,670 @@
+"""Outils ▸ Calibration IMU… : accéléromètre, magnétomètre (ellipsoïde) et gyroscope (offset),
+depuis un fichier de calibration (boîtier tourné dans toutes les directions) ou depuis les
+données collectées de l'enregistrement ouvert. La calibration s'enregistre (.pscalib) et
+s'applique à l'enregistrement ouvert : voies calibrées « … cal » (voies dérivées, les
+fichiers de données ne sont pas modifiés). Moteur : calib.py."""
+from __future__ import annotations
+
+import os
+import re
+
+import numpy as np
+import pyqtgraph as pg
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
+                               QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+                               QLineEdit, QMessageBox, QProgressDialog, QPushButton, QRadioButton, QTableWidget,
+                               QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+
+from . import calib as C
+from snoopy.gui.i18n import tr
+from snoopy.gui.theme import css, ink
+
+SENSORS = (("acc", "Accéléromètre", r"acc"), ("mag", "Magnétomètre", r"mag"), ("gyro", "Gyroscope", r"gyr"))
+LOW_COVERAGE = 0.4                  # en dessous : offsets par axe peu fiables (avertissement)
+AXES = "XYZ"
+
+
+def guess_axes(names, key):
+    """Voies X, Y, Z d'un capteur d'après leurs noms (ex. « AccX Onboard », « MagnY », « Gyro_Z »).
+    Accéléromètre : des voies nommées simplement « X », « Y », « Z » conviennent aussi."""
+    out = []
+    for ax in AXES:
+        pat = re.compile(rf"{key}\w*?[ _-]?{ax}(?![a-z])", re.I)
+        hit = next((n for n in names if pat.search(n) and "cal" not in n.lower()), None)
+        out.append(hit)
+    if not all(out) and key == "acc":
+        bare = [next((n for n in names if n.strip().upper() == ax), None) for ax in AXES]
+        if all(bare):
+            out = bare
+    return out if all(out) else [None, None, None]
+
+
+class ImuCalibrationDialog(QDialog):
+    def __init__(self, ctx, parent=None):
+        super().__init__(parent)
+        self.ctx = ctx
+        self.setWindowTitle(tr("Calibration IMU (accéléromètre, magnétomètre, gyroscope)"))
+        self.src_rec = ctx.rec                  # enregistrement d'où viennent les données
+        self.cals = {}                          # résultats : {"acc": SensorCal, ...}
+        self.points = {}                        # {"acc": (brut (n, 3))} pour les graphes
+        self.source_path = ""
+
+        # --- 1. source
+        g1 = QGroupBox(tr("1. Données"))
+        self.r_data = QRadioButton(tr("Enregistrement ouvert (données collectées : sans phase de calibration)"))
+        self.r_file = QRadioButton(tr("Fichier de calibration (.exp : boîtier tourné dans toutes les directions)"))
+        bg = QButtonGroup(self)
+        bg.addButton(self.r_data)
+        bg.addButton(self.r_file)
+        self.r_data.setChecked(ctx.rec is not None)
+        self.r_file.setChecked(ctx.rec is None)
+        self.path = QLineEdit()
+        self.path.setPlaceholderText(tr("fichier .exp de calibration"))
+        self.path.setReadOnly(True)
+        b_pick = QPushButton("…")
+        b_pick.clicked.connect(self._pick_file)
+        fl = QHBoxLayout()
+        fl.addWidget(self.path, 1)
+        fl.addWidget(b_pick)
+        self.t0 = QDoubleSpinBox(decimals=1, minimum=0, maximum=1e6, suffix=" min")
+        self.t1 = QDoubleSpinBox(decimals=1, minimum=0, maximum=1e6, suffix=" min")
+        self.t1.setSpecialValueText(tr("fin"))
+        per = QHBoxLayout()
+        per.addWidget(QLabel(tr("de")))
+        per.addWidget(self.t0)
+        per.addWidget(QLabel(tr("à")))
+        per.addWidget(self.t1)
+        per.addStretch()
+        l1 = QVBoxLayout(g1)
+        l1.addWidget(self.r_data)
+        l1.addWidget(self.r_file)
+        l1.addLayout(fl)
+        l1.addLayout(per)
+        self.r_data.toggled.connect(self._source_changed)
+
+        # --- 2. voies
+        g2 = QGroupBox(tr("2. Voies"))
+        grid = QGridLayout(g2)
+        for c, ax in enumerate(AXES, 1):
+            grid.addWidget(QLabel(f"<b>{ax}</b>"), 0, c, Qt.AlignCenter)
+        grid.addWidget(QLabel(f"<b>{tr('Méthode')}</b>"), 0, 4, Qt.AlignCenter)
+        tip_ellip = tr(
+            "• Statique : un offset et un gain par axe, comme avec le min et le max de chaque axe. "
+            "Accéléromètre : moments calmes seulement (positions immobiles d'un fichier de calibration) ; "
+            "magnétomètre : tout le signal.\n"
+            "• Dynamique : ellipsoïde (Merayo) affiné ; corrige en plus l'alignement des axes. Tout le signal, "
+            "accéléromètre compris (lissé : médianes sur 1 s contre les à-coups des rotations). Il faut avoir "
+            "tourné le boîtier dans presque toutes les directions.\n"
+            "Dans les deux cas : signal lissé (médianes sur 1 s), points aberrants retirés ; gyroscope : "
+            "phases immobiles seulement.")
+        tip_gyro = tr("Automatique : offset + gains + axes d'après les rotations entre positions immobiles "
+                      "(fichier de calibration, ≥ 12 positions), sinon offset seul (médiane aux moments immobiles).")
+        self.use, self.combos, self.methods = {}, {}, {}
+        for r, (k, lbl, _pat) in enumerate(SENSORS, 1):
+            cb = QCheckBox(tr(lbl))
+            self.use[k] = cb
+            grid.addWidget(cb, r, 0)
+            self.combos[k] = []
+            for c in range(3):
+                co = QComboBox()
+                co.setMinimumWidth(130)
+                co.currentIndexChanged.connect(lambda _i, k=k: self._combo_changed(k))
+                grid.addWidget(co, r, c + 1)
+                self.combos[k].append(co)
+            m = QComboBox()                              # méthode propre à chaque capteur
+            for key, mlbl in (C.GYRO_METHODS if k == "gyro" else C.METHODS):
+                m.addItem(tr(mlbl), key)
+            if k in C.DEFAULT_METHOD:
+                m.setCurrentIndex(max(0, m.findData(C.DEFAULT_METHOD[k])))
+            m.setToolTip(tip_gyro if k == "gyro" else tip_ellip)
+            m.setMinimumWidth(170)
+            grid.addWidget(m, r, 4)
+            self.methods[k] = m
+        self.field = QDoubleSpinBox(decimals=1, minimum=0, maximum=1000, value=0.0, suffix=" µT")
+        self.field.setSpecialValueText(tr("relatif (norme 1)"))
+        self.field.setToolTip(tr("Intensité du champ magnétique local : les mesures calibrées sont ramenées à "
+                                 "cette norme (µT). 0 = unités relatives (norme 1)."))
+        grid.addWidget(QLabel(tr("Champ magnétique local")), len(SENSORS) + 1, 0)
+        grid.addWidget(self.field, len(SENSORS) + 1, 1)
+
+        # --- 3. résultats
+        g3 = QGroupBox(tr("3. Calibration"))
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels([tr("Capteur"), tr("Méthode"), "Offset (X, Y, Z)", tr("Gains (X, Y, Z)"),
+                                              tr("Couverture"), tr("Écart à la sphère"), tr("Points")])
+        self.table.horizontalHeaderItem(2).setToolTip(tr(
+            "La calibration ne touche pas aux plages d'acquisition (.exp) : seuls l'offset et les gains (et les "
+            "termes croisés) corrigent les voies calibrées « … cal »."))
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setMaximumHeight(130)
+        self.show_sensor = QComboBox()
+        self.show_sensor.currentIndexChanged.connect(self._plot)
+        self.plots = []
+        pw = QWidget()
+        ph = QHBoxLayout(pw)
+        ph.setContentsMargins(0, 0, 0, 0)
+        # 1) norme de chaque point (brute / calibrée) : la vraie mesure de la calibration
+        self.hist = pg.PlotWidget()
+        self.hist.showGrid(x=True, y=True, alpha=0.15)
+        self.hist.setLabel("bottom", tr("norme / norme visée"))
+        self.hist.setLabel("left", tr("points"))
+        self.hist.setMinimumHeight(220)
+        ph.addWidget(self.hist)
+        # 2-3) projections XY, XZ
+        for a, b in ((0, 1), (0, 2)):
+            p = pg.PlotWidget()
+            p.setAspectLocked(True)
+            p.showGrid(x=True, y=True, alpha=0.15)
+            p.setLabel("bottom", AXES[a])
+            p.setLabel("left", AXES[b])
+            p.setMinimumHeight(220)
+            ph.addWidget(p)
+            self.plots.append((p, a, b))
+        self.msg = QLabel()
+        self.msg.setWordWrap(True)
+        l3 = QVBoxLayout(g3)
+        l3.addWidget(self.table)
+        sh = QHBoxLayout()
+        sh.addWidget(QLabel(tr("Afficher")))
+        sh.addWidget(self.show_sensor)
+        legend = QLabel(tr("gris : brut · couleur : calibré · gros points : positions immobiles. Projections : un "
+                           "point de la sphère tombe DANS le cercle (sauf à l'équateur) ; la norme (à gauche) "
+                           "dit si la calibration est bonne : pic étroit à 1."))
+        legend.setWordWrap(True)
+        legend.setStyleSheet(css("color:#7f88b5;"))
+        sh.addWidget(legend, 1)
+        l3.addLayout(sh)
+        # 2D (norme + projections) / 3D (à tourner à la souris ; créée au premier affichage)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(pw, tr("2D"))
+        self.w3d = QWidget()
+        v3 = QVBoxLayout(self.w3d)
+        v3.setContentsMargins(0, 0, 0, 0)
+        row3 = QHBoxLayout()
+        self.show_raw3 = QCheckBox(tr("Brut"))
+        self.show_cal3 = QCheckBox(tr("Calibré"))
+        self.show_sph3 = QCheckBox(tr("Sphère visée"))
+        for cb in (self.show_raw3, self.show_cal3, self.show_sph3):
+            cb.setChecked(True)
+            cb.toggled.connect(self._plot3d)
+            row3.addWidget(cb)
+        b_reset = QPushButton(tr("Vue initiale"))
+        b_reset.clicked.connect(lambda: self._plot3d(reset=True))
+        row3.addWidget(b_reset)
+        h3 = QLabel(tr("Clic gauche : tourner · molette : zoom · clic milieu (ou Ctrl + clic) : déplacer"))
+        h3.setStyleSheet(css("color:#7f88b5;"))
+        row3.addWidget(h3, 1)
+        v3.addLayout(row3)
+        self.gl = None
+        self.tabs.addTab(self.w3d, tr("3D"))
+        self.tabs.currentChanged.connect(lambda i: self._plot3d() if i == 1 else None)
+        l3.addWidget(self.tabs, 1)
+        l3.addWidget(self.msg)
+
+        # --- boutons
+        b_run = QPushButton(tr("Calculer"))
+        b_run.setDefault(True)
+        b_run.clicked.connect(self.run)
+        self.b_save = QPushButton(tr("Enregistrer la calibration…"))
+        self.b_save.clicked.connect(self.save)
+        b_load = QPushButton(tr("Charger une calibration…"))
+        b_load.clicked.connect(self.load)
+        self.b_apply = QPushButton(tr("Appliquer à l'enregistrement ouvert"))
+        self.b_apply.setToolTip(tr("Crée les voies calibrées « … cal » (voies dérivées : les fichiers ne sont pas "
+                                   "modifiés ; mémorisées avec la vue et les layouts)"))
+        self.b_apply.clicked.connect(self.apply_to_open)
+        b_close = QPushButton(tr("Fermer"))
+        b_close.clicked.connect(self.accept)
+        bl = QHBoxLayout()
+        for b in (b_run, self.b_save, b_load, self.b_apply):
+            bl.addWidget(b)
+        bl.addStretch()
+        bl.addWidget(b_close)
+        note = QLabel(tr("Accéléromètre et magnétomètre : calibration statique (offset + gain par axe) ou "
+                         "dynamique (ellipsoïde, avec l'alignement des axes). Fichier de calibration : positions "
+                         "immobiles détectées (méthode multi-positions) et gyroscope complet (offset, gains, axes) "
+                         "d'après les rotations entre positions. Accéléromètre : moments calmes (statique) ou tout "
+                         "le signal (dynamique) ; magnétomètre : tout le signal ; orientations équilibrées ; "
+                         "gyroscope : offset (médiane aux moments immobiles)."))
+        note.setWordWrap(True)
+        note.setStyleSheet(css("color:#7f88b5;"))
+
+        lay = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(g1, 1)
+        top.addWidget(g2, 1)
+        lay.addLayout(top)
+        lay.addWidget(g3, 1)
+        lay.addWidget(note)
+        lay.addLayout(bl)
+        self.resize(1150, 760)
+        self._fill_channels()
+        self._update_buttons()
+
+    # ------------------------------------------------------------------ source / voies
+    def _source_changed(self, *_):
+        if self.r_data.isChecked():
+            self.src_rec = self.ctx.rec
+        elif self.path.text():
+            self._load_source(self.path.text())
+        else:
+            self.src_rec = None
+        self._fill_channels()
+
+    def _pick_file(self):
+        from snoopy.gui.presets import current_rec_dir
+        p, _ = QFileDialog.getOpenFileName(self, tr("Fichier de calibration"), current_rec_dir(),
+                                           "EXP / EDF (*.exp *.edf)")
+        if p:
+            self.path.setText(p)
+            self.r_file.setChecked(True)
+            self._load_source(p)
+            self._fill_channels()
+
+    def _load_source(self, path):
+        from snoopy.io import open_recording
+        try:
+            self.src_rec = open_recording(path)
+        except Exception as e:      # noqa: BLE001
+            self.src_rec = None
+            QMessageBox.warning(self, self.windowTitle(), f"{path}\n\n{e}")
+
+    def _channels(self):
+        rec = self.src_rec
+        return list(rec.channels) if rec is not None else []
+
+    def _fill_channels(self):
+        chans = self._channels()
+        names = [c.name for c in chans]
+        for k, _lbl, pat in SENSORS:
+            guess = guess_axes(names, pat)
+            for co, g in zip(self.combos[k], guess):
+                co.blockSignals(True)
+                co.clear()
+                co.addItem("—", None)
+                for c in chans:
+                    co.addItem(f"{c.name} ({c.group.name}, {c.fs:g} Hz)", c.name)
+                co.setCurrentIndex(max(0, co.findData(g)) if g else 0)
+                co.blockSignals(False)
+            self.use[k].setChecked(all(guess))
+        self._update_buttons()
+
+    def _combo_changed(self, k):
+        """Les 3 voies d'un capteur choisies à la main : le capteur est coché (et décoché si
+        on remet « — »)."""
+        names = [co.currentData() for co in self.combos[k]]
+        self.use[k].setChecked(None not in names)
+
+    def _picked(self, k):
+        """3 voies choisies pour le capteur k (ou None)."""
+        if not self.use[k].isChecked():
+            return None
+        names = [co.currentData() for co in self.combos[k]]
+        if None in names or len(set(names)) < 3:
+            return None
+        by = {c.name: c for c in self._channels()}
+        chans = [by[n] for n in names]
+        if len({c.fs for c in chans}) > 1:
+            return None
+        return chans
+
+    def _update_buttons(self):
+        self.b_save.setEnabled(bool(self.cals))
+        self.b_apply.setEnabled(bool(self.cals) and self.ctx.rec is not None)
+
+    # ------------------------------------------------------------------ calcul
+    def run(self):
+        if self.src_rec is None:
+            QMessageBox.information(self, self.windowTitle(), tr("Choisissez le fichier de calibration."))
+            return
+        sel = {k: self._picked(k) for k, *_ in SENSORS}
+        if not any(sel.values()):
+            why = []
+            for k, lbl, _p in SENSORS:
+                names = [co.currentData() for co in self.combos[k]]
+                if None not in names:
+                    if len(set(names)) < 3:
+                        why.append(f"{tr(lbl)} : {tr('trois voies différentes sont nécessaires')}")
+                    else:
+                        why.append(f"{tr(lbl)} : {tr('les trois voies doivent avoir la même fréquence')}")
+            QMessageBox.information(self, self.windowTitle(),
+                                    tr("Choisissez les trois voies (X, Y, Z, même fréquence) d'au moins un capteur.")
+                                    + ("\n\n" + "\n".join(why) if why else ""))
+            return
+        t0 = self.t0.value() * 60
+        t1 = self.t1.value() * 60 or None
+        pd = QProgressDialog(tr("Lecture des données…"), tr("Annuler"), 0, 1000, self)
+        pd.setWindowModality(Qt.WindowModal)
+        pd.setMinimumDuration(300)
+        pd.setAutoReset(False)
+        pd.setAutoClose(False)
+        cancelled = [False]                            # seulement un vrai clic sur Annuler
+        pd.canceled.connect(lambda: cancelled.__setitem__(0, True))
+
+        def prog(f):
+            pd.setValue(min(999, int(1000 * f)))
+            QApplication.processEvents()
+        mag_norm = self.field.value() or 1.0
+        try:
+            res = C.calibrate_recording(sel["acc"], sel["mag"], sel["gyro"], t0, t1,
+                                        "file" if self.r_file.isChecked() else "data", mag_norm,
+                                        "µT" if self.field.value() else "", cancel=lambda: cancelled[0],
+                                        progress=prog,
+                                        method={k: m.currentData() for k, m in self.methods.items()})
+        except ValueError as e:
+            self._close_progress(pd)
+            QMessageBox.warning(self, self.windowTitle(), str(e))
+            return
+        self._close_progress(pd)
+        if cancelled[0]:
+            return
+        QApplication.processEvents()                 # fenêtre de progression fermée tout de suite
+        self.cals = {k: v for k, v in res.items() if isinstance(v, C.SensorCal)}
+        self.source_path = getattr(self.src_rec, "path", "")
+        info = res.get("info", {})
+        # graphes : les points réellement utilisés par le calcul (pas de 2e lecture du fichier)
+        self.points = dict(info.get("points", {}))
+        extra = f" · {tr('moments immobiles')} : {100 * info['still_fraction']:.0f} %" if "still_fraction" in info else ""
+        if info.get("acc_all"):
+            extra = f" · {tr('accéléromètre : tout le signal (médianes sur 1 s)')}"
+            if "positions" in info:
+                extra += f" · {info['positions']} {tr('positions immobiles (gyroscope)')}"
+        elif "positions" in info:
+            extra = f" · {info['positions']} {tr('positions immobiles (méthode multi-positions)')}"
+        elif self.r_file.isChecked():
+            extra += f" · {tr('pas assez de positions immobiles nettes : méthode par fenêtres')}"
+        text = (f"{tr('Calibration calculée')} ({tr('fichier de calibration') if self.r_file.isChecked() else tr('données collectées')})"
+                f"{extra}")
+        low = [tr(lbl) for k, lbl, _p in SENSORS
+               if k in self.cals and k != "gyro" and np.isfinite(self.cals[k].coverage) and self.cals[k].coverage < LOW_COVERAGE]
+        if low:
+            text += ("<br><span style='color:#e0af68'>⚠ " + ", ".join(low) + " : "
+                     + tr("peu d'orientations vues : la norme est corrigée, mais l'offset de chaque axe ne se "
+                          "distingue pas d'une différence de gain entre axes (offsets par axe peu fiables). Pour "
+                          "une calibration complète : fichier de calibration (boîtier tourné sur ses 6 faces).")
+                     + "</span>")
+        self.msg.setText(text)
+        self._show()
+
+    @staticmethod
+    def _close_progress(pd):
+        """Ferme vraiment la fenêtre de progression : reset() arrête son minuteur d'affichage
+        différé (sans quoi elle réapparaît, figée à 99 %), puis elle est détruite."""
+        try:
+            pd.canceled.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        pd.reset()
+        pd.hide()
+        pd.deleteLater()
+        QApplication.processEvents()
+
+    # ------------------------------------------------------------------ affichage
+    def _show(self):
+        names = {k: tr(lbl) for k, lbl, _p in SENSORS}
+        self.table.setRowCount(len(self.cals))
+        for r, (k, cal) in enumerate(self.cals.items()):
+            M = np.asarray(cal.matrix)
+            gains = np.linalg.norm(M, axis=1)
+            full_gyro = k == "gyro" and not np.allclose(M, np.eye(3))
+            if k != "gyro":
+                err = f"{cal.error_before:.1f} % → {cal.error_after:.2f} %"
+            elif full_gyro:
+                err = f"{cal.error_before:.2f}° → {cal.error_after:.2f}° ({tr('pesanteur prévue')})"
+            else:
+                err = f"{tr('biais retiré')} : {cal.error_before:.3g} {cal.unit}"
+            vals = [names[k], tr(cal.method), ", ".join(f"{v:.4g}" for v in cal.offset),
+                    ", ".join(f"{v:.4g}" for v in gains) if (k != "gyro" or full_gyro) else "—",
+                    f"{100 * cal.coverage:.0f} %" if np.isfinite(cal.coverage) else "—",
+                    err, str(cal.n_points) + (f"  ({cal.n_outliers} {tr('aberrants retirés')})"
+                                              if getattr(cal, "n_outliers", 0) else "")]
+            for c, v in enumerate(vals):
+                it = QTableWidgetItem(v)
+                it.setToolTip(v)
+                low = np.isfinite(cal.coverage)
+                if (c == 1 and k != "gyro" and low and cal.method == C.MODELS["diag"]
+                        and cal.coverage < C.COV_DIAG):
+                    it.setForeground(Qt.darkYellow)
+                    it.setToolTip(tr("Peu d'orientations vues : les gains des axes peu vus ne sont pas mesurables ; "
+                                     "ils sont rapprochés du gain moyen"))
+                elif (c == 1 and k != "gyro" and low and cal.method == C.MODELS["full"]
+                        and cal.coverage < C.COV_FULL):
+                    it.setForeground(Qt.darkYellow)
+                    it.setToolTip(tr("Dynamique avec peu d'orientations vues : l'alignement des axes est mal "
+                                     "déterminé ; préférez la méthode statique"))
+                if c == 5 and full_gyro:
+                    it.setToolTip(tr("Écart moyen entre la pesanteur prévue par le gyroscope (rotation intégrée "
+                                     "entre deux positions) et celle mesurée par l'accéléromètre"))
+                self.table.setItem(r, c, it)
+        cur = self.show_sensor.currentData()
+        self.show_sensor.blockSignals(True)
+        self.show_sensor.clear()
+        for k in ("acc", "mag"):
+            if k in self.cals:
+                self.show_sensor.addItem(names[k], k)
+        self.show_sensor.setCurrentIndex(max(0, self.show_sensor.findData(cur)))
+        self.show_sensor.blockSignals(False)
+        self._plot()
+        self._update_buttons()
+
+    def _plot(self, *_):
+        k = self.show_sensor.currentData()
+        self.hist.clear()
+        for p, _a, _b in self.plots:
+            p.clear()
+        if k not in self.cals:
+            return
+        cal = self.cals[k]
+        pts = self.points.get(k)
+        posn = self.points.get(f"{k}_positions")
+        col = ink("#ff9e64") if k == "acc" else ink("#7aa2f7")
+        th = np.linspace(0, 2 * np.pi, 200)
+        nrm = cal.norm or 1.0
+        if pts is not None and len(pts):
+            raw_n = np.linalg.norm(pts, axis=1)
+            raw_n = raw_n / (np.median(raw_n) or 1)                # brut : norme relative (unités quelconques)
+            cal_n = np.linalg.norm(cal.apply(pts), axis=1) / nrm
+            edges = np.linspace(min(0.5, np.percentile(raw_n, 1)), max(1.5, np.percentile(raw_n, 99)), 80)
+            for v, c_ in ((raw_n, (150, 150, 160, 160)), (cal_n, col)):
+                h, e = np.histogram(v, edges)
+                self.hist.plot(e, h, stepMode="center", pen=pg.mkPen(c_, width=1.5))
+            self.hist.addItem(pg.InfiniteLine(1.0, angle=90, pen=pg.mkPen(ink("#9ece6a"), width=1.5)))
+        for p, a, b in self.plots:
+            if pts is not None and len(pts):
+                raw = pts - np.asarray(cal.offset)                 # brut centré (même échelle si 1 g)
+                if k == "mag" and cal.norm:
+                    raw = raw * cal.norm / (np.median(np.linalg.norm(raw, axis=1)) or 1)
+                w = cal.apply(pts)
+                # beaucoup de points : petits et transparents (la densité reste lisible)
+                sz = 3 if len(pts) <= 5000 else 2
+                al = 90 if len(pts) <= 5000 else 40
+                cc = pg.mkColor(col)
+                cc.setAlpha(255 if len(pts) <= 5000 else 110)
+                p.plot(raw[:, a], raw[:, b], pen=None, symbol="o", symbolSize=sz,
+                       symbolBrush=pg.mkBrush(150, 150, 160, al), symbolPen=None)
+                p.plot(w[:, a], w[:, b], pen=None, symbol="o", symbolSize=sz,
+                       symbolBrush=pg.mkBrush(cc), symbolPen=None)
+            if posn is not None and len(posn):
+                wp = cal.apply(posn)
+                p.plot(wp[:, a], wp[:, b], pen=None, symbol="o", symbolSize=9,
+                       symbolBrush=pg.mkBrush(col), symbolPen=pg.mkPen("w", width=1))
+            p.plot(cal.norm * np.cos(th), cal.norm * np.sin(th), pen=pg.mkPen(ink("#9ece6a"), width=1.5))
+        if self.tabs.currentIndex() == 1:
+            self._plot3d()
+
+    # ------------------------------------------------------------------ 3D
+    def _make_gl(self):
+        """Vue 3D (OpenGL) créée au premier affichage ; message à la place si OpenGL manque."""
+        try:
+            import pyqtgraph.opengl as gl
+            w = gl.GLViewWidget()
+            w.setBackgroundColor(self.palette().color(self.backgroundRole()))
+            w.setMinimumHeight(260)
+        except Exception as e:      # noqa: BLE001
+            w, gl = QLabel(f"{tr('Vue 3D indisponible (OpenGL)')} : {e}"), None
+        self.w3d.layout().addWidget(w, 1)
+        self.gl, self._gl_mod, self._gl_items, self._gl_norm = w, gl, [], None
+
+    def _plot3d(self, *_, reset=False):
+        if self.tabs.currentIndex() != 1:
+            return
+        if self.gl is None:
+            self._make_gl()
+        gl = self._gl_mod
+        if gl is None:
+            return
+        for it in self._gl_items:
+            self.gl.removeItem(it)
+        self._gl_items = []
+        k = self.show_sensor.currentData()
+        if k not in self.cals:
+            return
+        cal = self.cals[k]
+        nrm = float(cal.norm or 1.0)
+        pts = self.points.get(k)
+        posn = self.points.get(f"{k}_positions")
+        col = pg.mkColor(ink("#ff9e64") if k == "acc" else ink("#7aa2f7"))
+        rgba = np.array(col.getRgbF(), np.float32)
+
+        def add(it):
+            self.gl.addItem(it)
+            self._gl_items.append(it)
+        many = pts is not None and len(pts) > 5000
+        sz = 2.5 if many else 4.0
+        if pts is not None and len(pts):
+            if self.show_raw3.isChecked():
+                raw = pts - np.asarray(cal.offset)                     # brut centré, même échelle que la 2D
+                if k == "mag" and cal.norm:
+                    raw = raw * nrm / (np.median(np.linalg.norm(raw, axis=1)) or 1)
+                add(gl.GLScatterPlotItem(pos=raw.astype(np.float32), size=sz, pxMode=True,
+                                         color=(0.6, 0.6, 0.65, 0.25 if many else 0.5)))
+            if self.show_cal3.isChecked():
+                c = rgba.copy()
+                c[3] = 0.55 if many else 1.0
+                add(gl.GLScatterPlotItem(pos=cal.apply(pts).astype(np.float32), size=sz, pxMode=True,
+                                         color=tuple(c)))
+        if posn is not None and len(posn) and self.show_cal3.isChecked():
+            add(gl.GLScatterPlotItem(pos=cal.apply(posn).astype(np.float32), size=11, pxMode=True,
+                                     color=(1, 1, 1, 1)))
+        if self.show_sph3.isChecked():                              # sphère visée : méridiens et parallèles
+            g = pg.mkColor(ink("#9ece6a")).getRgbF()
+            t = np.linspace(0, 2 * np.pi, 120)
+            for lat in np.radians([-60, -30, 0, 30, 60]):
+                pos = np.c_[np.cos(lat) * np.cos(t), np.cos(lat) * np.sin(t), np.full_like(t, np.sin(lat))] * nrm
+                add(gl.GLLinePlotItem(pos=pos.astype(np.float32), color=(*g[:3], 0.45 if lat else 0.8), width=1,
+                                      antialias=True))
+            for lon in np.radians(np.arange(0, 180, 30)):
+                pos = np.c_[np.cos(t) * np.cos(lon), np.cos(t) * np.sin(lon), np.sin(t)] * nrm
+                add(gl.GLLinePlotItem(pos=pos.astype(np.float32), color=(*g[:3], 0.45), width=1, antialias=True))
+        # axes X (rouge), Y (vert), Z (bleu), un peu plus longs que la sphère, avec leur nom
+        for i, c in enumerate(((1, .35, .35, 1), (.4, .9, .4, 1), (.45, .6, 1, 1))):
+            e = np.zeros((2, 3), np.float32)
+            e[1, i] = 1.3 * nrm
+            add(gl.GLLinePlotItem(pos=e, color=c, width=2, antialias=True))
+            try:
+                add(gl.GLTextItem(pos=e[1] * 1.05, text=AXES[i], color=tuple(int(255 * x) for x in c)))
+            except Exception:       # noqa: BLE001  (anciennes versions de pyqtgraph : pas de texte)
+                pass
+        if reset or self._gl_norm != nrm:                           # caméra : la sphère entière en vue
+            self._gl_norm = nrm
+            self._fit_camera()
+            QTimer.singleShot(60, self._fit_camera)                 # une fois la vue à sa taille réelle
+        self.gl.update()
+
+    def _fit_camera(self):
+        """Recul de la caméra pour voir toute la sphère (champ de vision horizontal : une vue
+        large et basse demande de reculer d'autant)."""
+        if self._gl_mod is None or self._gl_norm is None:
+            return
+        fov = np.radians(float(self.gl.opts.get("fov", 60)))
+        aspect = max(1.0, self.gl.width() / max(1, self.gl.height()))
+        self.gl.setCameraPosition(distance=1.45 * self._gl_norm / np.tan(fov / 2) * aspect, elevation=20, azimuth=45)
+        self.gl.opts["center"] = pg.Vector(0, 0, 0)
+        self.gl.update()
+
+    # ------------------------------------------------------------------ fichiers
+    def save(self):
+        if not self.cals:
+            return
+        from snoopy.gui.presets import current_rec_dir
+        stem = os.path.splitext(os.path.basename(self.source_path or "imu"))[0]
+        p, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer la calibration…"),
+                                           os.path.join(current_rec_dir(), f"{stem}_IMU calibration.pscalib"),
+                                           "SnooPy IMU calibration (*.pscalib)")
+        if not p:
+            return
+        if not p.lower().endswith(".pscalib"):
+            p += ".pscalib"
+        C.save(p, self.cals, self.source_path)
+        self.msg.setText(f"{tr('Calibration enregistrée')} : {p}")
+
+    def load(self):
+        from snoopy.gui.presets import current_rec_dir
+        p, _ = QFileDialog.getOpenFileName(self, tr("Charger une calibration…"), current_rec_dir(),
+                                           "SnooPy IMU calibration (*.pscalib)")
+        if not p:
+            return
+        try:
+            self.cals = C.load(p)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, self.windowTitle(), f"{p}\n\n{e}")
+            return
+        self.points = {}
+        self.source_path = p
+        self.msg.setText(f"{tr('Calibration chargée')} : {p}")
+        self._show()
+
+    # ------------------------------------------------------------------ application
+    def target_channels(self, cal):
+        """Voies X, Y, Z de l'enregistrement OUVERT pour une calibration : mêmes noms ; sinon
+        (données collectées) les voies choisies."""
+        ctx = self.ctx
+        by = {c.name: c for c in ctx.rec.channels}
+        if all(n in by for n in cal.channels):
+            return [by[n] for n in cal.channels]
+        if self.r_data.isChecked() and self.src_rec is ctx.rec:
+            chans = self._picked(cal.kind)
+            if chans:
+                return chans
+        return None
+
+    def apply_to_open(self):
+        from snoopy.core.derived import channel_key
+        from snoopy.gui.process import new_lane_from
+        ctx = self.ctx
+        if ctx.rec is None or not self.cals:
+            return
+        made, missing = [], []
+        for k, cal in self.cals.items():
+            chans = self.target_channels(cal)
+            if chans is None:
+                missing.append(f"{tr(dict((a, b) for a, b, _p in SENSORS)[k])} : {', '.join(cal.channels)}")
+                continue
+            specs = [{"op": "ch", "key": channel_key(c)} for c in chans]
+            after = next((l for l in reversed(ctx.lanes) if l.traces and l.traces[0].spec in specs), None)
+            for name, spec in C.calibrated_specs(cal, specs):
+                old = next((l for l in ctx.lanes if l.name == name and l.traces[0].spec.get("op") == "imucal"), None)
+                if old is not None:                         # déjà appliquée : remplacée
+                    ctx.remove_lanes([old])
+                lane = new_lane_from(ctx, spec, after, name)
+                if lane is not None:
+                    from snoopy.gui.display import acquisition_range
+                    r = acquisition_range(lane.traces[0].channel)
+                    if r is not None:
+                        lane.set_range(*r)
+                    made.append(lane)
+                    after = lane
+        ctx.channelsChanged.emit()
+        text = f"{len(made)} {tr('voie(s) calibrée(s) créée(s)')}"
+        if missing:
+            text += "\n\n" + tr("Voies introuvables dans l'enregistrement ouvert") + " :\n" + "\n".join(missing)
+        QMessageBox.information(self, self.windowTitle(), text)
+
+
+def calibration_dialog(ctx, parent=None):
+    d = ImuCalibrationDialog(ctx, parent)
+    d.exec()
+    return d

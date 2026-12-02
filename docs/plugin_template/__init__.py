@@ -1,7 +1,7 @@
-"""Plugin modèle PySleep — à copier pour démarrer un nouveau plugin.
+"""Plugin modèle SnooPy — à copier pour démarrer un nouveau plugin.
 
-Copier ce dossier dans %APPDATA%\\PySleep\\plugins\\, le renommer (ex. « mon_plugin »),
-changer `id` et `name`, puis relancer PySleep : le plugin apparaît dans Outils ▸ Plugins.
+Copier ce dossier dans %APPDATA%\\SnooPy\\plugins\\, le renommer (ex. « mon_plugin »),
+changer `id` et `name`, puis relancer SnooPy : le plugin apparaît dans Outils ▸ Plugins.
 
 Il montre les trois branchements les plus courants (voir docs/PLUGINS.md) :
   1. un TRAITEMENT DE VOIE   (voie dérivée calculée à la volée)  -> menu Signaux
@@ -10,7 +10,7 @@ Il montre les trois branchements les plus courants (voir docs/PLUGINS.md) :
 """
 import numpy as np
 
-from pysleep.plugin import Menu, Panel, Plugin, tr
+from snoopy.plugin import Menu, Panel, Plugin, tr
 
 
 # --- 1. traitement de voie : fonction pure, testable seule (x : signal, fs : Hz) --------------
