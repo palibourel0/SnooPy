@@ -755,8 +755,11 @@ Imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), tools (automatic scoring,
 micro-arousals, artefacts, IMU calibration, video generation) and analyses (states
 quantification, state spectra) are **plugins**: modules that add their entries to the
 *File*, *Signals*, *Scoring ▸ Import / Export*, *Analysis* and *Tools* menus, or a panel.
-**Tools ▸ Plugins…** lists them with their version, their source (*built-in*, *user*,
-*package*) and their status; the description of the selected plugin gives the entries it
+**Tools ▸ Plugins…** lists them with their **type** (*Import*, *Export*, *Channel
+processing*, *Analysis*, *Tool*, *Menu*, *Panel*, *Reader*: from what the plugin adds), their
+version, their source (*built-in*, *user*, *package*) and their status. The list can be
+filtered by type (*Type* list) or by a word (*Search* field, in the name, the identifier or
+the description); the description of the selected plugin gives the entries it
 adds. Unticking a plugin disables it (its menus disappear); this takes effect at the
 **next start**. A plugin in error is reported there without preventing SnooPy from
 starting.

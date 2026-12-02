@@ -20,7 +20,8 @@ from dataclasses import dataclass, field
 
 from PySide6.QtCore import QSettings, Qt, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHeaderView, QLabel, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel,
+                               QLineEdit, QMessageBox, QPushButton,
                                QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout)
 
 from .. import plugin as P
@@ -59,6 +60,7 @@ class PluginInfo:
     instance: object = None
     api: object = None
     actions: list = field(default_factory=list)
+    kinds: list = field(default_factory=list)       # types (P.KINDS) ; plugin inactif : derniers connus
 
 
 class PluginManager:
@@ -148,6 +150,7 @@ class PluginManager:
             return
         if pid in disabled:
             info.state = "disabled"
+            info.kinds = list(QSettings("SnooPy", "SnooPy").value(f"plugins/kinds/{pid}", [], type=list) or [])
             return
         api = None
         try:
@@ -158,6 +161,10 @@ class PluginManager:
             inst.activate(api)
             info.instance, info.api = inst, api
             info.actions = list(api._reg.actions)
+            info.kinds = list(api._reg.kinds)
+            st, key = QSettings("SnooPy", "SnooPy"), f"plugins/kinds/{pid}"
+            if list(st.value(key, [], type=list) or []) != info.kinds:
+                st.setValue(key, info.kinds)          # retrouvés quand le plugin est désactivé
         except Exception:       # noqa: BLE001
             info.state, info.error = "error", traceback.format_exc()
             if api is not None:
@@ -304,6 +311,8 @@ class PluginDialog(QDialog):
     """Outils ▸ Plugins : liste, activation (au prochain démarrage), erreurs, dossier."""
     STATE = {"active": "actif", "disabled": "désactivé", "error": "erreur", "incompatible": "incompatible"}
     SOURCE = {"builtin": "fourni", "user": "utilisateur", "package": "paquet"}
+    KIND = {"import": "Import", "export": "Export", "process": "Traitement de voie", "analysis": "Analyse",
+            "tool": "Outil", "menu": "Menu", "panel": "Panneau", "reader": "Lecteur"}
 
     def __init__(self, manager: PluginManager, parent=None):
         super().__init__(parent)
@@ -313,8 +322,21 @@ class PluginDialog(QDialog):
         st = QSettings("SnooPy", "SnooPy")
         self._disabled0 = set(st.value("plugins/disabled", [], type=list) or [])
         lay = QVBoxLayout(self)
-        self.table = QTableWidget(len(manager.infos), 5)
-        self.table.setHorizontalHeaderLabels([tr("Actif"), tr("Plugin"), tr("Version"), tr("Source"), tr("État")])
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Type") + " :"))
+        self.kind_box = QComboBox()
+        self.kind_box.addItem(tr("Tous"), "")
+        present = {k for i in manager.infos for k in i.kinds}
+        for k in P.KINDS:
+            if k in present:
+                self.kind_box.addItem(tr(self.KIND[k]), k)
+        row.addWidget(self.kind_box)
+        self.search = QLineEdit(placeholderText=tr("Rechercher…"), clearButtonEnabled=True)
+        row.addWidget(self.search, 1)
+        lay.addLayout(row)
+        self.table = QTableWidget(len(manager.infos), 6)
+        self.table.setHorizontalHeaderLabels([tr("Actif"), tr("Plugin"), tr("Type"), tr("Version"),
+                                              tr("Source"), tr("État")])
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -323,13 +345,16 @@ class PluginDialog(QDialog):
             c.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             c.setCheckState(Qt.Unchecked if i.id in self._disabled0 else Qt.Checked)
             self.table.setItem(r, 0, c)
-            for k, v in enumerate((i.name, i.version, tr(self.SOURCE.get(i.source, i.source)),
+            for k, v in enumerate((tr(i.name), self.kinds_text(i), i.version,
+                                   tr(self.SOURCE.get(i.source, i.source)),
                                    tr(self.STATE.get(i.state, i.state))), start=1):
                 self.table.setItem(r, k, QTableWidgetItem(v))
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(1, QHeaderView.Stretch)
-        for k in (0, 2, 3, 4):
+        for k in (0, 2, 3, 4, 5):
             h.setSectionResizeMode(k, QHeaderView.ResizeToContents)
+        self.kind_box.currentIndexChanged.connect(self._filter)
+        self.search.textChanged.connect(self._filter)
         lay.addWidget(self.table, 2)
         self.detail = QTextEdit(readOnly=True)
         lay.addWidget(self.detail, 1)
@@ -345,6 +370,15 @@ class PluginDialog(QDialog):
         if manager.infos:
             self.table.selectRow(0)
             self._show(0)
+
+    def kinds_text(self, i) -> str:
+        return ", ".join(tr(self.KIND.get(k, k)) for k in i.kinds) or "—"
+
+    def _filter(self, *_):
+        kind, text = self.kind_box.currentData(), self.search.text().strip().lower()
+        for r, i in enumerate(self.m.infos):
+            hay = " ".join((tr(i.name), i.id, tr(i.description or ""), self.kinds_text(i))).lower()
+            self.table.setRowHidden(r, bool(kind and kind not in i.kinds) or bool(text and text not in hay))
 
     def _show(self, r):
         if not 0 <= r < len(self.m.infos):

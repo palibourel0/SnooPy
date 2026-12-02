@@ -1474,6 +1474,8 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "aucune classe dérivée de snoopy.plugin.Plugin": "no class derived from snoopy.plugin.Plugin",
     "identifiant déjà utilisé par un autre plugin": "identifier already used by another plugin",
     "écrit pour l'API": "written for API", "nécessite le(s) plugin(s)": "requires the plugin(s)", "Mettre SnooPy à jour.": "Update SnooPy.",
+    "Tous": "All", "Rechercher…": "Search…", "Traitement de voie": "Channel processing",
+    "Outil": "Tool", "Menu": "Menu", "Panneau": "Panel", "Lecteur": "Reader", "Import": "Import", "Export": "Export",
     # descriptions des plugins fournis (Outils > Plugins)
     "Détecte les fenêtres d'EEG artefactées et les marque dans une nouvelle piste d'événements.":
         'Detects artefacted EEG windows and marks them in a new event track.',

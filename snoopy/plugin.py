@@ -40,6 +40,12 @@ class Menu:
     ALL = (FILE_IMPORT, SIGNALS, TRACK_IMPORT, TRACK_EXPORT, ANALYSIS, TOOLS)
 
 
+# Types de plugin (Outils ▸ Plugins, colonne Type et filtre), déduits de ce qu'il enregistre
+KINDS = ("import", "export", "process", "analysis", "tool", "menu", "panel", "reader")
+KIND_OF_MENU = {Menu.FILE_IMPORT: "import", Menu.TRACK_IMPORT: "import", Menu.TRACK_EXPORT: "export",
+                Menu.SIGNALS: "process", Menu.ANALYSIS: "analysis", Menu.TOOLS: "tool"}
+
+
 # Conditions d'activation d'une action (paramètre `needs`)
 NEEDS = {
     None: lambda app: True,
@@ -100,6 +106,11 @@ class _Registered:
     menus: list = field(default_factory=list)
     panels: list = field(default_factory=list)
     undo: list = field(default_factory=list)
+    kinds: list = field(default_factory=list)      # types (KINDS), dans l'ordre d'enregistrement
+
+    def kind(self, k):
+        if k not in self.kinds:
+            self.kinds.append(k)
 
 
 class PluginSettings:
@@ -174,6 +185,7 @@ class PluginAPI:
             raise ValueError(f"needs inconnu : {needs!r} ({', '.join(map(str, NEEDS))})")
         a = Action(self._plugin.id, menu, label, callback, needs, shortcut, tooltip)
         self._reg.actions.append(a)
+        self._reg.kind(KIND_OF_MENU[menu])
         self._manager.actions.append(a)
 
     def add_menu(self, title: str, fill: Callable) -> None:
@@ -182,17 +194,20 @@ class PluginAPI:
         (menu : QMenu vidé ; libellés à traduire avec tr)."""
         m = MenuDef(self._plugin.id, title, fill)
         self._reg.menus.append(m)
+        self._reg.kind("menu")
         self._manager.menus.append(m)
 
     def add_panel(self, cls) -> None:
         """Ajoute un panneau ancrable (classe dérivée de snoopy.plugin.Panel)."""
         self._reg.panels.append(cls)
+        self._reg.kind("panel")
         self._manager.panels.append(cls)
 
     def add_reader(self, extensions, open_func: Callable, label: str = "") -> None:
         """Nouveau format d'enregistrement : open_func(path) -> Recording, pour ces extensions
         (« .edf », …) ; proposé dans Fichier ▸ Ouvrir."""
         from .io import register_reader
+        self._reg.kind("reader")
         self._reg.undo.append(register_reader(extensions, open_func, label or self._plugin.name))
 
     def add_process(self, op: str, func: Callable, *, label: Callable | None = None,
@@ -200,6 +215,7 @@ class PluginAPI:
         """Nouveau traitement de voie (voie dérivée) : func(x, fs, **p) -> y (même longueur).
         Appliqué par app.apply_process(voies, op, **p) ; gardé dans l'affichage et les layouts."""
         from .core.derived import register_process
+        self._reg.kind("process")
         self._reg.undo.append(register_process(ProcessDef(op, func, label, pad)))
 
     # ------------------------------------------------------------------ outils pour les plugins

@@ -150,3 +150,26 @@ def test_builtin_dialogs(ctx, pid):
         d = make(importlib.import_module(f"snoopy.plugins.{pid}.{mod}"), ctx)
         assert d.windowTitle()
         d.deleteLater()
+
+
+KINDS = {"phynitty": ["import"], "gps": ["menu", "panel"], "videogen": ["tool"],
+         "artefacts": ["tool"], "autoscore": ["tool"], "microarousal": ["tool"], "imucalib": ["tool"],
+         "quantif": ["analysis"], "statespectrum": ["analysis"], "boris": ["import"],
+         "sleepworks": ["import"], "yousleep": ["import"]}
+
+
+def test_builtin_kinds(manager):
+    assert {i.id: sorted(i.kinds) for i in manager.infos} == {k: sorted(v) for k, v in KINDS.items()}
+
+
+def test_plugin_dialog_filter(manager):
+    from snoopy.gui.pluginmanager import PluginDialog
+    d = PluginDialog(manager)
+    visible = lambda: [i.id for r, i in enumerate(manager.infos) if not d.table.isRowHidden(r)]  # noqa: E731
+    assert len(visible()) == len(KINDS)
+    d.kind_box.setCurrentIndex(d.kind_box.findData("analysis"))
+    assert sorted(visible()) == ["quantif", "statespectrum"]
+    d.kind_box.setCurrentIndex(0)
+    d.search.setText("gps")
+    assert visible() == ["gps"]
+    d.reject()
