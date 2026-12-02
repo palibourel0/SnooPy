@@ -20,7 +20,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from ...io.sleepworks import _rel, stage_states
+from ...plugin import stage_states, wall_seconds as _rel
 
 PREFIXES = ("sleep stage ", "stage ")
 UNSCORED = {"?", "", "UNKNOWN", "UNSCORED", "NS", "MOVEMENT TIME", "MT"}

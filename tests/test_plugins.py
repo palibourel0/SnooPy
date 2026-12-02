@@ -91,8 +91,8 @@ def test_discovery_and_isolation(plugdir):
         assert not any(a.plugin == "broken" for a in m.actions)
         assert "broken.op" not in D.PLUGIN_PROCESS and "broken.op" not in D.PROCESS
         # menus
-        assert [a.label for a in m.actions_for(P.Menu.TRACK_IMPORT)] == ["Hypnogramme YouSleep (.json)…"]
-        good = m.actions_for(P.Menu.TOOLS)
+        assert "Hypnogramme YouSleep (.json)…" in [a.label for a in m.actions_for(P.Menu.TRACK_IMPORT)]
+        good = [a for a in m.actions_for(P.Menu.TOOLS) if a.plugin == "good"]
         assert [a.label for a in good] == ["Outil bon"]
         api = m.api_for("good")
         assert not m._enabled(good[0], api)                     # needs="recording", rien d'ouvert
@@ -120,7 +120,7 @@ def test_disabled(plugdir):
     try:
         st = {i.id: i.state for i in m.infos}
         assert st["good"] == "disabled" and st["yousleep"] == "disabled"
-        assert not m.actions_for(P.Menu.TOOLS) and not m.actions_for(P.Menu.TRACK_IMPORT)
+        assert not any(a.plugin in ("good", "yousleep") for a in m.actions)
         assert "goodrec" not in READERS
     finally:
         _cleanup(m)

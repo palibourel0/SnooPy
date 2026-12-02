@@ -2,7 +2,10 @@
 
 Liste explicite (et non un parcours du dossier) : la version autonome (PyInstaller) ne
 permet pas toujours de lister les modules d'un paquet. Ajouter ici chaque nouveau plugin fourni.
+Les plugins fournis peuvent garder leurs traductions dans pysleep/gui/i18n.py (table commune) ;
+un plugin extérieur fournit les siennes (Plugin.translations).
 """
-BUILTIN = [
+BUILTIN = [                  # ordre = ordre dans les menus
+    "sleepworks",        # Scorage ▸ Importer ▸ SleepWorks / NeuroWorks
     "yousleep",          # Scorage ▸ Importer ▸ Hypnogramme YouSleep (.json)
 ]

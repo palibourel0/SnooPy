@@ -20,11 +20,9 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-UNSCORED = {"?", "NE", ""}
-# ordre et couleurs des stades connus (les autres suivent, dans l'ordre d'apparition)
-STAGE_ORDER = ["V", "W", "N1", "N2", "N3", "N4", "SP", "R", "REM"]
-STAGE_COLORS = {"V": "#e0af68", "W": "#e0af68", "N1": "#7dcfff", "N2": "#2ac3de", "N3": "#3d59a1",
-                "N4": "#283a75", "SP": "#f7768e", "R": "#f7768e", "REM": "#f7768e"}
+from pysleep.scoring.stages import STAGE_COLORS, STAGE_ORDER, UNSCORED, stage_states  # noqa: F401
+from pysleep.scoring.stages import wall_seconds as _rel  # noqa: F401
+
 EVENT_COLORS = ["#ff9e64", "#bb9af7", "#9ece6a", "#f7768e", "#7dcfff", "#e0af68"]
 MONTHS = {"jan": 1, "janv": 1, "fév": 2, "fev": 2, "févr": 2, "fevr": 2, "feb": 2, "mar": 3, "mars": 3,
           "avr": 4, "apr": 4, "mai": 5, "may": 5, "juin": 6, "jun": 6, "juil": 7, "jul": 7, "aoû": 8,
@@ -223,25 +221,6 @@ def default_day(hypno, events, rec_start):
     return d, ("recording" if d is not None else None)
 
 
-def stage_states(labels):
-    """États PySleep : 0 = non scoré, puis les stades connus dans l'ordre, puis les autres."""
-    from ..scoring.tracks import State
-    seen = [s for s in dict.fromkeys(labels) if s not in UNSCORED]
-    order = [s for s in STAGE_ORDER if s in seen] + [s for s in seen if s not in STAGE_ORDER]
-    states = [State(0, "Not scored", "0", "#808080")]
-    for k, s in enumerate(order, 1):
-        states.append(State(k, s, str(k) if k < 10 else "", STAGE_COLORS.get(s, EVENT_COLORS[k % len(EVENT_COLORS)])))
-    return states, {s: k for k, s in enumerate(order, 1)}
-
-
-def _rel(rec, dt):
-    """datetime naïf (heure murale de l'enregistrement) -> s depuis le début."""
-    st = rec.start
-    if st.tzinfo is not None:
-        dt = dt.replace(tzinfo=st.tzinfo)
-    return (dt - st).total_seconds()
-
-
 def _items(x, day):
     return [(x, day)] if isinstance(x, (SleepWorksHypno, SleepWorksEvents)) else list(x)
 
@@ -250,7 +229,7 @@ def import_hypnogram(rec, h, day: date | None = None, name="Hypnogram"):
     """Nouvelle piste d'hypnogramme (fichiers neufs dans Events/) ; `h` : un hypnogramme
     (avec `day`) ou plusieurs [(hypnogramme, jour)] réunis dans la MÊME piste (un fichier
     par jour). Renvoie (piste, s scorées dans l'enregistrement)."""
-    from .exp import _free_name, new_epoch_track
+    from pysleep.io.exp import _free_name, new_epoch_track
     items = _items(h, day)
     epochs = {x.epoch for x, _d in items}
     if len(epochs) > 1:
@@ -284,7 +263,7 @@ def import_events(rec, ev, day: date | None = None, name="Scored events", notes_
     commentaire) ; notes sans durée -> piste de marqueurs si `notes_name`. `ev` : un
     fichier (avec `day`) ou plusieurs [(événements, jour)] réunis dans les mêmes pistes.
     Renvoie (pistes, nombre d'événements, nombre de notes)."""
-    from .exp import _free_name, new_event_track, new_marker_track
+    from pysleep.io.exp import _free_name, new_event_track, new_marker_track
     items = _items(ev, day)
     with_d, notes = [], []
     for x, d in items:
@@ -292,7 +271,7 @@ def import_events(rec, ev, day: date | None = None, name="Scored events", notes_
         with_d += [(dt, r) for dt, r in zip(times, x.rows) if r[1] > 0]
         notes += [(dt, r) for dt, r in zip(times, x.rows) if r[1] <= 0]
     src = items[0][0].path if len(items) == 1 else os.path.dirname(items[0][0].path)
-    from ..scoring.tracks import State
+    from pysleep.scoring.tracks import State
     made, ne, nn = [], 0, 0
     if with_d:
         titles = list(dict.fromkeys(r[3] or "Event" for _dt, r in with_d))
