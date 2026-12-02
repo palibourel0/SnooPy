@@ -291,12 +291,10 @@ class MainWindow(QMainWindow):
         self.m_score.aboutToShow.connect(self._fill_score_menu)
         self.m_analysis = an = mb.addMenu(tr("Analyse"))
         an.aboutToShow.connect(self._fill_analysis_menu)
-        # --- GPS : traces de position (CSV) et carte
-        self.m_gps = mb.addMenu("GPS")
-        self.m_gps.aboutToShow.connect(self._fill_gps_menu)
         # --- Outils : un outil par entrée (génération de vidéos, … à venir), juste avant Help
         self.m_tools = mb.addMenu(tr("Outils"))
         self.m_tools.aboutToShow.connect(self._fill_tools_menu)
+        self.plugins.install_menus(mb, self.m_tools.menuAction())      # menus des plugins (GPS…)
 
         # --- Help
         h = mb.addMenu(tr("Aide"))
@@ -468,55 +466,6 @@ class MainWindow(QMainWindow):
         """Outils ▸ Plugins : liste, activation, erreurs, dossier des plugins."""
         from .pluginmanager import PluginDialog
         PluginDialog(self.plugins, self).exec()
-
-    def _fill_gps_menu(self):
-        m = self.m_gps
-        m.clear()
-        rec = self.ctx.rec
-        a = m.addAction(tr("Importer une trace GPS (CSV)…"), self.import_gps)
-        a.setEnabled(rec is not None)
-        tracks = getattr(rec, "gps", []) if rec is not None else []
-        if tracks:
-            m.addSeparator()
-            tz_lab = {"local": tr("heure locale"), "UTC": "UTC +0 h"}
-            for g in tracks:
-                sm = m.addMenu(g.name)
-                sm.addAction(f"{tr('Heure du fichier…')}  ({tz_lab.get(g.tz, 'UTC ' + g.tz + ' h')})",
-                             lambda g=g: self._edit_gps_time(g))
-                sm.addAction(tr("Retirer…"), lambda g=g: self._remove_gps(g))
-
-    def import_gps(self):
-        from .gpsdlg import import_gps
-        g = import_gps(self.ctx, self)
-        if g is not None:
-            self.nav._draw()
-            d = self.docks.get("GpsPanel")
-            if d is not None:
-                d.widget().refresh_tracks(select=g)
-                d.show()
-                d.raise_()
-
-    def _edit_gps_time(self, g):
-        from .gpsdlg import edit_gps_time
-        if edit_gps_time(self.ctx, g, self):
-            self.nav._draw()
-            d = self.docks.get("GpsPanel")
-            if d is not None:
-                d.widget().refresh_tracks(select=g)
-
-    def _remove_gps(self, g):
-        rec = self.ctx.rec
-        if rec is None or g not in rec.gps:
-            return
-        if QMessageBox.question(self, "GPS", f"{tr('Retirer la trace')} « {g.name} » ?\n"
-                                f"{tr('Le fichier reste sur le disque.')}") != QMessageBox.Yes:
-            return
-        rec.gps.remove(g)
-        rec._tracks_meta_changed = True
-        self.nav._draw()
-        d = self.docks.get("GpsPanel")
-        if d is not None:
-            d.widget().refresh_tracks()
 
     def artefact_detection(self):
         if self.ctx.rec is None:

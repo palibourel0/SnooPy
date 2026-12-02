@@ -12,6 +12,7 @@ from pysleep.core import derived as D  # noqa: E402
 from pysleep.gui import i18n  # noqa: E402
 from pysleep.gui.pluginmanager import PluginManager  # noqa: E402
 from pysleep.io import READERS  # noqa: E402
+from pysleep.plugins import BUILTIN  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 
@@ -139,7 +140,7 @@ def test_template_plugin(tmp_path, monkeypatch):
     shutil.copytree(os.path.join(ROOT, "docs", "plugin_template"), d / "example_plugin")
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     monkeypatch.setenv("PYSLEEP_PLUGIN_PATH", str(d))
-    m = _load(disabled={"yousleep"})
+    m = _load(disabled=set(BUILTIN))
     try:
         info = next(i for i in m.infos if i.id == "example")
         assert info.state == "active", info.error

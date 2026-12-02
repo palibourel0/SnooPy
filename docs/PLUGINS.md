@@ -9,7 +9,8 @@ connaître Python et numpy ; Qt (PySide6) n'est nécessaire que pour les fenêtr
 
 - API publique : `pysleep/plugin.py` (**le seul module de PySleep qu'un plugin importe**)
 - Plugin modèle, à copier : `docs/plugin_template/`
-- Exemple réel : `pysleep/plugins/yousleep/` (import d'hypnogrammes YouSleep)
+- Exemples réels : `pysleep/plugins/` — `yousleep` (import simple), `boris` (deux imports),
+  `phynitty` (création d'un `.exp`), `gps` (menu propre + panneau carte)
 - Version actuelle de l'API : **1**
 
 ---
@@ -101,6 +102,7 @@ Un plugin se branche à un ou plusieurs niveaux. Un même plugin peut en combine
 | **Analyse** | `app.add_action(Menu.ANALYSIS, …)` | menu Analyse | quantification, spectres par état, SWA |
 | **Outil** | `app.add_action(Menu.TOOLS, …)` | menu Outils | détections, scorage automatique, calibration |
 | **Panneau** | `app.add_panel(Classe)` | fenêtre ancrable (menu Vue) | carte GPS, vidéo, spectre |
+| **Menu propre** | `app.add_menu("Titre", remplir)` | menu principal, avant Outils | GPS (une entrée par trace) |
 
 ### add_action — une entrée de menu
 
@@ -151,6 +153,24 @@ app.add_reader([".abc"], open_abc, "Format ABC")
 Pour un format qu'on veut **convertir** une fois pour toutes en `.exp` (et garder ses
 pistes, vidéos…), préférer une action `Menu.FILE_IMPORT` qui écrit un `.exp`.
 
+### add_menu — un menu principal propre au plugin
+
+Pour une modalité ou un domaine qui a plusieurs commandes, dont certaines dépendent de
+l'enregistrement ouvert (ex. le menu GPS : importer, puis un sous-menu par trace).
+
+```python
+app.add_menu("GPS", self.fill_menu)
+
+def fill_menu(self, app, m):           # appelé à chaque ouverture ; m : QMenu vidé
+    a = m.addAction(tr("Importer une trace GPS (CSV)…"), lambda: self.import_gps(app))
+    a.setEnabled(app.rec is not None)
+    for g in (app.rec.gps if app.rec else []):
+        m.addMenu(g.name).addAction(tr("Retirer…"), lambda g=g: self.remove(app, g))
+```
+
+À réserver aux vrais besoins : une seule commande va dans un emplacement existant
+(`add_action`).
+
 ### add_panel — une fenêtre ancrable
 
 ```python
@@ -189,11 +209,17 @@ Chaque action reçoit `app` (`pysleep.plugin.PluginAPI`) :
 | `app.apply_process(voies, op, **p)` | applique un traitement de voie |
 | `app.new_event_track(nom, états)` | crée une **nouvelle** piste d'événements (§ 6) |
 | `app.tracks_changed(piste)` | signale une piste ajoutée / modifiée ; elle devient active |
+| `app.recording_changed()` | signale une autre modification de l'enregistrement (trace GPS, vidéo…) : réaffichage, .exp à réenregistrer |
+| `app.panel("NomDeClasse", show=True)` | le panneau (widget) d'un plugin, affiché au premier plan |
+| `app.save_current()` | enregistre le scorage (après confirmation) et l'affichage ; `False` si annulé — avant de réécrire un `.exp` |
+| `app.open_recording(chemin, ask_save=True)` | ouvre un enregistrement (par ex. celui qu'un import vient de créer) |
 | `app.message(texte)` | message dans la barre d'état |
 | `app.tr(texte)` | traduction (§ 8) |
 
 Fonctions du module : `tr(texte)`, `css(style)` (feuille de style adaptée au thème clair
-ou sombre), classes `Plugin`, `Menu`, `Panel`, `State`.
+ou sombre), `stage_states(libellés)` (états d'un hypnogramme à partir de libellés de stades
+« W », « N2 », « R »…), `wall_seconds(rec, datetime)` (heure murale -> secondes depuis le
+début de l'enregistrement) ; classes `Plugin`, `Menu`, `Panel`, `State`.
 
 ---
 
