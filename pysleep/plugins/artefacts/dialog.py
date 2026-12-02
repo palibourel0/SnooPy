@@ -14,9 +14,9 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpin
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMessageBox, QProgressDialog, QSpinBox, QVBoxLayout)
 
-from ..analysis.artefacts import REASONS, ArtefactParams, detect, write_csv
-from ..scoring.tracks import Event, EventTrack, State
-from .i18n import tr
+from .detect import REASONS, ArtefactParams, detect, write_csv
+from pysleep.scoring.tracks import Event, EventTrack, State
+from pysleep.gui.i18n import tr
 
 
 class _Worker(QThread):
@@ -252,7 +252,7 @@ class ArtefactDialog(QDialog):
         if out is None:
             return                                     # annulé
         win, F, R, ev = out
-        from ..io.exp import new_event_track
+        from pysleep.io.exp import new_event_track
         rec = self.rec
         base = self.name.text().strip() or "Artefacts"
         states = [State(c, lab, "", col, desc) for c, lab, _sh, col, desc, _sc in REASONS]

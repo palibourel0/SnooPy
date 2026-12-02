@@ -13,7 +13,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from .i18n import tr
+from pysleep.gui.i18n import tr
 
 HANDLE = 9          # px (écran) des poignées de coin
 MIN_FRAC = 0.03     # taille minimale d'un élément (fraction de l'image)

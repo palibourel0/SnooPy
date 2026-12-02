@@ -1,4 +1,4 @@
-"""Outils > Générer une vidéo… : fenêtre de réglages de pysleep.tools.videogen
+"""Outils > Générer une vidéo… : fenêtre de réglages (rendu : render.py)
 (équivalent de VideoGeneration de SlipAnalysis). La génération tourne dans un
 fil à part, avec barre de progression et annulation."""
 from __future__ import annotations
@@ -13,13 +13,13 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDateTimeEdit
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QProgressDialog,
                                QPushButton, QRadioButton, QSlider, QSpinBox, QVBoxLayout)
 
-from ..scoring.tracks import EpochTrack, EventTrack, MarkerTrack
-from ..tools.videogen import (RESOLUTIONS, Bout, VideoSettings, _Renderer, bouts_from_epochs, bouts_from_events,
+from pysleep.scoring.tracks import EpochTrack, EventTrack, MarkerTrack
+from .render import (RESOLUTIONS, Bout, VideoSettings, _Renderer, bouts_from_epochs, bouts_from_events,
                               even_size, find_resolution, generate)
-from .display import trace_color
-from .i18n import tr
-from .timeaxis import fmt_clock, fmt_duration
-from .videolayout import LayoutPreview
+from pysleep.gui.display import trace_color
+from pysleep.gui.i18n import tr
+from pysleep.gui.timeaxis import fmt_clock, fmt_duration
+from .layout import LayoutPreview
 
 
 def _checklist(items, checked=lambda x: True, height=110):

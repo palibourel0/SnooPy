@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.analysis.artefacts import ArtefactParams, SHORT, detect, define_windows, write_csv  # noqa: E402
+from pysleep.plugins.artefacts.detect import ArtefactParams, SHORT, detect, define_windows, write_csv  # noqa: E402
 from pysleep.io.exp import format_tstart, import_track_file, load_exp, write_exp  # noqa: E402
 from pysleep.scoring.tracks import EpochTrack, State  # noqa: E402
 

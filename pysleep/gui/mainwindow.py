@@ -440,10 +440,7 @@ class MainWindow(QMainWindow):
     def _fill_tools_menu(self):
         m = self.m_tools
         m.clear()
-        a = m.addAction(tr("Générer une vidéo…"), self.video_generation)
-        a.setEnabled(self.ctx.rec is not None)
-        a = m.addAction(tr("Détection d'artefacts…"), self.artefact_detection)
-        a.setEnabled(self.ctx.rec is not None)
+        self.plugins.fill_menu(m, self.Menu.TOOLS)                     # outils des plugins (ordre BUILTIN)
         m.addAction(tr("Scorage automatique…"), self.auto_scoring)
         m.addAction(tr("Détection des micro-éveils…"), self.micro_arousals)
         m.addAction(tr("Calibration IMU…"),
@@ -451,7 +448,6 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         a = m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.open_sync)
         a.setEnabled(bool(self.ctx.rec is not None and self.ctx.rec.videos))
-        self.plugins.fill_menu(m, self.Menu.TOOLS)
         m.addSeparator()
         m.addAction(tr("Plugins…"), self.plugin_manager)
 
@@ -466,12 +462,6 @@ class MainWindow(QMainWindow):
         """Outils ▸ Plugins : liste, activation, erreurs, dossier des plugins."""
         from .pluginmanager import PluginDialog
         PluginDialog(self.plugins, self).exec()
-
-    def artefact_detection(self):
-        if self.ctx.rec is None:
-            return
-        from .artefactdlg import ArtefactDialog
-        ArtefactDialog(self.ctx, self).exec()
 
     def show_spectrum(self):
         """Signals ▸ Spectral ▸ Power spectrum : affiche le panneau (voie sélectionnée)."""
@@ -509,12 +499,6 @@ class MainWindow(QMainWindow):
             d = self._microarousal = MicroArousalDialog(self.ctx, self)
         d.show()
         d.raise_()
-
-    def video_generation(self):
-        if self.ctx.rec is None:
-            return
-        from .videogendlg import VideoGenDialog
-        VideoGenDialog(self.ctx, self).exec()
 
     def quantification(self):
         from .quantif import QuantWindow
