@@ -1,4 +1,4 @@
-"""Scorage ▸ Importer ▸ Hypnogramme YouSleep (.json) (voir pysleep.io.yousleep)."""
+"""Fenêtre d'import d'un hypnogramme YouSleep (Scorage ▸ Importer ▸ Hypnogramme YouSleep)."""
 from __future__ import annotations
 
 import os
@@ -8,9 +8,8 @@ from PySide6.QtCore import QDateTime, QSettings, Qt
 from PySide6.QtWidgets import (QDateTimeEdit, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QLabel,
                                QLineEdit, QMessageBox, QVBoxLayout)
 
-from ..io import yousleep as Y
-from .i18n import tr
-from .theme import css
+from ...plugin import css, tr
+from . import reader as Y
 
 
 class YouSleepDialog(QDialog):

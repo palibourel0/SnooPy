@@ -1315,7 +1315,6 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Enregistrer le modèle…": "Save the model…",
     "Enregistrer le modèle": "Save the model",
     "Aucun modèle.": "No model.",
-    "Modèle": "Model",
     "Modèle illisible": "Unreadable model",
     "appris sur": "trained on",
     "enregistrement(s)": "recording(s)",
@@ -1458,20 +1457,23 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Aires empilées (% du total)': 'Stacked areas (% of total)',
     'Aires empilées (valeurs)': 'Stacked areas (values)',
     'Aucune bande de fréquence définie (Signals ▸ Définition des bandes)': 'No frequency band defined (Signals ▸ Frequency band definitions)',
-    'Hypnogramme YouSleep (.json)…': 'YouSleep hypnogram (.json)…',
-    'Importer un hypnogramme YouSleep': 'Import a YouSleep hypnogram',
-    'Fichier analysé': 'Analysed file',
-    'Début (t = 0)': 'Start (t = 0)',
-    "d'après le nom du fichier analysé": 'from the name of the analysed file',
-    "d'après le nom du fichier JSON": 'from the name of the JSON file',
-    "heure inconnue : début de l'enregistrement par défaut, à vérifier": 'unknown time: start of the recording by default, to check',
-    'aucun recouvrement (vérifiez le début)': 'no overlap (check the start)',
-    "Temps du JSON comptés depuis le début du fichier analysé, placés à l'heure de l'enregistrement. Nouvelle piste ; le fichier JSON n'est pas modifié.": 'JSON times counted from the start of the analysed file, placed at the recording time. New track; the JSON file is not modified.',
-    "Aucun recouvrement avec l'enregistrement. Importer quand même ?": 'No overlap with the recording. Import anyway?',
-    'YouSleep (*.json);;Tous (*.*)': 'YouSleep (*.json);;All (*.*)',
     "Phases d'inactivité (recommandé)": 'Inactivity periods (recommended)',
     'Normalisation': 'Normalisation',
+    "Modèle": "Model",
     "Référence de la normalisation de chaque mesure (médiane / écart interquartile) par enregistrement. Phases d'inactivité : immobilité repérée sur l'accéléromètre (sinon l'EMG), surtout du sommeil ; peu sensible aux artefacts de mouvement et à la part d'éveil actif. Tout l'enregistrement : versions précédentes.": 'Reference of the normalisation of each measure (median / interquartile range) per recording. Inactivity periods: immobility found from the accelerometer (otherwise the EMG), mostly sleep; little affected by movement artefacts and by the amount of active wake. Whole recording: previous versions.',
+    # gestionnaire de plugins (Outils > Plugins)
+    "Plugins": "Plugins", "Plugins…": "Plugins…", "Plugin": "Plugin", "Actif": "Enabled",
+    "Version": "Version", "Identifiant": "Identifier", "Ajoute": "Adds",
+    "désactivé": "disabled", "erreur": "error", "incompatible": "incompatible",
+    "fourni": "built-in", "utilisateur": "user", "paquet": "package",
+    "Erreur du plugin": "Plugin error", "Le plugin": "Plugin",
+    "Ouvrir le dossier des plugins": "Open the plugin folder",
+    "Activer / désactiver un plugin prend effet au prochain démarrage de PySleep.":
+        "Enabling / disabling a plugin takes effect the next time PySleep starts.",
+    "Les changements prendront effet au prochain démarrage.": "The changes will take effect at the next start.",
+    "aucune classe dérivée de pysleep.plugin.Plugin": "no class derived from pysleep.plugin.Plugin",
+    "identifiant déjà utilisé par un autre plugin": "identifier already used by another plugin",
+    "écrit pour l'API": "written for API", "Mettre PySleep à jour.": "Update PySleep.",
 }
 
 
@@ -1480,7 +1482,17 @@ def set_language(lang: str):
     LANG = lang if lang in ("en", "fr") else "en"
 
 
+# traductions ajoutées par les plugins : {"en": {...}, "fr": {...}}
+EXTRA = {"en": {}, "fr": {}}
+
+
+def add_translations(table: dict):
+    """Ajoute les traductions d'un plugin : {"en": {source: anglais}, "fr": {source: français}}."""
+    for lang in ("en", "fr"):
+        EXTRA[lang].update((table or {}).get(lang, {}))
+
+
 def tr(s: str) -> str:
     if LANG == "fr":
-        return s
-    return EN.get(s, s)
+        return EXTRA["fr"].get(s, s)
+    return EXTRA["en"].get(s) or EN.get(s, s)

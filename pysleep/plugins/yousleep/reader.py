@@ -20,7 +20,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .sleepworks import _rel, stage_states
+from ...io.sleepworks import _rel, stage_states
 
 PREFIXES = ("sleep stage ", "stage ")
 UNSCORED = {"?", "", "UNKNOWN", "UNSCORED", "NS", "MOVEMENT TIME", "MT"}
@@ -111,7 +111,7 @@ def import_hypnogram(rec, h: YouSleepHypno, start: datetime, name="YouSleep hypn
     de t = 0 du JSON. Renvoie (piste, s scorées dans l'enregistrement)."""
     from datetime import timedelta
 
-    from .exp import _free_name, new_epoch_track
+    from ...io.exp import _free_name, new_epoch_track
     states, code = stage_states([s for s in h.stages if s.upper() not in UNSCORED])
     t = new_epoch_track(rec, _free_name(rec, name), states, epoch=h.epoch, rate=1.0, default=0)
     n = 0.0

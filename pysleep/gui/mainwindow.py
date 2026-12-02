@@ -83,7 +83,12 @@ class MainWindow(QMainWindow):
         self._add_dock("navigator", tr("Navigateur"), self.nav, "bottom")
         self.nav.setMinimumWidth(500)
         panels.load_builtin()
-        for cls in panels.PANELS:
+        from ..plugin import Menu
+        from .pluginmanager import PluginManager
+        self.Menu = Menu
+        self.plugins = PluginManager(self.ctx, self)      # plugins : avant les panneaux et les menus
+        self.plugins.load_all()
+        for cls in panels.PANELS + self.plugins.panels:
             w = cls(self.ctx)
             d = self._add_dock(cls.__name__, tr(cls.title), w, cls.area)
             d.setVisible(cls.visible_by_default)
@@ -236,11 +241,13 @@ class MainWindow(QMainWindow):
         m.addAction(self._act(tr("Ouvrir…"), self.open_dialog, "Ctrl+O"))
         self.close_act = self._act(tr("Fermer l'enregistrement"), self.close_file, "Ctrl+W")
         m.addAction(self.close_act)
-        m.aboutToShow.connect(lambda: self.close_act.setEnabled(self.ctx.rec is not None))
         m.addAction(self._act(tr("Importer (Phynitty : .bin + .cfg)…"), self.import_dialog, "Ctrl+I"))
         m.addAction(self._act(tr("Ajouter des fichiers .bin à un .exp…"), self.append_bins_dialog))
         m.addAction(self._act(tr("Vidéos (ajouter / retirer)…"), self.add_videos_dialog))
         m.addAction(self._act(tr("Convertir d'anciens EXP (v1)…"), self.convert_dialog))
+        file_plugins = self.plugins.fill_menu(m, self.Menu.FILE_IMPORT, separator=False)
+        m.aboutToShow.connect(lambda: (self.close_act.setEnabled(self.ctx.rec is not None),
+                                       self.plugins.refresh(file_plugins)))
         self.recent_menu = m.addMenu(tr("Récents"))
         self._fill_recent()
         m.addAction(self._act(tr("Informations sur l'enregistrement…"), self.recording_info, "Ctrl+Shift+I"))
@@ -284,9 +291,8 @@ class MainWindow(QMainWindow):
         self.m_sig.aboutToShow.connect(self._fill_sig_menu)
         self.m_score = mb.addMenu(tr("Scorage"))
         self.m_score.aboutToShow.connect(self._fill_score_menu)
-        an = mb.addMenu(tr("Analyse"))
-        an.addAction(tr("Quantification des états…") + "\tF6", self.quantification)
-        an.addAction(tr("Spectres par état…"), self.state_spectra)
+        self.m_analysis = an = mb.addMenu(tr("Analyse"))
+        an.aboutToShow.connect(self._fill_analysis_menu)
         # --- GPS : traces de position (CSV) et carte
         self.m_gps = mb.addMenu("GPS")
         self.m_gps.aboutToShow.connect(self._fill_gps_menu)
@@ -300,6 +306,7 @@ class MainWindow(QMainWindow):
         h.addAction(self._act(tr("Raccourcis clavier"), self._show_shortcuts, "F1"))
         h.addSeparator()
         h.addAction(tr("À propos de PySleep…"), self._show_about)
+        self.plugins.install_shortcuts(self)
 
         self._act("", self._rename_selected, "F2")
         self._act("", lambda: self.ctx.scoring.undo(), "Ctrl+Z")
@@ -337,6 +344,9 @@ class MainWindow(QMainWindow):
         if len(sel) >= 2:
             m.addSection(tr("Combiner"))
             proc.fill_combine_menu(m, self.ctx, sel)
+        if self.plugins.actions_for(self.Menu.SIGNALS):
+            m.addSection(tr("Plugins"))
+            self.plugins.fill_menu(m, self.Menu.SIGNALS, separator=False)
         m.addSection(tr("Groupes d'affichage"))
         fill_group_menu(m, self.ctx, sel, self)
 
@@ -407,12 +417,12 @@ class MainWindow(QMainWindow):
                      .import_boris_csv_dialog(sc, self))
         im.addAction(tr("SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt)…"),
                      lambda: __import__("pysleep.gui.sleepworksdlg", fromlist=["x"]).import_sleepworks_dialog(sc, self))
-        im.addAction(tr("Hypnogramme YouSleep (.json)…"),
-                     lambda: __import__("pysleep.gui.yousleepdlg", fromlist=["x"]).import_yousleep_dialog(sc, self))
+        self.plugins.fill_menu(im, self.Menu.TRACK_IMPORT, separator=False)
         em = m.addMenu(tr("Exporter"))
         em.setEnabled(bool(sc.tracks))
         em.addAction(tr("Exporter les pistes…"),
                      lambda: __import__("pysleep.gui.csvexportdlg", fromlist=["x"]).export_csv_dialog(self.ctx, self))
+        self.plugins.fill_menu(em, self.Menu.TRACK_EXPORT, separator=False)
         # nouvelle piste, renommer, époque, propriétés, décalage, dupliquer, supprimer
         m.addAction(tr("Gestionnaire des pistes d'événements…") + "\tCtrl+T", lambda: TrackManager(sc, self).exec())
         a = m.addAction(tr("Définitions des événements…"), self.event_definitions)
@@ -450,6 +460,21 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         a = m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.open_sync)
         a.setEnabled(bool(self.ctx.rec is not None and self.ctx.rec.videos))
+        self.plugins.fill_menu(m, self.Menu.TOOLS)
+        m.addSeparator()
+        m.addAction(tr("Plugins…"), self.plugin_manager)
+
+    def _fill_analysis_menu(self):
+        m = self.m_analysis
+        m.clear()
+        m.addAction(tr("Quantification des états…") + "\tF6", self.quantification)
+        m.addAction(tr("Spectres par état…"), self.state_spectra)
+        self.plugins.fill_menu(m, self.Menu.ANALYSIS)
+
+    def plugin_manager(self):
+        """Outils ▸ Plugins : liste, activation, erreurs, dossier des plugins."""
+        from .pluginmanager import PluginDialog
+        PluginDialog(self.plugins, self).exec()
 
     def _fill_gps_menu(self):
         m = self.m_gps
@@ -810,8 +835,11 @@ class MainWindow(QMainWindow):
 
     def open_dialog(self):
         d = self.settings.value("last_dir", "")
-        p, _ = QFileDialog.getOpenFileName(self, tr("Ouvrir un enregistrement"), d,
-                                           tr("Enregistrements (*.exp *.edf);;EXP (*.exp);;EDF (*.edf)"))
+        from ..io import READERS
+        extra = "".join(f" *.{e}" for e in READERS)
+        flt = tr("Enregistrements (*.exp *.edf);;EXP (*.exp);;EDF (*.edf)").replace("*.edf)", "*.edf" + extra + ")", 1)
+        flt += "".join(f";;{lab} (*.{e})" for e, (_f, lab) in READERS.items())
+        p, _ = QFileDialog.getOpenFileName(self, tr("Ouvrir un enregistrement"), d, flt)
         if p:
             self.open_file(p)
 

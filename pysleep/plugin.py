@@ -1,0 +1,249 @@
+"""API publique des plugins PySleep.
+
+Un plugin ne doit importer QUE ce module (et les bibliothèques de calcul : numpy, scipy,
+scikit-learn, PySide6, pyqtgraph). Le reste de PySleep est interne et peut changer ;
+cette API, elle, est versionnée (API_VERSION) : on ne la casse pas sans changer de version.
+
+Guide complet : docs/PLUGINS.md ; modèle : docs/plugin_template/.
+
+    from pysleep.plugin import Plugin, Menu
+
+    class MonPlugin(Plugin):
+        id = "mon_plugin"
+        name = "Mon plugin"
+        version = "1.0"
+        author = "Moi"
+        description = "Ce qu'il fait, en une phrase."
+
+        def activate(self, app):
+            app.add_action(Menu.TOOLS, "Mon outil…", self.run, needs="recording")
+
+        def run(self, app):
+            app.message(f"{app.rec.duration / 3600:.1f} h")
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable
+
+API_VERSION = 1
+
+
+class Menu:
+    """Emplacements où un plugin peut ajouter une action (voir docs/PLUGINS.md, § Niveaux)."""
+    FILE_IMPORT = "file.import"          # Fichier : créer / convertir un enregistrement
+    SIGNALS = "signals"                  # Signaux : traitement des voies sélectionnées
+    TRACK_IMPORT = "scoring.import"      # Scorage ▸ Importer : hypnogrammes, événements
+    TRACK_EXPORT = "scoring.export"      # Scorage ▸ Exporter
+    ANALYSIS = "analysis"                # Analyse : quantification, spectres, statistiques
+    TOOLS = "tools"                      # Outils : détection, scorage automatique, calibration…
+    ALL = (FILE_IMPORT, SIGNALS, TRACK_IMPORT, TRACK_EXPORT, ANALYSIS, TOOLS)
+
+
+# Conditions d'activation d'une action (paramètre `needs`)
+NEEDS = {
+    None: lambda app: True,
+    "recording": lambda app: app.rec is not None,               # un enregistrement ouvert
+    "tracks": lambda app: bool(app.rec is not None and app.scoring.tracks),   # au moins une piste
+    "selection": lambda app: bool(app.selected),                # des voies sélectionnées
+    "videos": lambda app: bool(app.rec is not None and getattr(app.rec, "videos", None)),
+}
+
+
+class Plugin:
+    """Classe de base d'un plugin : métadonnées + activate(app)."""
+    id: str = ""                 # identifiant unique, minuscules (défaut : nom du module)
+    name: str = ""               # nom affiché
+    version: str = "1.0"
+    author: str = ""
+    description: str = ""
+    api: int = 1                 # version de l'API pour laquelle le plugin est écrit
+    # traductions de ses libellés : {"en": {"Mon outil…": "My tool…"}, "fr": {...}}
+    translations: dict = {}
+
+    def activate(self, app: "PluginAPI") -> None:
+        """Appelé une fois au démarrage : le plugin y déclare ce qu'il apporte."""
+
+
+@dataclass
+class Action:
+    plugin: str
+    menu: str
+    label: str
+    callback: Callable
+    needs: str | None = None
+    shortcut: str | None = None
+    tooltip: str = ""
+
+
+@dataclass
+class ProcessDef:
+    """Traitement d'une voie (voie dérivée, calculée à la volée)."""
+    op: str
+    func: Callable                       # func(x, fs, **p) -> np.ndarray, même longueur que x
+    label: Callable = None               # label(p) -> str (texte court affiché sur la voie)
+    pad: Callable = None                 # pad(p, fs) -> nombre d'échantillons de marge de chaque côté
+
+
+@dataclass
+class _Registered:
+    """Ce qu'un plugin a déclaré (pour l'annuler si son activation échoue)."""
+    actions: list = field(default_factory=list)
+    panels: list = field(default_factory=list)
+    undo: list = field(default_factory=list)
+
+
+class PluginSettings:
+    """Réglages d'un plugin, gardés d'une séance à l'autre (groupe plugins/<id>/)."""
+
+    def __init__(self, plugin_id: str):
+        self._prefix = f"plugins/{plugin_id}/"
+
+    def _qs(self):
+        from PySide6.QtCore import QSettings
+        return QSettings("PySleep", "PySleep")
+
+    def value(self, key, default=None, type=None):
+        kw = {"type": type} if type is not None else {}
+        return self._qs().value(self._prefix + key, default, **kw)
+
+    def setValue(self, key, value):
+        self._qs().setValue(self._prefix + key, value)
+
+
+class PluginAPI:
+    """Ce que voit un plugin (« app ») : accès à l'enregistrement ouvert et points de branchement.
+
+    Une instance par plugin ; ses déclarations sont retirées si son activation échoue."""
+
+    def __init__(self, manager, plugin: Plugin):
+        self._manager = manager
+        self._plugin = plugin
+        self._reg = _Registered()
+        self.settings = PluginSettings(plugin.id)
+
+    # ------------------------------------------------------------------ état de l'application
+    @property
+    def ctx(self):
+        """Bus de l'application (AppContext) : signaux recordingOpened, viewChanged(t0, t1),
+        cursorMoved(t), tracksChanged, selectionChanged, channelsChanged…"""
+        return self._manager.ctx
+
+    @property
+    def window(self):
+        """Fenêtre principale (parent des dialogues du plugin)."""
+        return self._manager.window
+
+    @property
+    def rec(self):
+        """Enregistrement ouvert (Recording) ou None."""
+        return self.ctx.rec
+
+    @property
+    def scoring(self):
+        """Pistes de scorage : scoring.tracks (hypnogrammes, événements, marqueurs)."""
+        return self.ctx.scoring
+
+    @property
+    def selected(self) -> list:
+        """Voies sélectionnées dans la vue des signaux (clic / Ctrl+clic)."""
+        return list(self.ctx.selected)
+
+    @property
+    def view(self) -> tuple[float, float]:
+        """Fenêtre affichée (t0, t1), en secondes depuis le début de l'enregistrement."""
+        return self.ctx.t0, self.ctx.t1
+
+    # ------------------------------------------------------------------ points de branchement
+    def add_action(self, menu: str, label: str, callback: Callable, *, needs: str | None = None,
+                   shortcut: str | None = None, tooltip: str = "") -> None:
+        """Ajoute une entrée de menu. menu : une constante de Menu ; callback(app) ;
+        needs : None | "recording" | "tracks" | "selection" | "videos" (sinon grisée)."""
+        if menu not in Menu.ALL:
+            raise ValueError(f"menu inconnu : {menu!r} (voir pysleep.plugin.Menu)")
+        if needs not in NEEDS:
+            raise ValueError(f"needs inconnu : {needs!r} ({', '.join(map(str, NEEDS))})")
+        a = Action(self._plugin.id, menu, label, callback, needs, shortcut, tooltip)
+        self._reg.actions.append(a)
+        self._manager.actions.append(a)
+
+    def add_panel(self, cls) -> None:
+        """Ajoute un panneau ancrable (classe dérivée de pysleep.plugin.Panel)."""
+        self._reg.panels.append(cls)
+        self._manager.panels.append(cls)
+
+    def add_reader(self, extensions, open_func: Callable, label: str = "") -> None:
+        """Nouveau format d'enregistrement : open_func(path) -> Recording, pour ces extensions
+        (« .edf », …) ; proposé dans Fichier ▸ Ouvrir."""
+        from .io import register_reader
+        self._reg.undo.append(register_reader(extensions, open_func, label or self._plugin.name))
+
+    def add_process(self, op: str, func: Callable, *, label: Callable | None = None,
+                    pad: Callable | None = None) -> None:
+        """Nouveau traitement de voie (voie dérivée) : func(x, fs, **p) -> y (même longueur).
+        Appliqué par app.apply_process(voies, op, **p) ; gardé dans l'affichage et les layouts."""
+        from .core.derived import register_process
+        self._reg.undo.append(register_process(ProcessDef(op, func, label, pad)))
+
+    # ------------------------------------------------------------------ outils pour les plugins
+    def apply_process(self, lanes, op: str, **p) -> None:
+        """Applique un traitement (natif ou ajouté par add_process) aux voies données."""
+        from .gui import process
+        process.apply_process(self.ctx, lanes, op, **p)
+
+    def new_event_track(self, name: str, states) -> object:
+        """Crée une NOUVELLE piste d'événements dans l'enregistrement ouvert (nom rendu unique,
+        fichier neuf dans Events/ : rien n'est écrasé). states : liste de State(code, label, …).
+        Ajouter les événements par track.add(début_s, fin_s, code, commentaire), puis appeler
+        app.tracks_changed(track). L'utilisateur l'enregistre avec le scorage (Ctrl+S)."""
+        from .analysis.autoscore_job import unique_track_name
+        from .io.exp import new_event_track
+        return new_event_track(self.rec, unique_track_name(self.rec, name), list(states))
+
+    def tracks_changed(self, track=None) -> None:
+        """Signale des pistes ajoutées ou modifiées (affichage, navigateur, listes) ;
+        `track` devient la piste active."""
+        self.ctx.tracksChanged.emit()
+        if track is not None:
+            self.scoring.set_active(track)
+
+    def tr(self, s: str) -> str:
+        """Traduit un libellé dans la langue de l'interface (voir Plugin.translations)."""
+        return tr(s)
+
+    def message(self, text: str, ms: int = 6000) -> None:
+        """Message dans la barre d'état."""
+        w = self.window
+        if w is not None:
+            w.statusBar().showMessage(text, ms)
+
+
+# ---------------------------------------------------------------------------
+def tr(s: str) -> str:
+    """Traduit un libellé dans la langue de l'interface (voir Plugin.translations)."""
+    from .gui.i18n import tr as _tr
+    return _tr(s)
+
+
+def css(style: str) -> str:
+    """Adapte une feuille de style Qt au thème (couleurs du thème sombre -> thème clair)."""
+    from .gui.theme import css as _css
+    return _css(style)
+
+
+def _panel_base():
+    from .gui.panels import Panel as _P
+    return _P
+
+
+def __getattr__(name):
+    # Panel : importé à la demande (évite de charger Qt pour les plugins sans interface)
+    if name == "Panel":
+        return _panel_base()
+    if name == "State":                 # état d'une piste : State(code, label, key, color, description)
+        from .scoring.tracks import State as _S
+        return _S
+    raise AttributeError(name)
+
+
+__all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "Panel", "State", "tr", "css"]
