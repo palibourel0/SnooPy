@@ -56,7 +56,7 @@ for a in animals:
         convert_to_v2(os.path.join(ROOT, a, ".exp"), conv)
         say(f"converti : {conv}")
     recs[a] = load_exp(conv)
-    cp = os.path.join(CACHE, f"feat_w2_{a}.npz")
+    cp = os.path.join(CACHE, f"feat_w2i_{a}.npz")             # fenêtre 2 s, normalisation : inactivité
     if os.path.isfile(cp):
         d = np.load(cp, allow_pickle=True)
         X[a], names = d["X"], list(d["names"])

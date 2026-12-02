@@ -187,14 +187,51 @@ def local_dev(F, names, step=1.0):
             for k in DEV_KEYS if k in names}
 
 
-def finish_features(F, names, step=1.0, emg_ref_s=300.0, ctx_s=15.0):
+NORM_MODES = ("inactive", "all")            # référence de la normalisation (défaut : inactivité)
+
+
+def inactive_mask(F, names, step=1.0, smooth_s=10.0, min_s=10.0):
+    """Secondes d'INACTIVITÉ (immobilité) : mouvement de l'accéléromètre (sinon amplitude de
+    l'EMG) lissé sur `smooth_s` (médiane), séparé en deux groupes par un mélange de deux
+    gaussiennes appris sur l'enregistrement (aucun seuil fixé à la main) ; groupe le plus bas,
+    périodes d'au moins `min_s`. None si l'inactivité ne peut pas être repérée."""
+    from scipy.ndimage import median_filter
+    key = "move" if "move" in names else ("emg_rms" if "emg_rms" in names else None)
+    if key is None:
+        return None
+    v = np.asarray(F[:, names.index(key)], np.float64)
+    ok = np.isfinite(v)
+    if ok.sum() < 600:
+        return None
+    v = median_filter(np.where(ok, v, np.nanmedian(v)), size=max(3, int(smooth_s / step)) | 1, mode="nearest")
+    from sklearn.mixture import GaussianMixture
+    sub = v[ok][:: max(1, ok.sum() // 50000)]
+    gm = GaussianMixture(2, random_state=0).fit(sub[:, None])
+    low = int(np.argmin(gm.means_.ravel()))
+    m = (gm.predict(v[:, None]) == low) & ok
+    # périodes d'au moins min_s
+    x = np.r_[False, m, False].astype(np.int8)
+    d = np.diff(x)
+    out = np.zeros(len(m), bool)
+    for a, b in zip(np.where(d == 1)[0], np.where(d == -1)[0]):
+        if (b - a) * step >= min_s:
+            out[a:b] = True
+    return out if out.mean() >= 0.05 else None
+
+
+def finish_features(F, names, step=1.0, emg_ref_s=300.0, ctx_s=15.0, norm="inactive"):
     """Normalisation par enregistrement + EMG relatif (±emg_ref_s/2) + contexte (±ctx_s/2)
     + écarts au niveau local des mesures « 1 s » (non normalisés : log10, comparables
-    d'un animal à l'autre)."""
+    d'un animal à l'autre).
+    norm : référence du z-score robuste (médiane / écart interquartile) — « inactive » : les
+    phases d'inactivité (immobilité) seulement, peu sensibles aux artefacts de mouvement et à
+    la proportion d'éveil actif ; « all » : tout l'enregistrement (versions précédentes)."""
     F = np.array(F, np.float64)
     dev = local_dev(F, names, step)
-    med = np.nanmedian(F, axis=0)
-    iqr = np.nanpercentile(F, 75, axis=0) - np.nanpercentile(F, 25, axis=0)
+    ref = inactive_mask(F, names, step) if norm == "inactive" else None
+    R = F[ref] if ref is not None else F
+    med = np.nanmedian(R, axis=0)
+    iqr = np.nanpercentile(R, 75, axis=0) - np.nanpercentile(R, 25, axis=0)
     Z = (F - med) / np.where(iqr > 1e-12, iqr, 1.0)
     # EMG relatif : niveau local moins la médiane des ±2,5 min autour
     i = names.index("emg_rms")
@@ -212,9 +249,9 @@ def finish_features(F, names, step=1.0, emg_ref_s=300.0, ctx_s=15.0):
     return np.nan_to_num(out).astype(np.float32), out_names
 
 
-def features(rec, win=2.0, step=1.0, origin=0.0, progress=None, chans=None, cancel=None):
+def features(rec, win=2.0, step=1.0, origin=0.0, progress=None, chans=None, cancel=None, norm="inactive"):
     F, names = raw_features(rec, win, step, origin, progress=progress, chans=chans, cancel=cancel)
-    return finish_features(F, names, step)
+    return finish_features(F, names, step, norm=norm)
 
 
 # ---------------------------------------------------------------------------

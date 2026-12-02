@@ -435,7 +435,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         new = self.r_new.isChecked()
         self.train_box.setEnabled(new)
         self.b_train.setEnabled(new)
-        for wdg in (self.win, self.trees):
+        for wdg in (self.win, self.trees, self.norm):
             wdg.setEnabled(new)
 
     def _fill_train(self):
@@ -560,6 +560,16 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.trees.setSingleStep(50)
         self.trees.setValue(int(r["n_trees"]))
         f.addRow(tr("Arbres (forêt aléatoire)"), self.trees)
+        self.norm = QComboBox()
+        for k, lab in (("inactive", "Phases d'inactivité (recommandé)"), ("all", "Tout l'enregistrement")):
+            self.norm.addItem(tr(lab), k)
+        self.norm.setCurrentIndex(max(0, self.norm.findData(r.get("norm", "inactive"))))
+        self.norm.setToolTip(tr("Référence de la normalisation de chaque mesure (médiane / écart interquartile) "
+                                "par enregistrement. Phases d'inactivité : immobilité repérée sur "
+                                "l'accéléromètre (sinon l'EMG), surtout du sommeil ; peu sensible aux "
+                                "artefacts de mouvement et à la part d'éveil actif. Tout l'enregistrement : "
+                                "versions précédentes."))
+        f.addRow(tr("Normalisation"), self.norm)
         self.strength = QDoubleSpinBox()
         self.strength.setRange(0.0, 1.0)
         self.strength.setSingleStep(0.05)
@@ -579,6 +589,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.win.setValue(d["win"])
         self.trees.setValue(d["n_trees"])
         self.strength.setValue(d["strength"])
+        self.norm.setCurrentIndex(max(0, self.norm.findData(d["norm"])))
 
     def _classes(self):
         if self.r_load.isChecked() and self.model is not None:
@@ -586,7 +597,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         return _checked(self.cls_list)
 
     def _read_rules(self):
-        r = {"win": self.win.value(), "n_trees": self.trees.value(), "strength": self.strength.value()}
+        r = {"win": self.win.value(), "n_trees": self.trees.value(), "strength": self.strength.value(),
+             "norm": self.norm.currentData()}
         self.rules = r
         self.st.setValue("autoscore/rules", json.dumps(r))
         return r
@@ -633,6 +645,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.win.setValue(r["win"])
         self.trees.setValue(r["n_trees"])
         self.strength.setValue(r["strength"])
+        self.norm.setCurrentIndex(max(0, self.norm.findData(J.norm_of(r))))
         self.r_load.setChecked(True)
         self.rules.update(r)
         self._fill_states()
@@ -648,7 +661,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             return
         if not p.lower().endswith(J.MODEL_EXT):
             p += J.MODEL_EXT
-        self.model.rules = self._read_rules() | {"win": self.model.rules["win"], "n_trees": self.model.rules["n_trees"]}
+        self.model.rules = self._read_rules() | {"win": self.model.rules["win"], "n_trees": self.model.rules["n_trees"],
+                                                 "norm": J.norm_of(self.model.rules)}
         self.model.save(p)
         self.st.setValue("autoscore/model_dir", os.path.dirname(p))
         self.model.info["path"] = p
@@ -697,10 +711,11 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             if spec is not None:
                 m = self._train(w, spec, rules, cache)
             if m is not None and not train:
-                m.rules.update({k: v for k, v in rules.items() if k not in ("win", "n_trees")})
+                m.rules.update({k: v for k, v in rules.items() if k not in ("win", "n_trees", "norm")})
             results = []
             for i, (p, cmap, is_open, ref) in enumerate(jobs):
-                X, names = self._features(w, p, cmap, m.rules["win"], cache, m.has_acc, i, len(jobs))
+                X, names = self._features(w, p, cmap, m.rules["win"], cache, m.has_acc, i, len(jobs),
+                                          norm=J.norm_of(m.rules))
                 if list(names) != list(m.names):
                     raise ValueError(f"{os.path.basename(p)} : descripteurs incompatibles avec le modèle")
                 pred, _conf, post = m.predict(X, full=True)
@@ -737,7 +752,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
     def _train_key(self):
         return (tuple(self.train_paths), tuple(self.entries[p].ref for p in self.train_paths),
                 tuple(self.entries[p].cmap.key() for p in self.train_paths), self.period.currentData(),
-                self.hours.value(), tuple(_checked(self.cls_list)), self.win.value(), self.trees.value())
+                self.hours.value(), tuple(_checked(self.cls_list)), self.win.value(), self.trees.value(),
+                self.norm.currentData())
 
     def _train_spec(self, rules):
         """Étiquettes (lues ici, dans le fil de l'interface : la piste de l'enregistrement ouvert
@@ -781,10 +797,10 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         return {"items": items, "classes": classes, "states": states, "default": first.default,
                 "key": self._train_key()}
 
-    def _features(self, w, path, cmap, win, cache, use_acc, i=0, n=1):
+    def _features(self, w, path, cmap, win, cache, use_acc, i=0, n=1, norm="inactive"):
         from ..analysis import autoscore as A
         from ..io.exp import load_exp
-        key = (path, cmap.key() if use_acc else cmap.key()[:2], float(win))
+        key = (path, cmap.key() if use_acc else cmap.key()[:2], float(win), norm)
         if key in cache:
             return cache[key]                       # (X, noms)
         rec = load_exp(path)                        # copie à part : lecture dans ce fil
@@ -792,7 +808,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         if use_acc and acc is None:
             raise ValueError(f"{os.path.basename(path)} : " + tr("voies de l'accéléromètre non choisies"))
         w.log.emit(f"{tr('Descripteurs')} : {os.path.basename(path)} ({rec.duration / 3600:.1f} h)…")
-        X, names = A.features(rec, win=win, chans=(eeg, emg, acc if use_acc else None), cancel=w.cancel,
+        X, names = A.features(rec, win=win, chans=(eeg, emg, acc if use_acc else None), cancel=w.cancel, norm=norm,
                               progress=lambda f: w.progress.emit((i + f) / max(n, 1)))
         cache[key] = (X, names)
         return X, names
@@ -805,7 +821,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         Xs, ys, tests = [], [], []
         names = None
         for i, (p, cm, y, m) in enumerate(items):
-            X, names = self._features(w, p, cm, rules["win"], cache, use_acc, i, len(items))
+            X, names = self._features(w, p, cm, rules["win"], cache, use_acc, i, len(items),
+                                      norm=rules.get("norm", "inactive"))
             n = min(len(X), len(y))
             Xs.append(X[:n])
             ys.append(np.where(m[:n], y[:n], -1))

@@ -83,7 +83,9 @@ mettre à jour. Quand il le demande :
 - **Scorage automatique** (`pysleep/analysis/autoscore.py`, `autoscore_job.py`, Outils ▸
   Scorage automatique) : forêt aléatoire (pas de gradient boosting) + HMM, résolution 1 s,
   fenêtre spectrale 2 s, lissage 0,1, aucune transition interdite, **aucun seuil sur un
-  signal**. 4 états appris directement (essais : 3 états + séparation AW/QW, ou SWS
+  signal**. Normalisation par enregistrement (médiane / écart interquartile) calculée sur les
+  **phases d'inactivité** (immobilité, mélange de 2 gaussiennes sur le mouvement) : transfert
+  kappa 0,78 -> 0,85 ; « tout l'enregistrement » en option (modèles anciens). 4 états appris directement (essais : 3 états + séparation AW/QW, ou SWS
   léger/profond : pas mieux). Sortie : « Automatic hypnogram » + son **hypnodensité**
   (probabilités par état, rattachée à la piste ; plus de piste de confiance), nouveaux
   fichiers `<nom>_autoscored.exp`.
