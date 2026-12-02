@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from pysleep.analysis.statespectrum import artefact_mask, compute, windows
+from pysleep.plugins.statespectrum.compute import artefact_mask, compute, windows
 from pysleep.scoring.tracks import EpochTrack, Event, EventTrack, State
 
 TZ = timezone(timedelta(hours=1))
@@ -36,7 +36,7 @@ def test_windows_inside_bouts_and_transitions():
 
 def test_limits_range_and_daily_hours():
     from datetime import datetime
-    from pysleep.analysis.statespectrum import in_limits
+    from pysleep.plugins.statespectrum.compute import in_limits
     start = datetime(2026, 1, 1, 19, 0, 0, tzinfo=TZ)
     st = np.arange(0, 6 * 3600, 3600.0)                       # 19h, 20h, 21h, 22h, 23h, 00h
     assert list(in_limits(st, 600, t_range=(3600, 3 * 3600))) == [False, True, True, False, False, False]
@@ -86,7 +86,7 @@ def test_state_spectra_peaks_and_exclusions():
 
 def test_save_load_and_xlsx(tmp_path):
     import zipfile
-    from pysleep.analysis.statespectrum import load, save, to_xlsx
+    from pysleep.plugins.statespectrum.compute import load, save, to_xlsx
     t = np.arange(0, 60, 1 / FS)
     res = compute([("EEG1", _Chan(np.sin(2 * np.pi * 5 * t)), ["EEG1"], "V")], _hyp([1] * 6), 60.0,
                   [(1, "Wake", "#f00")], window=5.0, params={"method": "welch", "fmin": 1, "fmax": 10},
@@ -105,7 +105,7 @@ def test_save_load_and_xlsx(tmp_path):
 
 
 def test_csv_export(tmp_path):
-    from pysleep.analysis.statespectrum import to_csv
+    from pysleep.plugins.statespectrum.compute import to_csv
     t = np.arange(0, 60, 1 / FS)
     res = compute([("EEG1", _Chan(np.sin(2 * np.pi * 5 * t)), ["EEG1"], "V")], _hyp([1] * 6), 60.0,
                   [(1, "Wake", "#f00")], window=5.0, params={"method": "welch", "fmin": 1, "fmax": 10},

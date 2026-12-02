@@ -23,11 +23,11 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
                                QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTimeEdit,
                                QVBoxLayout, QWidget)
 
-from ..analysis.sleepstats import PARAMS, SCOPE_PARAMS, QuantSettings, analyse, default_settings, export
-from ..scoring.tracks import EpochTrack
-from . import quantplots as QP
-from .i18n import tr
-from .theme import css, ink
+from .stats import PARAMS, SCOPE_PARAMS, QuantSettings, analyse, default_settings, export
+from pysleep.scoring.tracks import EpochTrack
+from . import plots as QP
+from pysleep.gui.i18n import tr
+from pysleep.gui.theme import css, ink
 
 BIN_CHOICES = [(900, "15 min"), (1800, "30 min"), (3600, "1 h"), (7200, "2 h"), (3 * 3600, "3 h"),
                (6 * 3600, "6 h"), (12 * 3600, "12 h")]
@@ -36,7 +36,7 @@ GROUP_COLORS = ["#7aa2f7", "#f7768e", "#9ece6a", "#e0af68", "#bb9af7", "#2ac3de"
 
 def load_with_tracks(path):
     """Ouvre un enregistrement avec ses pistes (dossier Events/ à côté du fichier)."""
-    from ..io import open_recording
+    from pysleep.io import open_recording
     return open_recording(path)
 
 
@@ -268,7 +268,7 @@ class QuantWindow(QMainWindow):
     def export_dialog(self):
         if self.res is None:
             return
-        from .presets import current_rec_dir
+        from pysleep.gui.presets import current_rec_dir
         d = QFileDialog.getExistingDirectory(self, tr("Dossier d'export"), current_rec_dir(
             os.path.dirname(self.subjects[0]["path"]) if self.subjects else ""))
         if not d:
@@ -545,7 +545,7 @@ class QuantWindow(QMainWindow):
             QP.shade_phases(p, [(on, off, True), (off, 24, False), (0, on, False)] if on < off else
                             [(on, 24, True), (0, off, True), (off, on, False)])
         groups = self.res.groups()
-        from ..analysis.sleepstats import cosinor
+        from .stats import cosinor
         for gi, g in enumerate(groups):
             subs = [sb.name for sb in self.res.subjects if sb.group == g]
             Y = np.full((len(subs), 24), np.nan)

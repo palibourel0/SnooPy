@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from pysleep.gui import theme  # noqa: E402
 from pysleep.gui.context import AppContext  # noqa: E402
-from pysleep.gui.quantif import QuantWindow  # noqa: E402
+from pysleep.plugins.quantif.window import QuantWindow  # noqa: E402
 from pysleep.scoring.tracks import EpochTrack, State  # noqa: E402
 
 out = sys.argv[1]
@@ -90,7 +90,7 @@ for i in range(w.tabs.count()):
     for _ in range(10):
         app.processEvents()
     w.grab().save(os.path.join(out, f"quant_{i}_{w.tabs.tabText(i).replace(' ', '_')}.png"))
-from pysleep.analysis.sleepstats import export  # noqa: E402
+from pysleep.plugins.quantif.stats import export  # noqa: E402
 files = export(res, os.path.join(out, "export"), "test")
 for k, p in files.items():
     n = sum(1 for _ in open(p, encoding="utf-8")) - 1 if p.endswith(".csv") else 0

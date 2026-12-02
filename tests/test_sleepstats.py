@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pysleep.analysis.sleepstats import analyse, cosinor, default_settings, export  # noqa: E402
+from pysleep.plugins.quantif.stats import analyse, cosinor, default_settings, export  # noqa: E402
 from pysleep.scoring.tracks import EpochTrack, State  # noqa: E402
 
 TZ = timezone(timedelta(hours=1))

@@ -308,7 +308,6 @@ class MainWindow(QMainWindow):
         self._act("", lambda: self.ctx.scoring.undo(), "Ctrl+Z")
         self._act("", self.track_manager, "Ctrl+T")
         self._act("", self.event_list, "Ctrl+E")
-        self._act("", self.quantification, "F6")
         self._act("", self.save_scoring, "Ctrl+S")
         self._act("", lambda: self.ctx.scoring.epoch_view(), "Alt+E")
         self._act("", lambda: self.ctx.scoring.cancel_pending() or self.ctx.set_selected([]), "Escape")
@@ -450,8 +449,6 @@ class MainWindow(QMainWindow):
     def _fill_analysis_menu(self):
         m = self.m_analysis
         m.clear()
-        m.addAction(tr("Quantification des états…") + "\tF6", self.quantification)
-        m.addAction(tr("Spectres par état…"), self.state_spectra)
         self.plugins.fill_menu(m, self.Menu.ANALYSIS)
 
     def plugin_manager(self):
@@ -465,26 +462,6 @@ class MainWindow(QMainWindow):
         if d is not None:
             d.show()
             d.raise_()
-
-    def quantification(self):
-        from .quantif import QuantWindow
-        self._quant = QuantWindow(self.ctx, self)
-        self._quant.show()
-        self._quant.raise_()
-
-    def state_spectra(self):
-        """Analyse ▸ Spectres par état (fenêtre non modale, une par enregistrement ouvert)."""
-        if self.ctx.rec is None:
-            return
-        if not any(t.kind == "Epoch" for t in self.ctx.rec.tracks):
-            QMessageBox.information(self, tr("Spectres par état"), tr("Il faut un hypnogramme (piste d'époques)."))
-            return
-        from .statespectrumdlg import StateSpectrumDialog
-        d = getattr(self, "_statespec", None)
-        if d is None or d.rec is not self.ctx.rec:
-            d = self._statespec = StateSpectrumDialog(self.ctx, self)
-        d.show()
-        d.raise_()
 
     def event_list(self):
         """Scorage > Liste des événements (Ctrl+E)."""

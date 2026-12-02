@@ -194,8 +194,8 @@ for text, name in (("Importer (Phynitty", "import_phynitty"),
 
 print("quantification (calculée)")
 try:
-    w.quantification()
-    q = w._quant
+    action("Quantification des états").trigger()                  # plugin quantif
+    q = next(i.instance for i in w.plugins.infos if i.id == "quantif")._win
     q.resize(1500, 900)
     pump(20)
     q.compute()
