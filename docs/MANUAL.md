@@ -800,7 +800,10 @@ micro-éveils, artefacts, calibration IMU, génération de vidéo) et les analys
 (quantification, spectres par état) sont des **plugins** : des modules qui ajoutent leurs
 entrées aux menus *Fichier*, *Signaux*, *Scorage ▸ Importer / Exporter*, *Analyse* et
 *Outils*, ou un panneau. **Outils ▸ Plugins…** (Tools ▸ Plugins…) les liste avec leur
-version, leur origine (*fourni*, *utilisateur*, *paquet*) et leur état ; la description
+**type** (*Import*, *Export*, *Traitement de voie*, *Analyse*, *Outil*, *Menu*, *Panneau*,
+*Lecteur* : d'après ce que le plugin ajoute), leur version, leur origine (*fourni*,
+*utilisateur*, *paquet*) et leur état. La liste se filtre par type (menu *Type*) ou par
+un mot (champ *Rechercher*, dans le nom, l'identifiant ou la description) ; la description
 du plugin sélectionné indique les entrées qu'il ajoute. Décocher un plugin le désactive
 (ses menus disparaissent) ; l'effet est appliqué au **prochain démarrage**. Un plugin en
 erreur est signalé ici sans empêcher SnooPy de démarrer.

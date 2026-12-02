@@ -25,7 +25,9 @@ connaître Python et numpy ; Qt (PySide6) n'est nécessaire que pour les fenêtr
 2. Le renommer, par exemple `mon_plugin`, puis dans `__init__.py` changer `id`, `name`,
    `author`, `description`.
 3. Relancer SnooPy. Le plugin apparaît dans **Outils ▸ Plugins…**, avec son état
-   (actif / désactivé / erreur) et, en cas d'erreur, le message complet.
+   (actif / désactivé / erreur) et, en cas d'erreur, le message complet. Sa colonne *Type*
+   (import, export, traitement de voie, analyse, outil, menu, panneau, lecteur) est déduite
+   de ce que `activate` enregistre (`snoopy.plugin.KINDS`) : rien à déclarer.
 
 Pendant le développement, plutôt que de copier le dossier à chaque modification, on peut
 pointer SnooPy vers le dossier de travail avec la variable d'environnement
