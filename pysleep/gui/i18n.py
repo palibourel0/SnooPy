@@ -1469,6 +1469,9 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Temps du JSON comptés depuis le début du fichier analysé, placés à l'heure de l'enregistrement. Nouvelle piste ; le fichier JSON n'est pas modifié.": 'JSON times counted from the start of the analysed file, placed at the recording time. New track; the JSON file is not modified.',
     "Aucun recouvrement avec l'enregistrement. Importer quand même ?": 'No overlap with the recording. Import anyway?',
     'YouSleep (*.json);;Tous (*.*)': 'YouSleep (*.json);;All (*.*)',
+    "Phases d'inactivité (recommandé)": 'Inactivity periods (recommended)',
+    'Normalisation': 'Normalisation',
+    "Référence de la normalisation de chaque mesure (médiane / écart interquartile) par enregistrement. Phases d'inactivité : immobilité repérée sur l'accéléromètre (sinon l'EMG), surtout du sommeil ; peu sensible aux artefacts de mouvement et à la part d'éveil actif. Tout l'enregistrement : versions précédentes.": 'Reference of the normalisation of each measure (median / interquartile range) per recording. Inactivity periods: immobility found from the accelerometer (otherwise the EMG), mostly sleep; little affected by movement artefacts and by the amount of active wake. Whole recording: previous versions.',
 }
 
 

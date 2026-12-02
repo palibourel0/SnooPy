@@ -27,7 +27,13 @@ DEFAULT_RULES = {
     "win": 2.0,            # s : fenêtre spectrale
     "strength": 0.1,       # lissage HMM
     "n_trees": 400,
+    "norm": "inactive",    # référence de la normalisation : phases d'inactivité / tout ("all")
 }
+
+
+def norm_of(rules) -> str:
+    """Normalisation d'un modèle ; un modèle d'avant ce réglage : tout l'enregistrement."""
+    return rules.get("norm", "all")
 
 
 # ---------------------------------------------------------------------------

@@ -114,3 +114,26 @@ def test_density_roundtrip(tmp_path):
     assert np.allclose(r.density[:30, 2], 1) and np.allclose(r.density[30:, 0], 0.75)
     bins = r.density_bins(0, 60, 2)
     assert len(bins) == 2 and np.allclose(bins[0][2], [0, 0, 1, 0]) and np.allclose(bins[1][2], [0.75, 0, 0.25, 0])
+
+
+def test_inactivity_normalisation():
+    """Normalisation sur les phases d'inactivité : repérées sur le mouvement (mélange de deux
+    gaussiennes), indépendantes de la part d'éveil actif ; modèles anciens = tout l'enregistrement."""
+    from pysleep.analysis import autoscore as A
+    rng = np.random.default_rng(0)
+    n = 6 * 3600
+    active = np.zeros(n, bool)
+    for s in range(0, n, 3600):
+        active[s:s + 1200] = True                  # 1/3 du temps en mouvement, par blocs de 20 min
+    names = ["eeg_1.5Hz", "move", "emg_rms", "theta_delta", "aper_slope", "emg_twitch",
+             "eeg_2.5Hz", "eeg_7.5Hz", "eeg_12.5Hz"]
+    F = rng.normal(size=(n, len(names)))
+    F[:, 1] += np.where(active, 3.0, 0.0)          # mouvement
+    F[:, 0] += np.where(active, 0.0, 2.0)          # delta élevé au repos
+    m = A.inactive_mask(F, names)
+    assert m is not None and abs(m.mean() - 2 / 3) < 0.05 and not m[active].mean() > 0.05
+    Xi = A.finish_features(F, names, norm="inactive")[0]
+    Xa = A.finish_features(F, names, norm="all")[0]
+    assert abs(np.median(Xi[~active, 0])) < 0.1     # référence = le repos
+    assert abs(np.median(Xa[~active, 0])) > 0.2     # tout l'enregistrement : décalé par l'éveil
+    assert J.norm_of({}) == "all" and J.norm_of(J.DEFAULT_RULES) == "inactive"
