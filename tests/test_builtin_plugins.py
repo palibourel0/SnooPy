@@ -13,6 +13,9 @@ from pysleep.plugins import BUILTIN  # noqa: E402
 
 # id -> ([(emplacement, libellé, needs)], modules à importer)
 EXPECTED = {
+    "boris": ([(Menu.TRACK_IMPORT, "Projet BORIS (.boris)…", "recording"),
+               (Menu.TRACK_IMPORT, "Événements BORIS (.csv)…", "recording")],
+              ["project", "project_dialog", "csvrows", "csv_dialog"]),
     "sleepworks": ([(Menu.TRACK_IMPORT, "SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt)…", "recording")],
                    ["reader", "dialog"]),
     "yousleep": ([(Menu.TRACK_IMPORT, "Hypnogramme YouSleep (.json)…", "recording")], ["reader", "dialog"]),
@@ -57,5 +60,5 @@ def test_builtin_plugin(manager, pid):
 
 def test_menu_order(manager):
     """Ordre des entrées = ordre de BUILTIN."""
-    imp = [a.plugin for a in manager.actions_for(Menu.TRACK_IMPORT)]
+    imp = list(dict.fromkeys(a.plugin for a in manager.actions_for(Menu.TRACK_IMPORT)))
     assert imp == [p for p in BUILTIN if p in imp]

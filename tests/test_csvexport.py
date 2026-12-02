@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from pysleep.io.boriscsv import behaviors, import_rows, read_boris_csv
+from pysleep.plugins.boris.csvrows import behaviors, import_rows, read_boris_csv
 from pysleep.io.csvexport import episodes, write_events_csv
 from pysleep.scoring.tracks import EpochTrack, EventTrack, Marker, MarkerTrack, State
 

@@ -290,7 +290,7 @@ def behavior_states(project: Project, kind=None):
     """Éthogramme -> états PySleep (code = rang dans l'éthogramme + 1) : Code -> nom,
     Key -> touche, Color -> couleur, Description, Category. Le Type choisit la piste
     (états -> événements, événements ponctuels -> marqueurs)."""
-    from ..scoring.tracks import State
+    from pysleep.scoring.tracks import State
     return [State(i + 1, b.code, b.key[:1], _color(b.color, i), b.description.strip(), b.category.strip())
             for i, b in enumerate(project.behaviors) if kind is None or b.kind == kind]
 
@@ -308,7 +308,7 @@ def import_boris(rec, project: Project, plan, name="BORIS"):
     """plan : [(Observation, TimeMapper)]. Crée et enregistre (Events/) au plus deux
     pistes : « <name> » (événements = états BORIS) et « <name> markers » (événements
     ponctuels). Renvoie (pistes, stats)."""
-    from .exp import new_event_track, new_marker_track
+    from pysleep.io.exp import new_event_track, new_marker_track
     code = {b.code: i + 1 for i, b in enumerate(project.behaviors)}
     stats = dict(states=0, points=0, outside=0, unmapped=0, unpaired=0)
     ivs, pts = [], []
@@ -348,7 +348,7 @@ def import_boris(rec, project: Project, plan, name="BORIS"):
         states = behavior_states(project, POINT)
         for c in sorted({p[1] for p in pts} - {s.label for s in states}):      # absent de l'éthogramme
             code.setdefault(c, max(code.values(), default=0) + 1)
-            from ..scoring.tracks import State
+            from pysleep.scoring.tracks import State
             states.append(State(code[c], c, "", PALETTE[len(states) % len(PALETTE)]))
         t = new_marker_track(rec, f"{name} markers", states)
         for r, c, com in pts:

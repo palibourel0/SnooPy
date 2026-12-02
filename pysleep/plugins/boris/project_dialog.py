@@ -19,9 +19,9 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QGroupBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QTableWidget,
                                QTableWidgetItem, QVBoxLayout)
 
-from ..io.boris import POINT, STATE, TIME_REFS, TimeMapper, behavior_states, default_ref, read_boris, split_events
-from .i18n import tr
-from .theme import css
+from .project import POINT, STATE, TIME_REFS, TimeMapper, behavior_states, default_ref, read_boris, split_events
+from pysleep.gui.i18n import tr
+from pysleep.gui.theme import css
 
 
 def _dt(rec, r):
@@ -190,7 +190,7 @@ class ImportBorisDialog(QDialog):
 
 def save_ethogram_presets(project, name):
     """Éthogramme -> préréglages d'états (événements : comportements State ; marqueurs : Point)."""
-    from .presets import save_preset, states_to_data
+    from pysleep.gui.presets import save_preset, states_to_data
     saved = []
     for kind, bkind in (("Event", STATE), ("Marker", POINT)):
         st = behavior_states(project, bkind)
@@ -203,7 +203,7 @@ def save_ethogram_presets(project, name):
 def import_boris_dialog(sc, parent=None):
     """Point d'entrée du menu : choisir le .boris, régler l'import, créer les pistes."""
     from PySide6.QtWidgets import QFileDialog
-    from ..io.boris import import_boris
+    from .project import import_boris
     rec = sc.ctx.rec
     if rec is None:
         return []

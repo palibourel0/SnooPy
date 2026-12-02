@@ -9,10 +9,10 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHeaderView, QLabel,
                                QLineEdit, QMessageBox, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
-from ..io.boriscsv import behaviors, import_rows, merge_boris_csv, read_boris_csv
-from ..scoring.tracks import EventTrack, MarkerTrack
-from .i18n import tr
-from .theme import css
+from .csvrows import behaviors, import_rows, merge_boris_csv, read_boris_csv
+from pysleep.scoring.tracks import EventTrack, MarkerTrack
+from pysleep.gui.i18n import tr
+from pysleep.gui.theme import css
 
 
 class BorisCsvDialog(QDialog):
@@ -105,7 +105,7 @@ class BorisCsvDialog(QDialog):
         self.resize(760, 520)
 
     def _ok(self):
-        from ..io.exp import new_event_track, new_marker_track
+        from pysleep.io.exp import new_event_track, new_marker_track
         keep = {(self.bs[i][0], self.bs[i][1]) for i in range(self.table.rowCount())
                 if self.table.item(i, 0).checkState() == Qt.Checked}
         rec, sc = self.rec, self.sc

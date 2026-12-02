@@ -1,7 +1,7 @@
 """Import du CSV d'événements BORIS (heures absolues corrigées)."""
 from datetime import datetime, timedelta, timezone
 
-from pysleep.io.boriscsv import behaviors, import_rows, merge_boris_csv, read_boris_csv, read_many
+from pysleep.plugins.boris.csvrows import behaviors, import_rows, merge_boris_csv, read_boris_csv, read_many
 from pysleep.scoring.tracks import EventTrack, MarkerTrack, State
 
 TZ = timezone(timedelta(hours=1))
