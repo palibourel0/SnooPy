@@ -1,73 +1,166 @@
 # SnooPy
 
-Visualisation et scorage d'enregistrements longs (EXP v2, EDF) : lecture sans
-chargement en RAM, défilement fluide de la seconde à plusieurs jours, filtres,
-temps-fréquence (MTT, Welch, ondelettes, superlets), scorage multi-pistes,
-navigateur avec lignes d'aperçu, quantification des états avec export pour R.
-Réécriture Python de SlipAnalysis (MATLAB).
+Desktop tool to visualize, process and score long physiological, brain and behavioral
+recordings: EEG/EMG, accelerometers, video. Manual and automatic sleep scoring, event
+detection, spectral analysis, plugins.
 
-**Manuel d'utilisation : [docs/MANUAL.pdf](docs/MANUAL.pdf)** (source :
-[docs/MANUAL.md](docs/MANUAL.md) ; aussi dans SnooPy : Aide ▸ Manuel d'utilisation).
+- **Long recordings**: files are read from disk without loading them into RAM; smooth
+  scrolling from one second to several days.
+- **Signals**: filters and processing chains per channel, time-frequency (MTT, Welch,
+  wavelets, superlets), band power, rates, accelerometer angles and VeDBA, physical units.
+- **Scoring**: multi-track hypnograms, events and markers; hypnogram editing; automatic
+  sleep scoring (random forest + HMM), micro-arousal and activity detection; comparison of
+  scorings (agreement matrices, kappa, F1).
+- **Navigator** with overview rows (time-frequency, curves, hypnograms) over the whole recording.
+- **Analysis**: state quantification with tidy export for R, state spectra.
+- **Video** synchronized with the signals.
+- **Plugins**: readers, importers / exporters, channel processing, analyses and tools.
 
-## Installation sur un nouveau PC
+Input formats: `.exp` + raw `.bin` files, EDF / EDF+, Phynitty / Oneiros loggers (see
+[Data format](#data-format) below).
 
-1. **Miniforge** (Python + conda) : <https://conda-forge.org/download/> — installation
-   « pour l'utilisateur » (dossier par défaut `%LOCALAPPDATA%\miniforge3` ou `%USERPROFILE%\miniforge3`).
-2. **Récupérer le code** :
+**User manual: [docs/MANUAL_en.pdf](docs/MANUAL_en.pdf)** (French:
+[docs/MANUAL.pdf](docs/MANUAL.pdf); also in SnooPy: Help ▸ User manual). The interface is
+available in English and French.
+
+## Data format
+
+SnooPy never loads, copies, moves or modifies the raw data: `.bin` files and videos are read
+in place (memory-mapped). Full specification: [docs/FORMAT.md](docs/FORMAT.md).
+
+### Raw signals: `.bin` files
+
+A `.bin` file is a plain stream of samples, **interleaved by channel** and **little-endian**:
+
+```
+s0c0 s0c1 … s0cN-1  s1c0 s1c1 … s1cN-1  …      (s = sample, c = channel)
+```
+
+- Sample types: `int16`, `uint16`, `int24`, `uint24`, `int32`, `uint32`, `float32`.
+- Optional header of `HeaderOffset` bytes, skipped.
+- One recording may span many `.bin` files (sequences, days); each file has its own start
+  time, and its duration follows from its size.
+- Several **acquisition groups** can run side by side, one per sampling rate or logger
+  (e.g. electrophysiology at 256 Hz and accelerometer at 100 Hz), each with its own `.bin` files.
+
+Conversion to physical units, per channel:
+
+```
+phys = ((ADC − AdcZero) × AcquisitionRangeMax / 2^bits − Offset) / Gain
+```
+
+with `bits` = 16, 24 or 32 depending on the type; for `float32`: `phys = (value − Offset) / Gain`.
+
+### The `.exp` file
+
+An `.exp` file is a small **XML** (UTF-8) description of one recording. It points to the
+`.bin` files and says how to read them:
+
+```xml
+<Animal>
+  <FormatVersion>3</FormatVersion>
+  <Id>3f2a…</Id>                          <!-- unique id, owner of the scoring tracks -->
+  <Name>Rat1</Name>
+  <UtcOffset>+01:00</UtcOffset>           <!-- time zone of all the times -->
+  <AcquisitionGroups>
+    <Group>                               <!-- one group = one sampling rate -->
+      <Name>Ephy</Name>
+      <Format>bin</Format>
+      <SamplingRate>256</SamplingRate>
+      <AcquisitionType>int16</AcquisitionType>
+      <NbChan>4</NbChan>                  <!-- number of interleaved channels in the .bin -->
+      <HeaderOffset>0</HeaderOffset>
+      <Files>
+        <FileDir>Bin</FileDir>            <!-- relative to the .exp (or absolute / UNC) -->
+        <File><FileName>Rat1_Ephy_2026-01-24_11-50-00-566.bin</FileName>
+              <TStart>2026-01-24T11:50:00.566+01:00</TStart></File>
+      </Files>
+      <Channels>                          <!-- in column order -->
+        <Channel>
+          <Name>EEG</Name><Unit>V</Unit>
+          <Offset>0</Offset><Gain>1</Gain>
+          <AcquisitionRangeMax>0.0128</AcquisitionRangeMax>   <!-- full range -->
+          <AdcZero>0</AdcZero>
+        </Channel>
+      </Channels>
+    </Group>
+  </AcquisitionGroups>
+  <VideoGroups>…</VideoGroups>            <!-- optional: one group per camera -->
+  <GpsTracks>…</GpsTracks>                <!-- optional: GPS CSV files -->
+</Animal>
+```
+
+Times are ISO 8601 with milliseconds and UTC offset. Groups and files can be shifted in time
+(`TimeShift`) to resynchronize loggers or videos, while the original times are kept.
+
+**Creating an `.exp`**: File ▸ Import signals reads Phynitty / Oneiros loggers. Their `.bin`
+files are named `<prefix>_<Group>_<YYYY-MM-DD_hh-mm-ss-mmm>.bin`, where the group is `Ephy`,
+`Aux`, `Imu` or `Oxym` and the prefix is optional. The configuration comes from the app's
+`.cfg` file or the logger's `CFG_<date>.csv`. For any other logger, write the `.exp` by hand
+from the example above, or add a reader plugin. EDF files open directly, without an `.exp`.
+Older `.exp` versions are still read: a v1 file is never modified (SnooPy offers to write a
+v3 file next to it), a v2 file is migrated to v3 on the first save, with a `.v2.bak` copy.
+
+### Files written by SnooPy
+
+```
+Rat1/
+├── Rat1.exp                     recording description (above)
+├── Rat1.pysleep                 analysis: displayed channels, processing, groups, navigator (JSON)
+├── Events/                      scoring: one self-describing file per track
+│   ├── Rat1_Hypnogram.epochs.tsv    (+ its binary .H files)
+│   ├── Rat1_Breathing.events.tsv
+│   └── Rat1_Stims.markers.tsv
+└── Bin/ …                       raw data, never modified
+```
+
+Scoring tracks are UTF-8 TSV files: `#` header lines describe the track and its states
+(code, label, key, color), followed by one row per event (start and end in seconds) or marker.
+Hypnograms list binary `.H` files holding the state codes at a fixed rate, on an epoch grid
+anchored at midnight.
+Deleting the `.pysleep` only loses the display settings, never the scoring.
+
+## Installation
+
+1. **Miniforge** (Python + conda): <https://conda-forge.org/download/>, installed "for the
+   current user" (default folder `%LOCALAPPDATA%\miniforge3` or `%USERPROFILE%\miniforge3`).
+2. **Get the code**:
    ```bash
-   git clone <adresse-du-dépôt> SnooPy
+   git clone https://github.com/palibourel0/SnooPy SnooPy
    cd SnooPy
    ```
-3. **Créer l'environnement** (Miniforge Prompt, dans le dossier du projet) :
+3. **Create the environment** (Miniforge Prompt, in the project folder):
    ```bash
    conda env create -f environment.yml
    ```
-4. **Lancer** : double-clic sur `SnooPy.bat` (ou glisser un `.exp` / `.edf` dessus).
-   Le script trouve tout seul l'environnement `pysleep` de Miniforge / Miniconda / Anaconda ;
-   sinon, indiquer son Python : `set SNOOPY_PYTHON=C:\...\envs\pysleep\python.exe`.
+4. **Run**: double-click `SnooPy.bat` (or drop an `.exp` / `.edf` file on it).
+   The script finds the `pysleep` environment of Miniforge / Miniconda / Anaconda by itself;
+   otherwise, set its Python: `set SNOOPY_PYTHON=C:\...\envs\pysleep\python.exe`.
+   From a terminal: `python -m snoopy [recording.exp]`.
 
-## Travailler sur plusieurs PC
+## Standalone version (no Python needed)
 
-```bash
-git pull                     # avant de commencer : récupérer les changements
-git add -A
-git commit -m "..."          # après une séance de travail
-git push
-```
-
-Après un `git pull` qui modifie `environment.yml` :
-```bash
-conda env update -f environment.yml --prune
-```
-
-**Ce qui n'est pas dans Git** (voir `.gitignore`) :
-- les **données** (`Exemple/`, `.bin`, `.edf`, vidéos) : à garder sur un disque réseau ou un
-  dossier synchronisé. Le scorage (dossier `Events/`) et l'analyse (`*.pysleep`) sont à
-  côté des données et voyagent avec elles (voir [docs/FORMAT.md](docs/FORMAT.md)) ;
-- `_ref/` : dépôts MATLAB de référence (SlipAnalysis), à cloner à part si besoin ;
-- les **réglages de SnooPy** (préréglages de filtres / états, espaces de travail, couleurs
-  de groupes, unités) : stockés dans le registre Windows de chaque PC. Pour les
-  transporter : exporter / importer les préréglages (`.psfilters`, `.psstates`, `.psworkspace`).
-
-Le cache des index multi-échelles (`%LOCALAPPDATA%\PySleep\cache`) est recréé
-automatiquement sur chaque PC à la première ouverture d'un enregistrement.
-
-## Version autonome (sans Python sur le poste)
-
-`Build_SnooPy.bat` construit `dist\SnooPy-<version>\SnooPy.exe` et l'archive
-`dist\SnooPy-<version>-win64.zip` (à décompresser sur un autre PC). Il faut PyInstaller dans
-l'environnement :
+`Build_SnooPy.bat` builds `dist\SnooPy-<version>\SnooPy.exe` and the archive
+`dist\SnooPy-<version>-win64.zip` (unzip it on another PC). PyInstaller is needed in the
+environment:
 
 ```bash
 conda install -n pysleep -c conda-forge pyinstaller
 ```
 
-La version est dans `snoopy/__init__.py` (`__version__`). Vérifier une version construite
-(sans fenêtre, écrit un rapport OK / ERREUR) :
+The version is in `snoopy/__init__.py` (`__version__`). To check a build (no window, writes
+an OK / ERROR report):
 
 ```bash
-dist\SnooPy-0.9.5\SnooPy.exe --selftest chemin\vers\enregistrement.exp rapport.txt
+dist\SnooPy-0.9.5\SnooPy.exe --selftest path\to\recording.exp report.txt
 ```
+
+## Plugins
+
+New tools, importers / exporters, channel processing and analyses are plugins. Guide:
+[docs/PLUGINS.md](docs/PLUGINS.md), template: [docs/plugin_template/](docs/plugin_template/).
+User plugins go in `%APPDATA%\SnooPy\plugins` (or a folder in `SNOOPY_PLUGIN_PATH`);
+Tools ▸ Plugins lists them.
 
 ## Tests
 
@@ -76,18 +169,23 @@ conda activate pysleep
 python -m pytest -q tests
 ```
 
-Les scripts `tools/gui_*.py` testent l'interface hors écran sur de vraies données :
-`python tools/gui_live.py <fichier.exp> <dossier de sortie>`. Ils ne modifient pas les
-fichiers de données (les fichiers `*.pysleep` touchés sont restaurés).
+The `tools/gui_*.py` scripts test the interface off-screen on real data:
+`python tools/gui_live.py <file.exp> <output folder>`. They do not modify the data files
+(any `*.pysleep` file touched is restored).
 
-## Organisation du code
+## Code layout
 
-| Dossier | Contenu |
+| Folder | Content |
 |---|---|
-| `snoopy/io` | lecture EXP (v1 / v2), EDF, `.bin` en memmap, import Phynitty, conversion v1 → v2 |
-| `snoopy/core` | index multi-échelles (pyramide min/max), voies dérivées et filtres, moteur spectral |
-| `snoopy/scoring` | pistes Epoch / Event / Marker |
-| `snoopy/analysis` | quantification des états (épisodes, latences, cosinor, export tidy) |
-| `snoopy/gui` | interface (Qt / pyqtgraph) : vue des voies, navigateur, panneaux, dialogues |
-| `docs` | format EXP v2 |
-| `tests`, `tools` | tests unitaires, tests d'interface hors écran |
+| `snoopy/io` | `.exp` (v1 to v3) and EDF reading, memory-mapped `.bin`, migration of older versions |
+| `snoopy/core` | multi-scale index (min/max pyramid), derived channels and filters, spectral engine |
+| `snoopy/scoring` | Epoch / Event / Marker tracks, hypnogram editing |
+| `snoopy/gui` | interface (Qt / pyqtgraph): channel view, navigator, panels, dialogs |
+| `snoopy/plugin.py` | public plugin API |
+| `snoopy/plugins` | built-in plugins: automatic scoring, micro-arousals, activity, scoring comparison, quantification, state spectra, IMU calibration, Phynitty and SleepWorks import, GPS, video generation… |
+| `docs` | user manual, EXP v2 file format, plugin guide |
+| `tests`, `tools` | unit tests, off-screen interface tests, scripts |
+
+## License
+
+GNU General Public License v3.0, see [LICENSE](LICENSE).
