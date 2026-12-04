@@ -150,13 +150,13 @@ class SettingsDialog(QDialog):
         """Préfixe d'affichage par défaut de chaque unité (V, g, T, et celles des voies de
         l'enregistrement ouvert) ; une voie peut avoir le sien (clic droit ▸ Unité)."""
         from PySide6.QtWidgets import QGridLayout
-        from .display import PREFIX_CHOICES, default_prefix, prefixable, unit_base
+        from .display import PREFIX_CHOICES, default_prefix, parse_unit
         units = ["V", "g", "T"]
         ctx = getattr(self.parent(), "ctx", None)
         rec = getattr(ctx, "rec", None)
         for c in (rec.channels if rec is not None else []):
-            b = unit_base(c.unit)[0]
-            if prefixable(b) and b not in units:
+            b = parse_unit(c.unit)[0]                   # mV, uV, v -> V ; G -> g
+            if b is not None and b not in units:
                 units.append(b)
         w = QWidget()
         g = QGridLayout(w)

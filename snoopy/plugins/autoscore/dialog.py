@@ -4,8 +4,9 @@ puis scorage (résolution 1 s) d'autres animaux. Fenêtre non modale à onglets 
   * Apprentissage : enregistrements scorés, piste de référence, période apprise, états ;
     ou un modèle enregistré (.psmodel) ;
   * Animaux à scorer : fichiers et sortie (nouvelles pistes ou nouveau fichier _autoscored) ;
-  * Voies : EEG (une ou plusieurs), EMG, accéléromètre X / Y / Z, par enregistrement ;
-  * Règles : fenêtre spectrale, arbres, lissage ;
+  * Voies : EEG (une ou plusieurs), EMG, accéléromètre X / Y / Z, PPG, par enregistrement ;
+  * Règles : normalisation, éveil calme, lissage HMM, notch, pouls, rééchantillonnage (le reste est
+    fixe : chaîne commune, snoopy/core/vigilance.py) ;
   * Rapport : déroulement, concordance (kappa) sur les heures scorées non apprises.
 
 Les calculs tournent dans un fil séparé ; les données ne sont jamais modifiées : le
@@ -27,6 +28,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from . import job as J
+from snoopy.core import vigilance as V
+from snoopy.core.vigilance import NORM_TIP
 from snoopy.gui.i18n import tr
 from snoopy.gui.theme import css
 
@@ -131,7 +134,8 @@ class FilesChannelsMixin:
     """Liste d'enregistrements (.exp) et tableau des voies (EEG / EMG / accéléromètre),
     partagés par les outils de scorage automatique et de détection des micro-éveils.
     Attend : self.ctx, self.st, self.entries, self.train_paths, self.score_paths,
-    self._refresh_all() ; le tableau des voies est self.t_ch."""
+    self._refresh_all() ; le tableau des voies est self.t_ch. CHAN_PPG : colonne PPG (pouls)."""
+    CHAN_PPG = False
 
     # ------------------------------------------------------------------ fichiers
     def _entry(self, path):
@@ -209,12 +213,17 @@ class FilesChannelsMixin:
         w = QWidget()
         v = QVBoxLayout(w)
         lab = QLabel(tr("Voies utilisées pour chaque enregistrement (proposées d'après leur nom : eeg…, emg…, "
-                        "accX/Y/Z…). Plusieurs voies EEG : leurs spectres sont moyennés. Sans accéléromètre "
-                        "pour un des enregistrements appris, le modèle n'utilise pas l'accéléromètre."))
+                        "accX/Y/Z…, ppg…). Chaque voie EEG garde ses propres mesures : un modèle demande le "
+                        "même nombre de voies EEG, dans le même ordre. Sans accéléromètre (ou sans PPG) pour un "
+                        "des enregistrements appris, le modèle ne s'en sert pas.") if self.CHAN_PPG else
+                    tr("Voies utilisées pour chaque enregistrement (proposées d'après leur nom : eeg…, emg…, "
+                       "accX/Y/Z…). Plusieurs voies EEG : leurs spectres sont moyennés. Sans accéléromètre "
+                       "pour un des enregistrements appris, le modèle n'utilise pas l'accéléromètre."))
         lab.setWordWrap(True)
         v.addWidget(lab)
-        self.t_ch = QTableWidget(0, 6)
-        self.t_ch.setHorizontalHeaderLabels([tr("Fichier"), "EEG", "EMG", "Acc X", "Acc Y", "Acc Z"])
+        heads = [tr("Fichier"), "EEG", "EMG", "Acc X", "Acc Y", "Acc Z"] + (["PPG"] if self.CHAN_PPG else [])
+        self.t_ch = QTableWidget(0, len(heads))
+        self.t_ch.setHorizontalHeaderLabels(heads)
         self.t_ch.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.t_ch.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.t_ch.verticalHeader().setVisible(False)
@@ -241,12 +250,13 @@ class FilesChannelsMixin:
             it.setFlags(it.flags() & ~Qt.ItemIsEditable)
             t.setItem(r, 0, it)
             t.setCellWidget(r, 1, self._eeg_button(e))
-            for c, role in ((2, "emg"), (3, 0), (4, 1), (5, 2)):
+            for c, role in ((2, "emg"), (3, 0), (4, 1), (5, 2)) + (((6, "ppg"),) if self.CHAN_PPG else ()):
                 cb = QComboBox()
                 cb.addItem(tr("(aucune)") if c > 2 else "", "")
                 for n in e.channels:
                     cb.addItem(n, n)
-                cur = e.cmap.emg if role == "emg" else (e.cmap.acc[role] if len(e.cmap.acc) == 3 else "")
+                cur = (e.cmap.emg if role == "emg" else e.cmap.ppg if role == "ppg" else
+                       (e.cmap.acc[role] if len(e.cmap.acc) == 3 else ""))
                 cb.setCurrentIndex(max(0, cb.findData(cur)))
                 cb.currentIndexChanged.connect(lambda _i, e=e, role=role, cb=cb: self._set_role(e, role, cb.currentData()))
                 t.setCellWidget(r, c, cb)
@@ -281,6 +291,8 @@ class FilesChannelsMixin:
     def _set_role(e, role, name):
         if role == "emg":
             e.cmap.emg = name or ""
+        elif role == "ppg":
+            e.cmap.ppg = name or ""
         else:
             acc = list(e.cmap.acc) if len(e.cmap.acc) == 3 else ["", "", ""]
             acc[role] = name or ""
@@ -297,9 +309,9 @@ class FilesChannelsMixin:
         for p in paths:
             e = self.entries[p]
             names = set(e.channels)
-            want = src.eeg + [src.emg] + list(src.acc)
+            want = src.eeg + [src.emg] + list(src.acc) + [src.ppg]
             if all(n in names for n in want if n):
-                e.cmap = J.ChannelMap(list(src.eeg), src.emg, list(src.acc))
+                e.cmap = src.copy()
             else:
                 miss.append(e.name)
         self._fill_chans()
@@ -309,6 +321,7 @@ class FilesChannelsMixin:
 
 
 class AutoScoreDialog(FilesChannelsMixin, QDialog):
+    CHAN_PPG = True
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
         self.ctx, self.mw = ctx, parent
@@ -436,7 +449,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         new = self.r_new.isChecked()
         self.train_box.setEnabled(new)
         self.b_train.setEnabled(new)
-        for wdg in (self.win, self.trees, self.norm, self.qw):      # fixés par le modèle chargé
+        for wdg in (self.norm, self.qw, self.notch, self.pulse_min, self.pulse_max, self.resample,
+                    self.resample_hz):                              # fixés par le modèle chargé
             wdg.setEnabled(new)
         if hasattr(self, "rules_hint"):
             self._activity_enabled()
@@ -550,30 +564,19 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         outer.addLayout(f)
         outer.addStretch(1)                     # le texte d'aide ne s'étire pas en hauteur
         r = self.rules
-        self.win = QDoubleSpinBox()
-        self.win.setRange(1.0, 10.0)
-        self.win.setDecimals(1)
-        self.win.setSuffix(" s")
-        self.win.setValue(float(r["win"]))
-        self.win.setToolTip(tr("Fenêtre du spectre centrée sur chaque seconde. Courte : épisodes brefs mieux "
-                               "vus ; longue : spectre plus stable."))
-        f.addRow(tr("Fenêtre spectrale"), self.win)
-        self.trees = QSpinBox()
-        self.trees.setRange(50, 2000)
-        self.trees.setSingleStep(50)
-        self.trees.setValue(int(r["n_trees"]))
-        f.addRow(tr("Arbres (forêt aléatoire)"), self.trees)
+        note = QLabel(tr("Mesures, fenêtre (2 s), pas (1 s), filtres (EEG passe-haut 0,3 Hz, EMG passe-haut "
+                         "10 Hz), contexte (±5 s, ±30 s) et forêt aléatoire (400 arbres) : fixes, communs au "
+                         "scorage non supervisé (manuel § 10.4)."))
+        note.setWordWrap(True)
+        note.setStyleSheet(css("color:#7f88b5;"))
+        f.addRow(note)
         self.norm = QComboBox()
         for k, lab in (("inactive", "Phases d'inactivité (automatique)"), ("activity", "Piste d'activité"),
                        ("all", "Tout l'enregistrement")):
             self.norm.addItem(tr(lab), k)
         self.norm.setCurrentIndex(max(0, self.norm.findData(r.get("norm", "inactive"))))
-        self.norm.setToolTip(tr("Référence de la normalisation de chaque mesure (médiane / écart interquartile) "
-                                "par enregistrement. Phases d'inactivité (automatique) : immobilité repérée sur "
-                                "l'accéléromètre (sinon l'EMG). Piste d'activité : secondes sans mouvement d'après "
-                                "la piste d'événements (Outils ▸ Détection de l'activité), lissée. Tout "
-                                "l'enregistrement : versions précédentes. Fixé à l'apprentissage du modèle."))
-        f.addRow(tr("Normalisation"), self.norm)
+        self.norm.setToolTip(tr(NORM_TIP) + " " + tr("Fixé à l'apprentissage du modèle."))
+        f.addRow(tr("Normalisation de l'EEG"), self.norm)
         self.act_track = QLineEdit(str(r.get("activity_track", J.DEFAULT_RULES["activity_track"])))
         self.act_track.setToolTip(tr("Nom de la piste d'événements de mouvement de chaque enregistrement "
                                      "(Outils ▸ Détection de l'activité) : normalisation « Piste d'activité » "
@@ -622,6 +625,27 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                                     "moins de changements d'état, épisodes brefs effacés. Aucune transition "
                                     "n'est interdite."))
         f.addRow(tr("Lissage temporel"), self.strength)
+        self.notch = QComboBox()
+        for v in V.NOTCH_CHOICES:
+            self.notch.addItem(tr("aucun") if not v else f"{v} Hz", v)
+        self.notch.setToolTip(tr("Filtre du secteur sur l'EEG (en plus du passe-haut 0,3 Hz, toujours appliqué). "
+                                 "Fixé à l'apprentissage du modèle."))
+        f.addRow(tr("Notch EEG"), self.notch)
+        self.pulse_min = QDoubleSpinBox(minimum=5.0, maximum=2000.0, decimals=0)
+        self.pulse_max = QDoubleSpinBox(minimum=5.0, maximum=2000.0, decimals=0)
+        self.pulse_min.setToolTip(tr("Pouls le plus lent attendu (battements par minute) ; voie PPG seulement"))
+        self.pulse_max.setToolTip(tr("Pouls le plus rapide attendu (battements par minute) ; voie PPG seulement"))
+        ph = QHBoxLayout()
+        ph.addWidget(self.pulse_min)
+        ph.addWidget(QLabel("–"))
+        ph.addWidget(self.pulse_max)
+        f.addRow(tr("Pouls attendu (bpm)"), ph)
+        self.resample = QCheckBox(tr("Rééchantillonner toutes les voies (plus rapide, perd les hautes fréquences)"))
+        self.resample_hz = QDoubleSpinBox(minimum=32.0, maximum=20000.0, decimals=0, suffix=" Hz", value=256.0)
+        self.resample.toggled.connect(self.resample_hz.setEnabled)
+        f.addRow(self.resample)
+        f.addRow(tr("Fréquence commune"), self.resample_hz)
+        self._set_signal_rules(r)
         b = QPushButton(tr("Valeurs par défaut"))
         b.clicked.connect(self._default_rules)
         f.addRow("", b)
@@ -634,12 +658,23 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
 
     def _default_rules(self):
         d = J.DEFAULT_RULES
-        self.win.setValue(d["win"])
-        self.trees.setValue(d["n_trees"])
         self.strength.setValue(d["strength"])
+        self._set_signal_rules(d)
         self.norm.setCurrentIndex(max(0, self.norm.findData(d["norm"])))
         self.qw.setCurrentIndex(max(0, self.qw.findData(d["qw"])))
         self._set_activity_rules(d)
+
+    def _set_signal_rules(self, r):
+        d = J.DEFAULT_RULES
+        self.notch.setCurrentIndex(max(0, self.notch.findData(int(r.get("notch", d["notch"]) or 0))))
+        pmin, pmax = r.get("pulse", d["pulse"])
+        self.pulse_min.setValue(float(pmin))
+        self.pulse_max.setValue(float(pmax))
+        rs = r.get("resample", d["resample"])
+        self.resample.setChecked(bool(rs))
+        if rs:
+            self.resample_hz.setValue(float(rs))
+        self.resample_hz.setEnabled(bool(rs))
 
     def _set_activity_rules(self, r):
         d = J.DEFAULT_RULES
@@ -659,9 +694,9 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.qw_active.setEnabled(q)
         why = []
         if not new:
-            why.append(tr("Modèle chargé : fenêtre spectrale, arbres, normalisation, éveil calme et lissage de "
-                          "l'activité sont ceux de son apprentissage (pour les changer : entraîner un nouveau "
-                          "modèle)."))
+            why.append(tr("Modèle chargé : normalisation, éveil calme, lissage de l'activité, notch, pouls et "
+                          "rééchantillonnage sont ceux de son apprentissage (pour les changer : entraîner un "
+                          "nouveau modèle)."))
         if not (a or q):
             why.append(tr("Piste d'activité et lissage : seulement avec la normalisation « Piste d'activité » ou "
                           "l'éveil calme « 3 états + piste d'activité »."))
@@ -679,11 +714,14 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         return _checked(self.cls_list)
 
     def _read_rules(self):
-        r = {"win": self.win.value(), "n_trees": self.trees.value(), "strength": self.strength.value(),
+        pmin = self.pulse_min.value()
+        r = {"n_trees": J.DEFAULT_RULES["n_trees"], "strength": self.strength.value(),
              "norm": self.norm.currentData(), "qw": self.qw.currentData(),
              "activity_track": self.act_track.text().strip() or J.DEFAULT_RULES["activity_track"],
              "activity_smooth_s": self.act_smooth.value(), "qw_epoch_s": self.qw_epoch.value(),
-             "qw_active_s": self.qw_active.value(), "emg_hp": J.DEFAULT_RULES["emg_hp"]}
+             "qw_active_s": self.qw_active.value(), "pulse": [pmin, max(self.pulse_max.value(), pmin + 1)],
+             "notch": int(self.notch.currentData() or 0),
+             "resample": self.resample_hz.value() if self.resample.isChecked() else None}
         self.rules = r
         self.st.setValue("autoscore/rules", json.dumps(r))
         return r
@@ -705,7 +743,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         i = m.info
         txt = (f"{tr('Modèle')} : {', '.join(m.classes)} | {tr('appris sur')} {i.get('hours', 0):.1f} h, "
                f"{i.get('n_files', 0)} {tr('enregistrement(s)')} | {tr('accéléromètre')} : "
-               f"{tr('oui') if m.has_acc else tr('non')} | {tr('fenêtre')} {m.rules['win']:g} s")
+               f"{tr('oui') if m.has_acc else tr('non')} | PPG : {tr('oui') if getattr(m, 'has_ppg', False) else tr('non')}"
+               f" | EEG : {sum(1 for n in m.names if n.endswith(' 0.5Hz'))}")
         if J.norm_of(m.rules) == "activity":
             txt += f" | {tr('normalisation')} : {m.rules.get('activity_track', 'Activity')} " \
                    f"({tr('lissage')} {float(m.rules.get('activity_smooth_s', 10)):g} s)"
@@ -732,9 +771,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         m.info["path"] = p
         self.model = m
         r = m.rules
-        self.win.setValue(r["win"])
-        self.trees.setValue(r["n_trees"])
         self.strength.setValue(r["strength"])
+        self._set_signal_rules(r)
         self.norm.setCurrentIndex(max(0, self.norm.findData(J.norm_of(r))))
         self.qw.setCurrentIndex(max(0, self.qw.findData(J.qw_of(r))))
         self._set_activity_rules(r)
@@ -753,12 +791,9 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             return
         if not p.lower().endswith(J.MODEL_EXT):
             p += J.MODEL_EXT
-        self.model.rules = self._read_rules() | {"win": self.model.rules["win"], "n_trees": self.model.rules["n_trees"],
-                                                 "norm": J.norm_of(self.model.rules),
-                                                 "qw": J.qw_of(self.model.rules),
-                                                 "emg_hp": J.emg_hp_of(self.model.rules),
-                                                 "activity_smooth_s": self.model.rules.get("activity_smooth_s",
-                                                                                           J.DEFAULT_RULES["activity_smooth_s"])}
+        mr = self.model.rules
+        self.model.rules = self._read_rules() | {k: mr.get(k, J.DEFAULT_RULES[k]) for k in J.FIXED_RULES} | {
+            "norm": J.norm_of(mr), "qw": J.qw_of(mr)}
         self.model.save(p)
         self.st.setValue("autoscore/model_dir", os.path.dirname(p))
         self.model.info["path"] = p
@@ -798,7 +833,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                 act = self._activity_ref(e, eff)
                 if act is False:
                     return
-                jobs.append((p, J.ChannelMap(list(e.cmap.eeg), e.cmap.emg, list(e.cmap.acc)), e.is_open,
+                jobs.append((p, e.cmap.copy(), e.is_open,
                              e.ref if self.copy_ref.isChecked() else None, act))
         out = dict(mode=self.out.currentData(), name=self.track_name.text().strip() or J.TRACK_NAME,
                    density=self.conf.isChecked())
@@ -814,10 +849,14 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                 m.rules.update({k: v for k, v in rules.items() if k not in J.FIXED_RULES})
             results = []
             for i, (p, cmap, is_open, ref, act) in enumerate(jobs):
-                X, names = self._features(w, p, cmap, m.rules["win"], cache, m.has_acc, i, len(jobs),
-                                          norm=J.norm_of(m.rules), act=act, emg_hp=J.emg_hp_of(m.rules))
+                X, names = self._features(w, p, cmap, m.rules, cache, m.has_acc, getattr(m, "has_ppg", False),
+                                          i, len(jobs), act=act)
                 if list(names) != list(m.names):
-                    raise ValueError(f"{os.path.basename(p)} : descripteurs incompatibles avec le modèle")
+                    n_eeg = sum(1 for n in m.names if n.endswith(" 0.5Hz"))
+                    raise ValueError(f"{os.path.basename(p)} : " + tr("voies incompatibles avec le modèle") +
+                                     f" ({tr('attendu')} : {n_eeg} EEG, EMG"
+                                     f"{', ' + tr('accéléromètre') if m.has_acc else ''}"
+                                     f"{', PPG' if getattr(m, 'has_ppg', False) else ''})")
                 pred, _conf, post = m.predict(X, full=True, ref=act)
                 post = post if out["density"] else None
                 share = ", ".join(f"{c} {np.mean(pred == k):.0%}" for k, c in enumerate(m.classes))
@@ -852,8 +891,10 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
     def _train_key(self):
         return (tuple(self.train_paths), tuple(self.entries[p].ref for p in self.train_paths),
                 tuple(self.entries[p].cmap.key() for p in self.train_paths), self.period.currentData(),
-                self.hours.value(), tuple(_checked(self.cls_list)), self.win.value(), self.trees.value(),
-                self.norm.currentData(), self.qw.currentData(), self.act_track.text().strip(), self.act_smooth.value())
+                self.hours.value(), tuple(_checked(self.cls_list)), self.norm.currentData(), self.qw.currentData(),
+                self.act_track.text().strip(), self.act_smooth.value(), self.notch.currentData(),
+                self.pulse_min.value(), self.pulse_max.value(),
+                self.resample_hz.value() if self.resample.isChecked() else None)
 
     def _train_spec(self, rules):
         """Étiquettes (lues ici, dans le fil de l'interface : la piste de l'enregistrement ouvert
@@ -876,7 +917,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                     continue
                 y = J.track_labels(tk, e.n_sec, classes)
                 m = J.train_mask(y, self.period.currentData(), self.hours.value(), sleep)
-                items.append((p, J.ChannelMap(list(e.cmap.eeg), e.cmap.emg, list(e.cmap.acc)), y, m))
+                items.append((p, e.cmap.copy(), y, m))
             if not items:
                 QMessageBox.information(self, self.windowTitle(), tr("Aucune piste de référence."))
                 return None
@@ -912,36 +953,45 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             QMessageBox.information(self, self.windowTitle(), f"{e.name} : {ex}")
             return False
 
-    def _features(self, w, path, cmap, win, cache, use_acc, i=0, n=1, norm="inactive", act=None, emg_hp=10.0):
+    def _features(self, w, path, cmap, rules, cache, use_acc, use_ppg, i=0, n=1, act=None):
         from . import scorer as A
         from snoopy.io.exp import load_exp
+        norm = J.norm_of(rules)
         inact = act["inactive"] if (norm == "activity" and act is not None) else None
-        key = (path, cmap.key() if use_acc else cmap.key()[:2], float(win), norm,
-               None if inact is None else hash(inact.tobytes()), float(emg_hp))
+        sig = tuple((k, json.dumps(rules.get(k, J.DEFAULT_RULES.get(k)))) for k in ("pulse", "notch", "resample"))
+        key = (path, cmap.key()[:2] + ((cmap.key()[2],) if use_acc else ()) + ((cmap.key()[3],) if use_ppg else ()),
+               norm, None if inact is None else hash(inact.tobytes()), sig)
         if key in cache:
             return cache[key]                       # (X, noms)
         rec = load_exp(path)                        # copie à part : lecture dans ce fil
         eeg, emg, acc = cmap.resolve(rec)
         if use_acc and acc is None:
             raise ValueError(f"{os.path.basename(path)} : " + tr("voies de l'accéléromètre non choisies"))
+        ppg = cmap.ppg_channel(rec) if use_ppg else None
+        if use_ppg and ppg is None:
+            raise ValueError(f"{os.path.basename(path)} : " + tr("voie PPG non choisie"))
         w.log.emit(f"{tr('Descripteurs')} : {os.path.basename(path)} ({rec.duration / 3600:.1f} h)…")
-        X, names = A.features(rec, win=win, chans=(eeg, emg, acc if use_acc else None), cancel=w.cancel, norm=norm,
-                              emg_hp=emg_hp,
-                              ref=inact, progress=lambda f: w.progress.emit((i + f) / max(n, 1)))
+        X, names = A.features(rec, (eeg, emg, acc if use_acc else None, ppg),
+                              pulse=rules.get("pulse", J.DEFAULT_RULES["pulse"]),
+                              resample=rules.get("resample"), notch=rules.get("notch", 0), norm=norm, ref=inact,
+                              cancel=w.cancel, progress=lambda f: w.progress.emit((i + f) / max(n, 1)))
         cache[key] = (X, names)
         return X, names
 
     def _train(self, w, spec, rules, cache):
         items, classes = spec["items"], spec["classes"]
         use_acc = all(cm.has_acc for _p, cm, _y, _m in items)
+        use_ppg = all(cm.has_ppg for _p, cm, _y, _m in items)
+        n_eeg = {len(cm.eeg) for _p, cm, _y, _m in items}
+        if len(n_eeg) > 1:
+            raise ValueError(tr("les enregistrements appris doivent avoir le même nombre de voies EEG"))
         w.log.emit(f"{tr('Apprentissage')} : {len(items)} {tr('enregistrement(s)')} ; {tr('états')} "
                    f"{', '.join(classes)} ; {tr('accéléromètre')} {tr('oui') if use_acc else tr('non')}")
         Xs, ys, tests = [], [], []
         names = None
         for i, (p, cm, y, m) in enumerate(items):
-            X, names = self._features(w, p, cm, rules["win"], cache, use_acc, i, len(items),
-                                      norm=rules.get("norm", "inactive"), act=spec["acts"].get(p),
-                                      emg_hp=J.emg_hp_of(rules))
+            X, names = self._features(w, p, cm, rules, cache, use_acc, use_ppg, i, len(items),
+                                      act=spec["acts"].get(p))
             n = min(len(X), len(y))
             Xs.append(X[:n])
             ys.append(np.where(m[:n], y[:n], -1))
@@ -954,7 +1004,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                    ", ".join(f"{c} {v / 3600:.2f} h" for c, v in cnt.items()) + ")")
         if w.cancel.is_set():
             raise InterruptedError
-        model = J.Model(classes, spec["states"], spec["default"], rules, names, use_acc).fit(Xs, ys)
+        model = J.Model(classes, spec["states"], spec["default"], rules, names, use_acc, use_ppg).fit(Xs, ys)
         model.info = {"hours": tot / 3600, "n_files": len(items), "files": [p for p, *_ in items],
                       "trained": time.strftime("%Y-%m-%d %H:%M"), "key": spec["key"]}
         w.log.emit(f"{tr('Forêt aléatoire')} : {tr('précision hors échantillon')} {model.scorer.rf.oob_score_:.3f}")

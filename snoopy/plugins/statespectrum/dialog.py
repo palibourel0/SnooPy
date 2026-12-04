@@ -573,7 +573,11 @@ class StateSpectrumDialog(QDialog):
     def _factor(self, ch):
         """Unité affichée : V -> µV²."""
         u = self.res.units.get(ch, "")
-        return (1e12, "µV²") if u == "V" else (1.0, f"{u}²" if u else "")
+        from snoopy.gui.display import parse_unit
+        canon, _, _, inh = parse_unit(u)
+        if canon == "V":                                  # V, mV, v… -> µV²
+            return (inh / 1e-6) ** 2, "µV²"
+        return (1.0, f"{u}²" if u else "")
 
     def _series(self, ch, code, which="psd"):
         """(valeur centrale, erreur) selon statistique / échelle, ou None."""

@@ -63,8 +63,13 @@ def test_feature_blocks_and_values():
     inner = np.ones(600, bool)
     inner[np.where(np.diff(truth) != 0)[0][:, None] + np.arange(-5, 6)] = False
     assert np.median(np.abs(rate[inner] - exp[inner])) < 10            # pouls retrouvé (bpm)
-    pe = F["EEG EEG1"][:, -1]
+    nm = dict((b[0], b[2]) for b in blocks)["EEG EEG1"]
+    pe = F["EEG EEG1"][:, nm.index("EEG1 permutation entropy")]
     assert ((pe > 0) & (pe <= 1)).all()                                 # entropie de permutation normalisée
+    pk = F["EEG EEG1"][:, nm.index("EEG1 peak freq")]
+    assert np.median(pk[inner & (truth == 2)]) == 7.5                   # pic sans le 1/f : thêta du PS
+    assert np.median(pk[inner & (truth == 1)]) in (1.5, 2.5)           # ondes lentes du SWS
+    assert "Rotation" not in F                                          # magnétomètre retiré
 
 
 def test_unsupervised_finds_states_pca():
@@ -171,7 +176,7 @@ def test_native_rate_and_optional_resampling():
     emg = FakeChannel("EMG", rng.normal(0, 1, on.size) * np.where(on, 5.0, 0.5), fm)
     ex = FE.Extractor({"eeg": [eeg], "emg": [emg]}, win=2.0, step=1.0)
     names = dict((b[0], b[2]) for b in ex.blocks())
-    assert names["EMG EMG"][-2].endswith("475Hz")                 # bandes jusqu'à 0,95 × fs/2
+    assert names["EMG EMG"][-3].endswith("475Hz")                 # bandes jusqu'à 0,95 × fs/2
     F = ex.compute(dur)
     rms = F["EMG EMG"][:, 0]
     k = np.arange(dur)
@@ -181,5 +186,60 @@ def test_native_rate_and_optional_resampling():
     pk = F["EEG EEG1"][:, :len(FE.EEG_F)].argmax(axis=1)
     assert (FE.EEG_F[pk] == 7.5).mean() > 0.95 or (FE.EEG_F[pk] == 8.5).mean() > 0.95   # pas de dérive
     ex2 = FE.Extractor({"eeg": [eeg], "emg": [emg]}, win=2.0, step=1.0, resample=128)
-    assert dict((b[0], b[2]) for b in ex2.blocks())["EMG EMG"][-2].endswith("61Hz")
+    assert dict((b[0], b[2]) for b in ex2.blocks())["EMG EMG"][-3].endswith("61Hz")
     assert np.isfinite(ex2.compute(dur)["EMG EMG"]).all()
+
+
+def test_eeg_filters_and_movement_threshold():
+    """EEG : passe-haut 0,3 Hz toujours, notch 50 Hz en option ; part du temps en mouvement : VeDBA > 0,02 g."""
+    from snoopy.core import vigilance as V
+    fs, dur = 256, 120
+    t = np.arange(dur * fs) / fs
+    rng = np.random.default_rng(4)
+    eeg = FakeChannel("EEG1", 0.2 * rng.normal(0, 1, t.size) + 5 * np.sin(2 * np.pi * 50 * t) + 3 * t / dur, fs)
+    nm = FE.Extractor({"eeg": [eeg]}).blocks()[0][2]
+    i50 = nm.index("EEG1 44.5Hz")
+    a = FE.Extractor({"eeg": [eeg]}).compute(dur)["EEG EEG1"]
+    b = FE.Extractor({"eeg": [eeg]}, notch=50).compute(dur)["EEG EEG1"]
+    assert b[:, nm.index("EEG1 activity")].mean() < a[:, nm.index("EEG1 activity")].mean() - 1   # 50 Hz retiré
+    assert np.isfinite(b[:, i50]).all()
+    sl = FE.Extractor({"eeg": [FakeChannel("EEG1", 100 * t, fs)]}).compute(dur)["EEG EEG1"]
+    assert np.median(sl[10:-10, nm.index("EEG1 activity")]) < 0          # rampe (dérive) supprimée par le passe-haut
+    # mouvement : 0,05 g pendant la 1re minute, 0,005 g ensuite ; unité en mg (convertie en g)
+    amp = np.where(t < 60, 50.0, 5.0)
+    acc = [FakeChannel(f"Acc{a_}", amp * np.sin(2 * np.pi * 3 * t + k) + (1000.0 if a_ == "Z" else 0.0), fs)
+           for k, a_ in enumerate("XYZ")]
+    for c in acc:
+        c.unit = "mg"
+    mv = FE.Extractor({"acc": acc}).compute(dur)["Movement"]
+    frac = mv[:, 3]
+    assert frac[5:55].mean() > 0.9 and frac[65:115].mean() < 0.1
+    assert V.acc_to_g("m/s²") == pytest.approx(1 / 9.80665) and V.acc_to_g("G") == 1.0
+
+
+def test_shared_normalisation_reference():
+    """Normalisation commune : EEG sur la référence choisie (phases d'inactivité automatiques, piste
+    d'activité ou tout) ; mouvement, EMG… toujours sur tout l'enregistrement."""
+    from snoopy.core import vigilance as V
+    rng = np.random.default_rng(0)
+    n = 6 * 3600
+    active = np.zeros(n, bool)
+    for s in range(0, n, 3600):
+        active[s:s + 1200] = True
+    F = {"Movement": np.column_stack([rng.normal(size=n) + np.where(active, 3.0, 0.0)] + [rng.normal(size=n)] * 4),
+         "EEG E": np.column_stack([rng.normal(size=n) + np.where(active, 0.0, 2.0)])}
+    blocks = [("Movement", "movement", ["vedba", "vedba var", "vedba p90", "move frac", "vedba 1s"]),
+              ("EEG E", "eeg", ["E 0.5Hz"])]
+    m = V.inactive_mask(F, blocks)
+    assert m is not None and abs(m.mean() - 2 / 3) < 0.05 and m[active].mean() < 0.05
+    zi, desc = V.normalize(F, blocks, V.reference_rows(F, blocks, n, "inactive"))
+    za, _ = V.normalize(F, blocks, V.reference_rows(F, blocks, n, "all"))
+    zt, _ = V.normalize(F, blocks, V.reference_rows(F, blocks, n, "activity", ref=~active))
+    assert abs(np.median(zi["EEG E"][~active, 0])) < 0.1 and abs(np.median(zt["EEG E"][~active, 0])) < 0.1
+    assert abs(np.median(za["EEG E"][~active, 0])) > 0.2
+    assert desc[0][2][-1] == "vedba 1s dev"                            # écart au niveau local ajouté
+    # mouvement : TOUJOURS sur tout l'enregistrement (pas circulaire, éveil actif non écrasé à +8)
+    for z in (zi, za, zt):
+        assert abs(np.median(z["Movement"][:, 0])) < 0.1
+    assert np.array_equal(zi["Movement"], za["Movement"])
+    assert np.percentile(zi["Movement"][active, 0], 90) < 8

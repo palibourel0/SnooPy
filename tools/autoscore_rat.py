@@ -56,13 +56,14 @@ for a in animals:
         convert_to_v2(os.path.join(ROOT, a, ".exp"), conv)
         say(f"converti : {conv}")
     recs[a] = load_exp(conv)
-    cp = os.path.join(CACHE, f"feat_w2i_{a}.npz")             # fenêtre 2 s, normalisation : inactivité
+    cp = os.path.join(CACHE, f"feat_v2_{a}.npz")              # chaîne commune, normalisation : inactivité
     if os.path.isfile(cp):
         d = np.load(cp, allow_pickle=True)
         X[a], names = d["X"], list(d["names"])
     else:
         t = time.perf_counter()
-        X[a], names = A.features(recs[a])
+        cm = J.ChannelMap.guess(recs[a])
+        X[a], names = A.features(recs[a], (*cm.resolve(recs[a]), cm.ppg_channel(recs[a])))
         np.savez(cp, X=X[a], names=np.array(names, dtype=object))
         say(f"descripteurs rat {a} : {X[a].shape} en {time.perf_counter() - t:.0f} s")
 

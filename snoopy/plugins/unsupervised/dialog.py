@@ -17,35 +17,13 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 
 from . import job as J
 from . import model as M
+from snoopy.core import vigilance as V
 from snoopy.plugin import css, tr
 
 ROLE_CHOICES = (("", "—"), ("eeg", "EEG"), ("emg", "EMG"), ("accx", "Acc X"), ("accy", "Acc Y"), ("accz", "Acc Z"),
-                ("magx", "Mag X"), ("magy", "Mag Y"), ("magz", "Mag Z"), ("ppg", "PPG (pouls)"),
-                ("other", "Autre (température, position…)"))
-MOD_LABELS = (("eeg", "EEG"), ("coherence", "Cohérence EEG"), ("emg", "EMG"), ("movement", "Mouvement"),
-              ("posture", "Posture"), ("rotation", "Rotation (magnétomètre)"), ("pulse", "Pouls"),
-              ("other", "Autres voies"))
-# réglages propres à l'espèce : (min, max, décimales, suffixe, aide) ; valeurs de départ : job.PRESETS
-ADVANCED = {
-    "ctx_short": (0.0, 3600.0, 1, " s", "Contexte court : moyenne sur ± cette durée autour de chaque pas ; 0 = aucun"),
-    "ctx_long": (0.0, 3600.0, 1, " s", "Contexte long : moyenne sur ± cette durée ; 0 = aucun"),
-    "persist": (0.0, 3600.0, 1, " s", "Durée sur laquelle une mesure doit rester cohérente pour compter "
-                                      "pleinement (autocorrélation à ce décalage) ; ordre de grandeur de "
-                                      "l'épisode le plus court ; 0 = pas de pondération"),
-    "pulse_min": (5.0, 2000.0, 0, "", "Pouls le plus lent attendu (battements par minute)"),
-    "pulse_max": (5.0, 2000.0, 0, "", "Pouls le plus rapide attendu (battements par minute)"),
-    "ppg_win": (2.0, 120.0, 1, " s", "Fenêtre d'estimation du pouls : au moins 4–5 battements au pouls le "
-                                     "plus lent"),
-    "emg_hp": (0.5, 2000.0, 1, " Hz", "Passe-haut de l'EMG avant le calcul du tonus (RMS) et des bouffées"),
-    "neighbors": (2.0, 500.0, 0, "", "UMAP : nombre de voisins (structure locale ↔ globale)"),
-    "min_dist": (0.0, 1.0, 2, "", "UMAP : distance minimale entre points du nuage (0 = groupes serrés)"),
-}
-
-
-def _adv_default(p, k):
-    return {"ctx_short": p["context"][0], "ctx_long": p["context"][1], "persist": p["persist"],
-            "pulse_min": p["pulse"][0], "pulse_max": p["pulse"][1], "ppg_win": p["ppg_win"],
-            "neighbors": p["neighbors"], "min_dist": p["min_dist"], "emg_hp": p["emg_hp"]}[k]
+                ("ppg", "PPG (pouls)"), ("other", "Autre (température, position…)"))
+NORM_LABELS = (("inactive", "Phases d'inactivité (automatique)"), ("activity", "Piste d'activité"),
+               ("all", "Tout l'enregistrement"))
 
 
 CLUSTER_COLORS = ("#e0af68", "#f7768e", "#7aa2f7", "#9ece6a", "#bb9af7", "#7dcfff", "#ff9e64", "#c0caf5",
@@ -109,13 +87,16 @@ class UnsupervisedDialog(QDialog):
             cb.activated.connect(lambda _=None, row=i: self._role_to_selection(row))
         gv = QGroupBox(tr("Voies (rôle de chaque voie ; plusieurs EEG, EMG, PPG, autres possibles)"))
         QVBoxLayout(gv).addWidget(self.table)
-        # ---- réglages
+        # ---- réglages (le reste est fixe : chaîne commune, snoopy/core/vigilance.py)
         self.preset = QComboBox()
         self.preset.addItem(tr("Rongeur"), "rodent")
         self.preset.addItem(tr("Humain"), "human")
         self.preset.setCurrentIndex(max(0, self.preset.findData(st.value("preset", "rodent"))))
-        self.win = QDoubleSpinBox(minimum=0.5, maximum=30.0, decimals=1, suffix=" s")
-        self.step = QDoubleSpinBox(minimum=0.5, maximum=30.0, decimals=1, suffix=" s")
+        self.preset.setToolTip(tr("Noms d'états proposés et plage de pouls de départ (gardée par préréglage)"))
+        self.pulse_min = QDoubleSpinBox(minimum=5.0, maximum=2000.0, decimals=0)
+        self.pulse_max = QDoubleSpinBox(minimum=5.0, maximum=2000.0, decimals=0)
+        self.pulse_min.setToolTip(tr("Pouls le plus lent attendu (battements par minute)"))
+        self.pulse_max.setToolTip(tr("Pouls le plus rapide attendu (battements par minute)"))
         self.preset.currentIndexChanged.connect(self._preset_changed)
         self.method = QComboBox()
         self.method.addItem("UMAP", "umap")
@@ -134,17 +115,22 @@ class UnsupervisedDialog(QDialog):
         self.auto_k.toggled.connect(lambda on: (self.k.setEnabled(not on), self.kmax.setEnabled(on)))
         self.k.setEnabled(not self.auto_k.isChecked())
         self.kmax.setEnabled(self.auto_k.isChecked())
-        self.strength = QDoubleSpinBox(minimum=0.0, maximum=1.0, decimals=2, singleStep=0.1,
-                                       value=float(st.value("strength", 0.3, type=float)))
-        self.strength.setToolTip(tr("Lissage temporel (HMM, transitions apprises sur l'enregistrement) ; 0 = aucun"))
-        self.context = QCheckBox(tr("Contexte temporel (moyennes glissantes, durées ci-dessous)"),
+        self.strength = QDoubleSpinBox(minimum=0.0, maximum=1.0, decimals=2, singleStep=0.05,
+                                       value=float(st.value("strength2", V.HMM_STRENGTH, type=float)))
+        self.strength.setToolTip(tr("Lissage temporel (HMM, transitions comptées sur l'enregistrement) ; "
+                                    "0 = aucun. Même réglage que le scorage automatique."))
+        self.context = QCheckBox(tr("Contexte temporel (moyennes glissantes sur ±5 s et ±30 s)"),
                                  checked=st.value("context", True, type=bool))
-        # échelles de temps et réduction : propres à chaque espèce, gardées PAR PRÉRÉGLAGE
-        self.adv = {}
-        for key, (lo, hi, dec, suf, tip) in ADVANCED.items():
-            sp = QDoubleSpinBox(minimum=lo, maximum=hi, decimals=dec, suffix=suf)
-            sp.setToolTip(tr(tip))
-            self.adv[key] = sp
+        self.norm = QComboBox()
+        for k, lbl in NORM_LABELS:
+            self.norm.addItem(tr(lbl), k)
+        self.norm.setCurrentIndex(max(0, self.norm.findData(st.value("norm", "inactive"))))
+        self.norm.setToolTip(tr(V.NORM_TIP) + " " + tr("Même réglage que le scorage automatique."))
+        self.notch = QComboBox()
+        for v in V.NOTCH_CHOICES:
+            self.notch.addItem(tr("aucun") if not v else f"{v} Hz", v)
+        self.notch.setCurrentIndex(max(0, self.notch.findData(int(st.value("notch", 0, type=int)))))
+        self.notch.setToolTip(tr("Filtre du secteur sur l'EEG (en plus du passe-haut 0,3 Hz, toujours appliqué)"))
         # fréquence : chaque voie à SA fréquence (défaut) ; rééchantillonnage commun en option (plus rapide)
         self.resample = QCheckBox(tr("Rééchantillonner toutes les voies (plus rapide, perd les hautes fréquences)"),
                                   checked=st.value("resample", False, type=bool))
@@ -152,24 +138,7 @@ class UnsupervisedDialog(QDialog):
                                           value=float(st.value("resample_hz", 256.0, type=float)))
         self.resample_hz.setEnabled(self.resample.isChecked())
         self.resample.toggled.connect(self.resample_hz.setEnabled)
-        self.context.toggled.connect(lambda on: (self.adv["ctx_short"].setEnabled(on),
-                                                 self.adv["ctx_long"].setEnabled(on)))
-        for k in ("ctx_short", "ctx_long"):
-            self.adv[k].setEnabled(self.context.isChecked())
-        self.weights = {}
-        wbox = QWidget()
-        wg = QGridLayout(wbox)
-        wg.setContentsMargins(0, 0, 0, 0)
-        for i, (mod, lbl) in enumerate(MOD_LABELS):
-            sp = QDoubleSpinBox(minimum=0.0, maximum=5.0, decimals=1, singleStep=0.5,
-                                value=float(st.value(f"w/{mod}", M.DEFAULT_WEIGHTS[mod], type=float)))
-            wg.addWidget(QLabel(tr(lbl)), i // 2, 2 * (i % 2))
-            wg.addWidget(sp, i // 2, 2 * (i % 2) + 1)
-            self.weights[mod] = sp
-        wbox.setToolTip(tr("Poids de chaque modalité (toutes ses voies réunies) ; 0 = ignorée"))
-        # activité soutenue
-        self.use_act = QCheckBox(tr("Retirer l'activité soutenue du clustering"),
-                                 checked=st.value("use_act", False, type=bool))
+        # piste d'activité : normalisation « Piste d'activité » et / ou activité soutenue
         self.act_track = QComboBox()
         for t in self.ctx.scoring.tracks:
             if t.kind == "Event":
@@ -177,41 +146,43 @@ class UnsupervisedDialog(QDialog):
         self.act_track.setCurrentIndex(max(0, self.act_track.findData(st.value("act_track", "Activity"))))
         self.act_smooth = QDoubleSpinBox(minimum=0.0, maximum=600.0, decimals=0, suffix=" s",
                                          value=float(st.value("act_smooth", 10.0, type=float)))
+        self.act_smooth.setToolTip(tr("Chaque mouvement est élargi de cette durée de chaque côté"))
+        self.use_act = QCheckBox(tr("Retirer l'activité soutenue du clustering"),
+                                 checked=st.value("use_act", False, type=bool))
         self.act_min = QDoubleSpinBox(minimum=0.0, maximum=3600.0, decimals=0, suffix=" s",
                                       value=float(st.value("act_min", 30.0, type=float)))
         self.act_state = QLineEdit(st.value("act_state", "AW"))
-        for w in (self.act_track, self.act_smooth, self.act_min, self.act_state):
-            self.use_act.toggled.connect(w.setEnabled)
-            w.setEnabled(self.use_act.isChecked())
         if self.act_track.count() == 0:
             self.use_act.setChecked(False)
             self.use_act.setEnabled(False)
             self.use_act.setToolTip(tr("Aucune piste d'événements : Outils ▸ Détection de l'activité"))
+            self.norm.model().item(self.norm.findData("activity")).setEnabled(False)
+            if self.norm.currentData() == "activity":
+                self.norm.setCurrentIndex(0)
+        self.use_act.toggled.connect(self._activity_enabled)
+        self.norm.currentIndexChanged.connect(self._activity_enabled)
+        self._activity_enabled()
         gs = QGroupBox(tr("Réglages"))
         f = QFormLayout(gs)
         f.addRow(tr("Préréglage"), self.preset)
-        f.addRow(tr("Fenêtre / pas"), _hbox(self.win, self.step))
+        f.addRow(tr("Normalisation de l'EEG"), self.norm)
         f.addRow(tr("Réduction"), self.method)
         f.addRow(self.auto_k)
         f.addRow(tr("Clusters"), _hbox(QLabel(tr("fixe")), self.k, QLabel(tr("auto")), self.kmax))
         f.addRow(tr("Lissage HMM"), self.strength)
         f.addRow(self.context)
-        f.addRow(tr("Contexte : court / long (±)"), _hbox(self.adv["ctx_short"], self.adv["ctx_long"]))
-        f.addRow(tr("Continuité d'un état (pondération)"), self.adv["persist"])
-        f.addRow(tr("Passe-haut EMG (tonus)"), self.adv["emg_hp"])
+        f.addRow(tr("Notch EEG"), self.notch)
+        f.addRow(tr("Pouls attendu (bpm)"), _hbox(self.pulse_min, QLabel("–"), self.pulse_max))
         f.addRow(self.resample)
         f.addRow(tr("Fréquence commune"), self.resample_hz)
-        f.addRow(tr("Pouls attendu (bpm)"), _hbox(self.adv["pulse_min"], QLabel("–"), self.adv["pulse_max"]))
-        f.addRow(tr("Fenêtre du pouls"), self.adv["ppg_win"])
-        f.addRow(tr("UMAP : voisins / distance min."), _hbox(self.adv["neighbors"], self.adv["min_dist"]))
-        f.addRow(tr("Poids"), wbox)
-        f.addRow(self.use_act)
         f.addRow(tr("Piste d'activité"), self.act_track)
-        f.addRow(tr("Élargir chaque mouvement de"), self.act_smooth)
+        f.addRow(tr("Lissage de l'activité"), self.act_smooth)
+        f.addRow(self.use_act)
         f.addRow(tr("Période active d'au moins"), self.act_min)
         f.addRow(tr("État des périodes actives"), self.act_state)
-        note = QLabel(tr("Aucun seuil : mesures continues, réduction (UMAP), mélange de gaussiennes ; "
-                         "hypnodensité = distance de Mahalanobis aux centroïdes."))
+        note = QLabel(tr("Aucun seuil : mesures continues, réduction (ACP / UMAP), mélange de gaussiennes ; "
+                         "hypnodensité = distance de Mahalanobis aux centroïdes. Mesures et valeurs fixes : "
+                         "manuel § 10.4."))
         note.setWordWrap(True)
         note.setStyleSheet(css("color:#7f88b5;"))
         f.addRow(note)
@@ -221,12 +192,12 @@ class UnsupervisedDialog(QDialog):
         self.run_btn.setToolTip(tr("Refait seulement les étapes dont les réglages ont changé"))
         self.run_btn.clicked.connect(lambda: self.start("clu"))
         self.b_meas = QPushButton(tr("1 · Mesures"))
-        self.b_meas.setToolTip(tr("Mesures de chaque pas sur les voies choisies (le plus long). "
-                                  "À refaire seulement si les rôles, la fenêtre, le pas ou le préréglage changent."))
+        self.b_meas.setToolTip(tr("Mesures de chaque pas sur les voies choisies (le plus long). À refaire "
+                                  "seulement si les rôles, le pouls, le notch ou le rééchantillonnage changent."))
         self.b_meas.clicked.connect(lambda: self.start("meas", force="meas"))
         self.b_red = QPushButton(tr("2 · Réduction"))
-        self.b_red.setToolTip(tr("ACP ou UMAP sur les mesures déjà calculées (poids, contexte, activité "
-                                 "soutenue) ; affiche le nuage avant clustering"))
+        self.b_red.setToolTip(tr("Normalisation puis ACP ou UMAP sur les mesures déjà calculées (contexte, "
+                                 "activité soutenue) ; affiche le nuage avant clustering"))
         self.b_red.clicked.connect(lambda: self.start("red", force="red"))
         self.b_clu = QPushButton(tr("3 · Clustering"))
         self.b_clu.setToolTip(tr("Clusters (nombre fixé ou BIC), hypnodensité, lissage HMM, sur la "
@@ -328,12 +299,11 @@ class UnsupervisedDialog(QDialog):
         sp.addWidget(right)
         sp.setSizes([420, 700])
         QVBoxLayout(self).addWidget(sp)
-        for w in [self.preset, self.method, self.act_track] + self.role_cb:
+        for w in [self.preset, self.method, self.act_track, self.norm, self.notch] + self.role_cb:
             w.currentIndexChanged.connect(self._update_status)
-        for w in [self.win, self.step, self.k, self.kmax, self.strength, self.act_smooth, self.act_min,
-                  *self.weights.values(), *self.adv.values()]:
+        for w in [self.k, self.kmax, self.strength, self.act_smooth, self.act_min, self.pulse_min, self.pulse_max,
+                  self.resample_hz]:
             w.valueChanged.connect(self._update_status)
-        self.resample_hz.valueChanged.connect(self._update_status)
         for w in (self.auto_k, self.context, self.use_act, self.resample):
             w.toggled.connect(self._update_status)
         self._update_status()
@@ -347,9 +317,15 @@ class UnsupervisedDialog(QDialog):
             self.resize(1250, 900)
 
     # ------------------------------------------------------------------ réglages
+    def _activity_enabled(self, *_a):
+        use = self.use_act.isChecked() and self.use_act.isEnabled()
+        self.act_track.setEnabled(use or self.norm.currentData() == "activity")
+        self.act_smooth.setEnabled(use or self.norm.currentData() == "activity")
+        self.act_min.setEnabled(use)
+        self.act_state.setEnabled(use)
+
     def _preset_changed(self, *_a, restore=False):
-        """Chaque préréglage (espèce) garde SES valeurs : celles du préréglage quitté sont rangées, celles
-        du nouveau reprises (valeurs de départ s'il n'a jamais été réglé)."""
+        """Chaque préréglage garde SA plage de pouls ; noms d'états proposés."""
         p = J.PRESETS[self.preset.currentData()]
         st = self.app.settings
         key = self.preset.currentData()
@@ -357,19 +333,15 @@ class UnsupervisedDialog(QDialog):
         if old is not None and old != key:
             self._store_preset(old)
         self._cur_preset = key
-        self.win.setValue(float(st.value(f"{key}/win", p["win"], type=float)))
-        self.step.setValue(float(st.value(f"{key}/step", p["step"], type=float)))
-        for k, sp in getattr(self, "adv", {}).items():
-            sp.setValue(float(st.value(f"{key}/{k}", _adv_default(p, k), type=float)))
+        self.pulse_min.setValue(float(st.value(f"{key}/pulse_min", p["pulse"][0], type=float)))
+        self.pulse_max.setValue(float(st.value(f"{key}/pulse_max", p["pulse"][1], type=float)))
         if not restore:
             self.act_state.setText(p["active"])
 
     def _store_preset(self, key):
         st = self.app.settings
-        st.setValue(f"{key}/win", self.win.value())
-        st.setValue(f"{key}/step", self.step.value())
-        for k, sp in self.adv.items():
-            st.setValue(f"{key}/{k}", sp.value())
+        st.setValue(f"{key}/pulse_min", self.pulse_min.value())
+        st.setValue(f"{key}/pulse_max", self.pulse_max.value())
 
     def _role_to_selection(self, row):
         """Rôle choisi sur une ligne sélectionnée -> même rôle pour toutes les lignes sélectionnées."""
@@ -384,14 +356,14 @@ class UnsupervisedDialog(QDialog):
         """Réglages et noms des clusters, pour le fichier de résultat."""
         return dict(recording=os.path.basename(getattr(self.ctx.rec, "path", "") or ""),
                     roles={c.name: r for c, r in self._assign() if r},
-                    preset=self.preset.currentData(), win=self.win.value(), step=self.step.value(),
+                    preset=self.preset.currentData(), win=V.WIN, step=V.STEP,
                     method=self.method.currentData(), auto_k=self.auto_k.isChecked(), k=self.k.value(),
                     kmax=self.kmax.value(), strength=self.strength.value(), context=self.context.isChecked(),
-                    weights={m: sp.value() for m, sp in self.weights.items()},
+                    norm=self.norm.currentData(), notch=self.notch.currentData(),
+                    pulse=[self.pulse_min.value(), self.pulse_max.value()],
                     use_act=self.use_act.isChecked(), act_track=self.act_track.currentData() or "",
                     act_smooth=self.act_smooth.value(), act_min=self.act_min.value(),
                     act_state=self.act_state.text().strip(), track_name=self.name.text().strip(),
-                    advanced={k: sp.value() for k, sp in self.adv.items()},
                     resample=self.resample_hz.value() if self.resample.isChecked() else None,
                     names=[cb.currentText().strip() for cb in getattr(self, "state_cb", [])])
 
@@ -405,10 +377,14 @@ class UnsupervisedDialog(QDialog):
             self.resample.setChecked(bool(m["resample"]))
             if m["resample"]:
                 self.resample_hz.setValue(float(m["resample"]))
-        for k, v in m.get("advanced", {}).items():
-            if k in self.adv:
-                self.adv[k].setValue(float(v))
-        for key, w in (("win", self.win), ("step", self.step), ("k", self.k), ("kmax", self.kmax),
+        if m.get("pulse"):
+            self.pulse_min.setValue(float(m["pulse"][0]))
+            self.pulse_max.setValue(float(m["pulse"][1]))
+        for key, cb in (("norm", self.norm), ("notch", self.notch)):
+            i = cb.findData(m.get(key))
+            if i >= 0 and cb.model().item(i).isEnabled():
+                cb.setCurrentIndex(i)
+        for key, w in (("k", self.k), ("kmax", self.kmax),
                        ("strength", self.strength), ("act_smooth", self.act_smooth), ("act_min", self.act_min)):
             if key in m:
                 w.setValue(type(w.value())(m[key]))
@@ -420,12 +396,9 @@ class UnsupervisedDialog(QDialog):
                 w.setChecked(bool(m[key]))
         if self.use_act.isEnabled() and "use_act" in m:
             self.use_act.setChecked(bool(m["use_act"]))
-            i = self.act_track.findData(m.get("act_track", ""))
-            if i >= 0:
-                self.act_track.setCurrentIndex(i)
-        for mod, v in m.get("weights", {}).items():
-            if mod in self.weights:
-                self.weights[mod].setValue(float(v))
+        i = self.act_track.findData(m.get("act_track", ""))
+        if i >= 0:
+            self.act_track.setCurrentIndex(i)
         if m.get("act_state"):
             self.act_state.setText(m["act_state"])
         if m.get("track_name"):
@@ -447,10 +420,10 @@ class UnsupervisedDialog(QDialog):
         st.setValue("auto_k", self.auto_k.isChecked())
         st.setValue("k", self.k.value())
         st.setValue("kmax", self.kmax.value())
-        st.setValue("strength", self.strength.value())
+        st.setValue("strength2", self.strength.value())       # (nouveau défaut commun : 0,1)
         st.setValue("context", self.context.isChecked())
-        for mod, sp in self.weights.items():
-            st.setValue(f"w/{mod}", sp.value())
+        st.setValue("norm", self.norm.currentData())
+        st.setValue("notch", self.notch.currentData())
         st.setValue("use_act", self.use_act.isChecked())
         st.setValue("act_track", self.act_track.currentData() or "")
         st.setValue("act_smooth", self.act_smooth.value())
@@ -460,29 +433,39 @@ class UnsupervisedDialog(QDialog):
     # ------------------------------------------------------------------ calcul
     STAGES = ("meas", "red", "clu")
 
-    def _activity(self):
-        if not self.use_act.isChecked():
-            return None
+    def _act_events(self):
+        """Événements [(début, fin)] (s) de la piste d'activité choisie, ou None."""
         t = next((t for t in self.ctx.scoring.tracks if t.kind == "Event"
                   and t.name == self.act_track.currentData()), None)
         if t is None:
             return None
         off = float(getattr(t, "origin", 0.0) or 0.0)
-        return ([(e.start + off, e.end + off) for e in t.events], self.act_smooth.value(), self.act_min.value())
+        return [(e.start + off, e.end + off) for e in t.events]
+
+    def _activity(self):
+        if not (self.use_act.isChecked() and self.use_act.isEnabled()):
+            return None
+        ev = self._act_events()
+        return None if ev is None else (ev, self.act_smooth.value(), self.act_min.value())
+
+    def _norm_activity(self):
+        if self.norm.currentData() != "activity":
+            return None
+        ev = self._act_events()
+        return None if ev is None else (ev, self.act_smooth.value())
 
     def _sigs(self):
         """Réglages dont dépend chaque étape (une étape est à refaire si les siens ont changé)."""
-        meas = (tuple((c.name, r) for c, r in self._assign()), self.preset.currentData(),
-                round(self.win.value(), 3), round(self.step.value(), 3),
-                tuple(round(self.adv[k].value(), 3) for k in ("pulse_min", "pulse_max", "ppg_win", "emg_hp")),
+        meas = (tuple((c.name, r) for c, r in self._assign()),
+                (round(self.pulse_min.value(), 3), round(self.pulse_max.value(), 3)), self.notch.currentData(),
                 self.resample_hz.value() if self.resample.isChecked() else None)
         act = None
         if self.use_act.isChecked():
             act = (self.act_track.currentData(), self.act_smooth.value(), self.act_min.value())
-        red = meas + (act, tuple(round(sp.value(), 3) for sp in self.weights.values()),
-                      self.context.isChecked(), self.method.currentData(),
-                      tuple(round(self.adv[k].value(), 3) for k in ("ctx_short", "ctx_long", "persist", "neighbors",
-                                                                  "min_dist")))
+        norm = self.norm.currentData()
+        if norm == "activity":
+            norm = (norm, self.act_track.currentData(), self.act_smooth.value())
+        red = meas + (act, norm, self.context.isChecked(), self.method.currentData())
         clu = red + (self.auto_k.isChecked(), self.k.value() if not self.auto_k.isChecked() else self.kmax.value(),
                      round(self.strength.value(), 3))
         return {"meas": meas, "red": red, "clu": clu}
@@ -540,14 +523,15 @@ class UnsupervisedDialog(QDialog):
             todo = ["meas"] + todo
         # tout est lu ici (fil de l'interface)
         assign, activity = self._assign(), self._activity()
-        a = {k: sp.value() for k, sp in self.adv.items()}
-        mkw = dict(preset=self.preset.currentData(), win=self.win.value(), step=self.step.value(),
-                   pulse=(a["pulse_min"], max(a["pulse_max"], a["pulse_min"] + 1)), ppg_win=a["ppg_win"],
-                   emg_hp=a["emg_hp"], resample=self.resample_hz.value() if self.resample.isChecked() else None)
-        rkw = dict(activity=activity, weights={m: sp.value() for m, sp in self.weights.items()},
-                   context=(a["ctx_short"], a["ctx_long"]) if self.context.isChecked() else None,
-                   method=self.method.currentData(), persist_s=a["persist"], n_neighbors=int(a["neighbors"]),
-                   min_dist=a["min_dist"])
+        if self.norm.currentData() == "activity" and self._act_events() is None:
+            self.msg.setText(tr("Normalisation de l'EEG « Piste d'activité » : aucune piste d'activité."))
+            return
+        pmin = self.pulse_min.value()
+        mkw = dict(preset=self.preset.currentData(), pulse=(pmin, max(self.pulse_max.value(), pmin + 1)),
+                   notch=self.notch.currentData(),
+                   resample=self.resample_hz.value() if self.resample.isChecked() else None)
+        rkw = dict(activity=activity, norm=self.norm.currentData(), norm_activity=self._norm_activity(),
+                   context=self.context.isChecked(), method=self.method.currentData())
         ckw = dict(k=None if self.auto_k.isChecked() else self.k.value(), k_range=(2, self.kmax.value()),
                    strength=self.strength.value())
         meas, red, base = self.meas, self.red, self.res
@@ -822,7 +806,7 @@ class UnsupervisedDialog(QDialog):
             self.spec.autoRange()
             return
         v = np.asarray(r.interp[var], float)
-        log = var in ("EMG", "movement", "rotation")    # très asymétriques : échelle log
+        log = var in ("EMG", "movement")    # très asymétriques : échelle log
         if log:
             v = np.log10(np.where(v > 0, v, np.nan))
         self.spec.setLabel("left", ("log10 " if log else "") + self._key_label(var))

@@ -80,9 +80,26 @@ mettre à jour. Quand il le demande :
 
 ## Décisions (à respecter d'un PC à l'autre)
 
+- **Chaîne commune supervisé / non supervisé** (décidé le 2026-12-04 ; `snoopy/core/vigilance.py`) :
+  MÊMES mesures, normalisation, contexte et HMM dans les deux outils ; seule la décision diffère.
+  FIXE (pas de réglage) : fenêtre 2 s, pas 1 s ; EEG passe-haut 0,3 Hz TOUJOURS ; EMG passe-haut
+  10 Hz partout (tonus) ; EEG PAR VOIE (plus de moyenne des voies) : bandes 1 Hz, pente 1/f, PIC
+  SPECTRAL SANS LE 1/f (fréquence + proéminence), SEF90, entropie spectrale, Hjorth…, puissance et
+  SEF90 sur la seconde ; AUCUNE bande nommée ni rapport (pic / fréquence thêta, thêta/delta retirés) ;
+  EMG : tonus, octaves 10 Hz -> fs/2 (≤ 1 kHz ; modèle : octaves fixes 10…1000 Hz, vides au-delà de
+  fs/2), bouffées ; plus de puissance 20–45 Hz ; accéléromètre : VeDBA (moyenne, variabilité, p90,
+  part du temps > 0,02 g — seuil voulu par l'utilisateur —, seconde) + posture ; MAGNÉTOMÈTRE RETIRÉ ;
+  PPG si disponible ; EMG relatif ±2,5 min, écart au niveau local ±30 s, contexte ±5 s / ±30 s.
+  NORMALISATION : EEG + cohérence sur la référence choisie ; EMG, mouvement, posture, pouls, autres
+  TOUJOURS sur tout l'enregistrement (décidé le 2026-12-04 : l'inactivité est repérée sur le
+  mouvement / l'EMG -> circulaire, éveil actif écrasé à +8 ; libellé « Normalisation de l'EEG »).
+  MODIFIABLE : normalisation de l'EEG (inactivité auto / piste d'activité / tout, dans les deux), lissage HMM
+  (0,1 par défaut dans les deux), notch EEG 50 / 60 Hz (option), plage du pouls, rééchantillonnage
+  (option). Modèles autoscore v1 (anciennes mesures) REFUSÉS (choix de l'utilisateur : réapprendre ;
+  ancien code dans git). Manuel § 10.4 (chaîne commune) et § 10.7.
 - **Scorage automatique** (plugin `snoopy/plugins/autoscore/` : `scorer.py`, `job.py`, Outils ▸
-  Scorage automatique) : forêt aléatoire (pas de gradient boosting) + HMM, résolution 1 s,
-  fenêtre spectrale 2 s, lissage 0,1, aucune transition interdite, **aucun seuil sur un
+  Scorage automatique) : chaîne commune (ci-dessus) + forêt aléatoire (400 arbres, fixe ; pas de
+  gradient boosting) + HMM, résolution 1 s, lissage 0,1, aucune transition interdite, **aucun seuil sur un
   signal**. Normalisation par enregistrement (médiane / écart interquartile) calculée sur les
   **phases d'inactivité** (immobilité, mélange de 2 gaussiennes sur le mouvement) : transfert
   kappa 0,78 -> 0,85 ; « tout l'enregistrement » en option (modèles anciens). 4 états appris directement (essais : 3 états + séparation AW/QW, ou SWS
@@ -90,7 +107,7 @@ mettre à jour. Quand il le demande :
   l'apprentissage) : normalisation sur les secondes inactives de la piste **Activity** (lissage
   au choix, 10 s) ; QW « 3 états + piste d'activité » (éveil / SWS / PS appris, puis seconde
   d'éveil avec mouvement -> AW, sinon QW ; époque et mouvement minimal réglables, défaut : époque de 5 s avec ≥ 1 s de mouvement -> AW). Réglages par défaut = ceux des comparaisons (fenêtre 2 s, 400 arbres, lissage 0,1, Activity VeDBA sensibilité 3, lissage 10 s).
-  Testé le 2026-12-03 sur 5 rats ISIKOU (`tools/compare_autoscore.py`, 2 h jour + 2 h nuit,
+  Testé le 2026-12-03 (ANCIENNES mesures, avant la chaîne commune) sur 5 rats ISIKOU (`tools/compare_autoscore.py`, 2 h jour + 2 h nuit,
   transfert) : 4 états appris 0,812 (F1 QW 0,50) > 3 états + Activity 0,786 (0,44) ; normalisation
   Activity 0,812 < phases d'inactivité automatiques 0,833. Le QW manuel contient 26–53 % de
   secondes avec mouvement : il n'est pas seulement l'immobilité. Sortie : « Automatic hypnogram » + son **hypnodensité**
@@ -115,14 +132,14 @@ mettre à jour. Quand il le demande :
   sommeil (pas d'hypnogramme dans l'outil : l'utilisateur regarde ensuite où ils tombent).
 - **Scorage non supervisé** (plugin `snoopy/plugins/unsupervised/`, Outils ▸ Scorage non supervisé ;
   décidé le 2026-12-04, inspiré de Nyx/BoccaraLab mais réécrit) : AUCUN seuil, aucun scorage manuel ;
-  polyvalent rongeur / humain (préréglages : fenêtre, pas, plage du pouls, noms d'états).
+  polyvalent rongeur / humain (préréglages : plage du pouls de départ, noms d'états).
   Voies par RÔLE choisi dans la fenêtre (deviné d'après le nom) : PLUSIEURS EEG (mesures par voie :
   log-spectre 1 Hz, pente 1/f, entropie spectrale, SEF90, Hjorth, longueur de
   ligne, passages à zéro, asymétrie, aplatissement, entropie de permutation ; cohérence par OCTAVE entre
   paires, ≤ 16 voies ; AUCUN ratio ni bande nommée delta / thêta / sigma : propres à l'espèce, refusés
-  par l'utilisateur), EMG, accéléromètre (VeDBA, posture), magnétomètre (rotation), PPG (pouls,
+  par l'utilisateur), EMG, accéléromètre (VeDBA, posture), PPG (pouls,
   régularité, amplitude), autres (température, position : moyenne, variabilité). Chaque MODALITÉ pèse
-  autant (poids réglables) ; z-score robuste ; ACP par bloc (90 %) ; composantes pondérées par leur
+  autant (poids FIXES, plus réglables) ; normalisation de la chaîne commune ; ACP par bloc (90 %) ; composantes pondérées par leur
   autocorrélation à 5 s (bruit atténué, critère non supervisé) ; contexte ±5 s / ±30 s ; UMAP (umap-learn,
   dans environment.yml ; ACP seule en repli) ; mélange de gaussiennes, k par BIC ou fixé ; hypnodensité
   = exp(−d²/2) normalisé, d = distance de MAHALANOBIS aux centroïdes ; lissage HMM optionnel
@@ -143,13 +160,12 @@ mettre à jour. Quand il le demande :
   étape garde ses réglages et n'est refaite que s'ils changent (ACP ↔ UMAP ou k changé : mesures non
   recalculées) ; la réduction s'affiche avant clustering (nuage gris ou coloré par hypnogramme /
   variable). Mesures en mémoire seulement ; Z + masque dans le .npz (re-clustering après chargement).
-  AUCUNE échelle de temps imposée (plusieurs espèces) : contexte court / long, continuité (décalage de
-  l'autocorrélation), pouls attendu, fenêtre du pouls, voisins et distance min. d'UMAP réglables dans la
-  fenêtre ; job.PRESETS ne donne que des valeurs de départ ; chaque préréglage garde SES valeurs.
+  Simplifié le 2026-12-04 (chaîne commune) : contexte (±5 s / ±30 s, case), continuité (5 s), fenêtre du
+  pouls (8 s), voisins / distance min. d'UMAP (30 / 0) FIXES ; réglables : préréglage, normalisation,
+  réduction, clusters, lissage HMM, contexte oui / non, notch, pouls, rééchantillonnage, activité.
   Réduction par défaut : ACP (UMAP en option, mémorisé). Voies traitées à LEUR fréquence (fenêtres
-  placées sur le temps) ; rééchantillonnage commun = option décochée. Passe-haut EMG 10 Hz PARTOUT
-  (non supervisé : réglable ; micro-éveils ; scorage automatique : `emg_hp` dans les règles du modèle,
-  les modèles appris avant gardent 20 Hz). Tableau des clusters réduit à la réassignation (pas de
+  placées sur le temps) ; rééchantillonnage commun = option décochée. Tableau des clusters réduit à
+  la réassignation (pas de
   valeurs) ; distributions en graphe. Manuel § 10.7.
   Posture : mêmes angles, même signe et mêmes noms (élévation / pitch, inclinaison latérale / roll /
   bank) que Signaux ▸ Accéléromètre (snoopy/core/derived.py).
@@ -177,6 +193,9 @@ mettre à jour. Quand il le demande :
   choix de vue : par voie (`Lane.amp_unit` : auto / µ / m / aucun / k), sinon défaut de l'unité
   (Options ▸ Affichage ▸ Préfixe par unité : V µ, T µ, g aucun, autres auto). Unités sans préfixe
   (°C, %, °, dB, /min…) et voies SANS unité : valeur telle quelle (jamais de préfixe deviné).
+  Unité écrite avec un préfixe (mV, µV, uV, nV, mg…) ou en casse différente (v = V, G = g) :
+  reconnue (`display.parse_unit`), données converties pour le préfixe choisi ; l'unité écrite
+  n'est jamais réécrite.
 - **Affichage** : clic droit ▸ Affichage (superposer…), menu Vue (voir « Menus épurés »).
   Échelle automatique : fenêtre affichée,
   min − 5 % / max + 5 % de l'étendue. Sous-grille Y (voies / navigateur, menu Vue) : valeurs
