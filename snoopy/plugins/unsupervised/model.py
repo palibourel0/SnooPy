@@ -11,10 +11,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-MODALITIES = ("eeg", "coherence", "emg", "movement", "posture", "rotation", "pulse", "other")
-DEFAULT_WEIGHTS = {"eeg": 1.0, "coherence": 0.5, "emg": 1.0, "movement": 1.0, "posture": 0.5,
-                   "rotation": 0.5, "pulse": 1.0, "other": 0.5}
-CONTEXT_S = (5.0, 30.0)                 # s : moyennes glissantes (contexte temporel)
+from snoopy.core import vigilance as V
+
+MODALITIES = ("eeg", "coherence", "emg", "movement", "posture", "pulse", "other")
+CONTEXT_S = V.CTX_S                     # s : moyennes glissantes (contexte temporel), communes au supervisé
+UMAP_NEIGHBORS, UMAP_MIN_DIST = 30, 0.0
 
 
 def has_umap() -> bool:
@@ -63,13 +64,13 @@ def persistence(Y, step=1.0, lag_s=PERSIST_S):
     a, b = Y[:-lag] - Y[:-lag].mean(axis=0), Y[lag:] - Y[lag:].mean(axis=0)
     r = (a * b).mean(axis=0) / np.maximum(a.std(axis=0) * b.std(axis=0), 1e-12)
     return np.clip(r, 0.0, 1.0)
-def prepare(F, blocks, mask, weights=None, context=True, step=1.0, var_keep=0.9, max_comp=12,
-            persist_s=PERSIST_S):
-    """Matrice (n, D) prête pour la réduction. Chaque MODALITÉ pèse `weights[modalité]` (variance
-    totale) ; au sein d'une modalité, chaque bloc (voie) pèse autant. mask : pas utilisés pour
-    estimer la normalisation et les ACP (tous les pas sont transformés)."""
+
+
+def prepare(Fz, blocks, mask, context=True, step=1.0, var_keep=0.9, max_comp=12, persist_s=PERSIST_S):
+    """Matrice (n, D) prête pour la réduction, à partir des mesures NORMALISÉES (vigilance.normalize).
+    Chaque MODALITÉ pèse autant (variance totale 1) ; au sein d'une modalité, chaque bloc (voie) pèse
+    autant. mask : pas utilisés pour estimer les ACP (tous les pas sont transformés)."""
     from sklearn.decomposition import PCA
-    w = dict(DEFAULT_WEIGHTS, **(weights or {}))
     per_mod = {}
     for _name, mod, _names in blocks:
         per_mod[mod] = per_mod.get(mod, 0) + 1
@@ -78,16 +79,7 @@ def prepare(F, blocks, mask, weights=None, context=True, step=1.0, var_keep=0.9,
     idx = np.where(mask)[0]
     fit_idx = idx if len(idx) <= 60000 else np.sort(rng.choice(idx, 60000, replace=False))
     for name, mod, _names in blocks:
-        wt = float(w.get(mod, 1.0))
-        if wt <= 0:
-            continue
-        A = np.asarray(F[name], np.float64)
-        A = np.where(np.isfinite(A), A, np.nan)
-        R = A[fit_idx]
-        med = np.nanmedian(R, axis=0)
-        iqr = np.nanpercentile(R, 75, axis=0) - np.nanpercentile(R, 25, axis=0)
-        Z = (A - med) / np.where(iqr > 1e-12, iqr / 1.349, 1.0)              # unités d'écart-type robustes
-        Z = np.nan_to_num(np.clip(Z, -8, 8))                                 # valeurs aberrantes bornées
+        Z = np.asarray(Fz[name], np.float64)
         keep = Z.std(axis=0) > 1e-9
         Z = Z[:, keep]
         if Z.shape[1] == 0:
@@ -99,11 +91,11 @@ def prepare(F, blocks, mask, weights=None, context=True, step=1.0, var_keep=0.9,
         else:
             Y = Z - Z[fit_idx].mean(axis=0)
         tot = Y[fit_idx].var(axis=0).sum()
-        Y = Y * np.sqrt(wt / per_mod[mod] / max(tot, 1e-12))
+        Y = Y * np.sqrt(1.0 / per_mod[mod] / max(tot, 1e-12))
         Y = Y * persistence(Y, step, persist_s)[None, :]       # composantes sans continuité (bruit) atténuées
         cols.append(Y)
     if not cols:
-        raise ValueError("aucune mesure utilisable (poids tous nuls ?)")
+        raise ValueError("aucune mesure utilisable")
     X = np.hstack(cols)
     spans = CONTEXT_S if context is True else tuple(s for s in (context or ()) if s and s > 0)
     if spans:                                    # context : True (défaut), False / None, ou (±s, ±s…)
@@ -123,7 +115,7 @@ def _umap_compat():
 
 
 def embed(X, mask, method="pca", n_components=8, n_fit=30000, seed=0, progress=None, cancel=None,
-          n_neighbors=30, min_dist=0.0):
+          n_neighbors=UMAP_NEIGHBORS, min_dist=UMAP_MIN_DIST):
     """(Z de dimension n_components pour le clustering, Z2 en 2D pour l'affichage), sur les pas
     du masque (les autres : NaN). UMAP appris sur au plus n_fit pas, puis appliqué à tous."""
     n = len(X)
@@ -201,7 +193,7 @@ def mahalanobis_proba(Z, gm):
     return P
 
 
-def smooth_hmm(P, strength=0.3, pseudo=1.0):
+def smooth_hmm(P, strength=V.HMM_STRENGTH, pseudo=1.0):
     """Lissage temporel : HMM dont les transitions sont COMPTÉES sur l'enregistrement (argmax des
     probabilités), pseudo-compte : aucune transition interdite. strength 0 : aucun lissage."""
     if strength <= 0 or len(P) < 2:
@@ -213,8 +205,7 @@ def smooth_hmm(P, strength=0.3, pseudo=1.0):
     A = C / C.sum(axis=1, keepdims=True)
     prior = np.bincount(lab, minlength=k) + 1.0
     prior = prior / prior.sum()
-    from snoopy.plugins.autoscore.scorer import posterior
-    return posterior(P, prior, A, strength=strength)
+    return V.posterior(P, prior, A, strength=strength)
 
 
 @dataclass
@@ -311,9 +302,11 @@ def suggest_names(res, preset):
     return names
 
 
-def reduce_stage(F, blocks, n, step, active=None, weights=None, context=True, method="pca",
-                 progress=None, cancel=None, persist_s=PERSIST_S, n_neighbors=30, min_dist=0.0):
-    """Étape 2 : préparation + réduction (ACP / UMAP). -> dict(mask, active, Z, Z2, method)."""
+def reduce_stage(F, blocks, n, step, active=None, norm="inactive", ref=None, context=True, method="pca",
+                 progress=None, cancel=None):
+    """Étape 2 : normalisation (chaîne commune), préparation, réduction (ACP / UMAP).
+    norm : référence de la normalisation (vigilance.NORM_MODES) ; ref : pas inactifs d'après la piste
+    d'activité (norm = « activity »). -> dict(mask, active, Z, Z2, method)."""
     finite = np.ones(n, bool)
     for name, _m, _names in blocks:
         finite &= np.isfinite(np.asarray(F[name])).any(axis=1)
@@ -321,15 +314,17 @@ def reduce_stage(F, blocks, n, step, active=None, weights=None, context=True, me
     mask = finite & ~active
     if mask.sum() < 50:
         raise ValueError("trop peu de secondes à classer")
-    X = prepare(F, blocks, mask, weights, context, step, persist_s=persist_s)
+    rows = V.reference_rows(F, blocks, n, norm, ref, step, within=mask)
+    Fz, desc = V.normalize(F, blocks, rows, step, base_rows=mask)
+    X = prepare(Fz, desc, mask, context, step)
     if progress:
         progress(0.15)
     Z, Z2 = embed(X, mask, method, progress=(lambda x: progress(0.15 + 0.85 * x)) if progress else None,
-                  cancel=cancel, n_neighbors=n_neighbors, min_dist=min_dist)
+                  cancel=cancel)
     return dict(mask=mask, active=active, Z=Z, Z2=Z2, method=method)
 
 
-def cluster_stage(red, interp, step, origin, k=None, k_range=(2, 10), strength=0.3, eeg_spectra=None):
+def cluster_stage(red, interp, step, origin, k=None, k_range=(2, 10), strength=V.HMM_STRENGTH, eeg_spectra=None):
     """Étape 3 : mélange de gaussiennes (k fixé ou BIC), hypnodensité (Mahalanobis), lissage HMM.
     -> Result."""
     Z, mask, active = red["Z"], red["mask"], red["active"]
@@ -353,11 +348,11 @@ def cluster_stage(red, interp, step, origin, k=None, k_range=(2, 10), strength=0
     return res
 
 
-def run(F, blocks, interp, n, step, origin, active=None, weights=None, context=True, method="pca",
-        k=None, k_range=(2, 10), strength=0.3, eeg_spectra=None, progress=None, cancel=None):
+def run(F, blocks, interp, n, step, origin, active=None, norm="inactive", ref=None, context=True, method="pca",
+        k=None, k_range=(2, 10), strength=V.HMM_STRENGTH, eeg_spectra=None, progress=None, cancel=None):
     """Chaîne complète (étapes 2 et 3) -> Result. active : masque d'activité soutenue (retirée du
     clustering)."""
-    red = reduce_stage(F, blocks, n, step, active, weights, context, method,
+    red = reduce_stage(F, blocks, n, step, active, norm, ref, context, method,
                        progress=(lambda x: progress(0.85 * x)) if progress else None, cancel=cancel)
     res = cluster_stage(red, interp, step, origin, k, k_range, strength, eeg_spectra)
     if progress:

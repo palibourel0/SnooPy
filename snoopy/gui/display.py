@@ -266,14 +266,33 @@ PREFIX_CHOICES = ("auto", "µ", "m", "", "k")
 DEFAULT_PREFIX = {"V": "µ", "T": "µ", "g": ""}       # sinon : automatique
 
 
+# majuscule / minuscule acceptées pour ces unités (« v » = V ; « G » = g, accélération)
+UNIT_ALIASES = {"v": "V", "G": "g"}
+# préfixe déjà présent dans l'unité de la voie (données en mV, µV…) : µ (micro), μ (mu grec), u
+UNIT_PREFIX_IN = {"µ": 1e-6, "μ": 1e-6, "u": 1e-6, "n": 1e-9, "m": 1e-3, "k": 1e3}
+
+
 def unit_base(unit: str) -> tuple[str, bool]:
     """(unité sans le carré, au carré ?) : « V² » -> (« V », True)."""
-    unit = unit or ""
+    unit = (unit or "").strip()
     return (unit[:-1], True) if unit.endswith("²") else (unit, False)
 
 
+def parse_unit(unit: str):
+    """Unité d'une voie -> (unité de référence (PREFIXABLE) ou None, unité écrite sans préfixe,
+    au carré ?, facteur des données). « mV » -> (« V », « V », False, 1e-3) ; « G » -> (« g », « G »,
+    False, 1) ; « °C » -> (None, « °C », False, 1)."""
+    b, sq = unit_base(unit)
+    for cand, fac in ((b, 1.0),) + tuple((b[1:], f) for p_, f in UNIT_PREFIX_IN.items()
+                                         if len(b) > 1 and b.startswith(p_)):
+        canon = cand if cand in PREFIXABLE else UNIT_ALIASES.get(cand)
+        if canon in PREFIXABLE:
+            return canon, cand, sq, fac
+    return None, b, sq, 1.0
+
+
 def prefixable(unit: str) -> bool:
-    return unit_base(unit)[0] in PREFIXABLE
+    return parse_unit(unit)[0] is not None
 
 
 def _load_unit_defaults() -> dict:
@@ -299,12 +318,12 @@ UNIT_DEFAULTS = _load_unit_defaults()
 
 def default_prefix(unit: str) -> str:
     """Préfixe par défaut d'une unité (Options ▸ Affichage) : "auto", "µ", "m", "" ou "k"."""
-    return UNIT_DEFAULTS.get(unit_base(unit)[0], "auto")
+    return UNIT_DEFAULTS.get(parse_unit(unit)[0] or "", "auto")
 
 
 def set_unit_default(unit: str, prefix: str, save: bool = True):
-    base = unit_base(unit)[0]
-    if prefix not in PREFIX_CHOICES or base not in PREFIXABLE:
+    base = parse_unit(unit)[0]
+    if prefix not in PREFIX_CHOICES or base is None:
         return
     UNIT_DEFAULTS[base] = prefix
     if save:
@@ -325,19 +344,20 @@ def unit_prefix(v: float, unit: str, prefix=None) -> tuple[float, str]:
     "m", "", "k" ; None = défaut de l'unité). Unité au carré (V²) : facteur au carré.
     Unité sans préfixe (°C, %…) ou voie sans unité : (1, unité)."""
     unit = unit or ""
-    base, sq = unit_base(unit)
-    if base not in PREFIXABLE:
+    canon, written, sq, inh = parse_unit(unit)
+    if canon is None:
         return 1.0, unit
     pp = default_prefix(unit) if prefix is None else prefix
+    va = abs(v) * (inh * inh if sq else inh)              # grandeur dans l'unité de référence
     if pp not in PREFIX_FACTORS:                         # automatique : selon la grandeur
         pp = "µ"
         for p_ in ("k", "", "m", "µ"):
             f_ = PREFIX_FACTORS[p_]
-            if abs(v) >= (f_ * f_ if sq else f_):
+            if va >= (f_ * f_ if sq else f_):
                 pp = p_
                 break
-    f = PREFIX_FACTORS[pp]
-    return (f * f if sq else f), pp + unit
+    f = PREFIX_FACTORS[pp] / inh                         # données en mV affichées en µV : × 1000
+    return (f * f if sq else f), pp + written + ("²" if sq else "")
 
 
 def fmt_amp(v: float, unit: str, ref: float | None = None, prefix=None) -> str:

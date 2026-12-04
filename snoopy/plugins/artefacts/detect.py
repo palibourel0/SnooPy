@@ -178,8 +178,12 @@ def define_windows(track, p: ArtefactParams) -> Windows:
 # 2-3. lecture + caractéristiques
 def eeg_scale(ch) -> float:
     """Facteur vers µV d'après l'unité de la voie."""
+    from snoopy.gui.display import parse_unit
     u = (ch.unit or "").strip()
-    return {"V": 1e6, "mV": 1e3, "µV": 1.0, "uV": 1.0, "nV": 1e-3}.get(u, 1e6 if not u else 1.0)
+    if not u:
+        return 1e6
+    canon, _, _, inh = parse_unit(u)                     # V, v, mV, µV, uV, nV
+    return inh / 1e-6 if canon == "V" else 1.0
 
 
 def _movmean_nan(x, w):

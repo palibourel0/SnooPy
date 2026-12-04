@@ -282,7 +282,7 @@ def fill_unit_menu(um, ctx, lanes, parent=None):
     """Clic droit ▸ Unité : unité physique des voies (écrite dans le .exp), puis préfixe
     d'affichage (défaut de l'unité, automatique, µ, m, aucun, k) pour les unités qui en
     acceptent un ; °C, %, ° … : sans préfixe."""
-    from .display import PREFIX_CHOICES, default_prefix, prefixable
+    from .display import PREFIX_CHOICES, default_prefix, parse_unit, prefixable
     units = {l.unit for l in lanes}
     u = units.pop() if len(units) == 1 else None
     raw = [l for l in lanes if len(l.traces) == 1 and base_spec(l.traces[0].spec).get("op") == "ch"]   # filtrées comprises
@@ -296,7 +296,11 @@ def fill_unit_menu(um, ctx, lanes, parent=None):
     um.addSection(tr("Affichage"))
     cur = {l.amp_unit for l in lanes}
     cur = cur.pop() if len(cur) == 1 else "?"
-    shown = u if u is not None and prefixable(u) else "…"
+    if u is not None and prefixable(u):                  # « mV » -> « V » : le préfixe choisi le remplace
+        _, written, sq, _ = parse_unit(u)
+        shown = written + ("²" if sq else "")
+    else:
+        shown = "…"
     labels = {"auto": tr("Automatique"), "": shown}
     dflt = default_prefix(u) if u else None
     a = um.addAction(tr("Défaut de l'unité") + (f" ({labels.get(dflt, dflt + shown)})" if dflt is not None else ""),
@@ -309,7 +313,7 @@ def fill_unit_menu(um, ctx, lanes, parent=None):
         a.setChecked(cur == k)
 
 
-UNIT_SUGGESTIONS = ("V", "g", "°C", "%", "°", "°/s", "T", "A", "Pa", "Hz", "s", "m", "dB", "bpm")
+UNIT_SUGGESTIONS = ("V", "mV", "µV", "g", "G", "°C", "%", "°", "°/s", "T", "A", "Pa", "Hz", "s", "m", "dB", "bpm")
 
 
 def edit_channel_units(ctx, lanes, parent=None):

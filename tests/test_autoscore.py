@@ -116,33 +116,42 @@ def test_density_roundtrip(tmp_path):
     assert len(bins) == 2 and np.allclose(bins[0][2], [0, 0, 1, 0]) and np.allclose(bins[1][2], [0.75, 0, 0.25, 0])
 
 
-def test_inactivity_normalisation():
-    """Normalisation sur les phases d'inactivité : repérées sur le mouvement (mélange de deux
-    gaussiennes), indépendantes de la part d'éveil actif ; modèles anciens = tout l'enregistrement."""
+def test_features_shared_pipeline(tmp_path):
+    """Descripteurs du modèle : chaîne commune, nommés par rôle (EEG1, EMG1…) : deux enregistrements
+    aux noms de voies et fréquences EMG différents donnent les mêmes colonnes ; ancien modèle refusé."""
+    import pickle
     from snoopy.plugins.autoscore import scorer as A
+
+    class Ch:
+        def __init__(self, name, x, fs):
+            self.name, self.x, self.fs, self.n_samples, self.unit = name, np.asarray(x, np.float32), float(fs), len(x), ""
+
+        def read(self, a, b):
+            return self.x[a:b]
+
+    class Rec:
+        duration = 300.0
     rng = np.random.default_rng(0)
-    n = 6 * 3600
-    active = np.zeros(n, bool)
-    for s in range(0, n, 3600):
-        active[s:s + 1200] = True                  # 1/3 du temps en mouvement, par blocs de 20 min
-    names = ["eeg_1.5Hz", "move", "emg_rms", "theta_delta", "aper_slope", "emg_twitch",
-             "eeg_2.5Hz", "eeg_7.5Hz", "eeg_12.5Hz"]
-    F = rng.normal(size=(n, len(names)))
-    F[:, 1] += np.where(active, 3.0, 0.0)          # mouvement
-    F[:, 0] += np.where(active, 0.0, 2.0)          # delta élevé au repos
-    m = A.inactive_mask(F, names)
-    assert m is not None and abs(m.mean() - 2 / 3) < 0.05 and not m[active].mean() > 0.05
-    Xi = A.finish_features(F, names, norm="inactive")[0]
-    Xa = A.finish_features(F, names, norm="all")[0]
-    assert abs(np.median(Xi[~active, 0])) < 0.1     # référence = le repos
-    assert abs(np.median(Xa[~active, 0])) > 0.2     # tout l'enregistrement : décalé par l'éveil
-    assert J.norm_of({}) == "all" and J.norm_of(J.DEFAULT_RULES) == "inactive"
+    out = []
+    for fe, fm, nm in ((128.0, 1000.0, "EEG L"), (256.0, 512.0, "frontal")):
+        e = [Ch(nm, rng.normal(size=int(300 * fe)), fe), Ch("b", rng.normal(size=int(300 * fe)), fe)]
+        emg = Ch("emg", rng.normal(size=int(300 * fm)), fm)
+        out.append(A.features(Rec(), (e, emg, None, None), norm="all"))
+    (X1, n1), (X2, n2) = out
+    assert n1 == n2 and X1.shape == X2.shape == (300, len(n1)) and np.isfinite(X1).all()
+    assert "EEG1 peak freq" in n1 and "EMG1 640-1000Hz" in n1 and not any("theta" in n for n in n1)
+    assert any(n.startswith("ctx±30s EMG1 rms") for n in n1) and "EMG1 rms rel" in n1
+    assert J.norm_of({}) == "inactive" and "emg_hp" not in J.DEFAULT_RULES and "win" not in J.DEFAULT_RULES
+    p = tmp_path / ("old" + J.MODEL_EXT)
+    with open(p, "wb") as fh:
+        pickle.dump({"version": 1, "model": None}, fh)
+    with pytest.raises(ValueError, match="anciennes mesures"):
+        J.Model.load(str(p))
 
 
 def test_quiet_wake_from_activity_track():
     """3 états appris (QW fusionné avec AW), puis l'éveil séparé par la piste d'activité :
-    ici seconde par seconde (défaut : époque de 5 s, ≥ 1 s de mouvement) (mouvement -> AW, sinon QW) ; normalisation sur les
-    secondes inactives de la piste."""
+    ici seconde par seconde (défaut : époque de 5 s, ≥ 1 s de mouvement) (mouvement -> AW, sinon QW)."""
     from snoopy.plugins.autoscore import scorer as A
     rng = np.random.default_rng(1)
     seq = [0, 1, 0, 2, 2, 3, 1, 0, 2, 3] * 6                            # blocs de 60 s
@@ -173,15 +182,6 @@ def test_quiet_wake_from_activity_track():
     assert list(p2) == [1] * 5 + [0] * 5 + [1] * 5
     p3, _ = A.split_wake_activity(path, np.tile([1.0, 0, 0, 0], (15, 1)), act, 0, 1, 5.0, 1.0, 2.0)
     assert list(p3[2:7]) == [1] * 5 and list(p3[7:12]) == [0] * 5          # grille décalée (minuit) : [7, 12) active
-    # normalisation sur les secondes inactives de la piste
-    F = rng.normal(size=(3600, 9))
-    nm = ["eeg_1.5Hz", "move", "emg_rms", "theta_delta", "aper_slope", "emg_twitch", "eeg_2.5Hz", "eeg_7.5Hz",
-          "eeg_12.5Hz"]
-    ina = np.ones(3600, bool)
-    ina[:1200] = False
-    F[:1200, 0] += 5.0
-    Z = A.finish_features(F, nm, norm="activity", ref=ina)[0]
-    assert abs(np.median(Z[1200:, 0])) < 0.1
     with pytest.raises(ValueError):
         J.Model(["AW", "SWS", "PS"], st, 0, rules, names, has_acc=False).fit([X], [np.minimum(y, 2)])
     assert J.qw_of({}) == "learnt" and not J.needs_activity(J.DEFAULT_RULES)

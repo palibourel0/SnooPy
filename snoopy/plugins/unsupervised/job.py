@@ -9,18 +9,16 @@ import re
 
 import numpy as np
 
+from snoopy.core import vigilance as V
+
 from . import features as FE
 from . import model as M
 
 TRACK_NAME = "Unsupervised hypnogram"
 PRESETS = {
-    # valeurs de DÉPART seulement : toutes réglables dans la fenêtre (gardées par préréglage)
-    "rodent": {"win": 2.0, "step": 1.0, "pulse": (200.0, 700.0), "ppg_win": 8.0, "context": (5.0, 30.0),
-               "persist": 5.0, "emg_hp": 10.0, "neighbors": 30, "min_dist": 0.0,
-               "states": ["AW", "QW", "SWS", "PS"], "active": "AW"},
-    "human": {"win": 4.0, "step": 2.0, "pulse": (40.0, 180.0), "ppg_win": 8.0, "context": (5.0, 30.0),
-              "persist": 5.0, "emg_hp": 10.0, "neighbors": 30, "min_dist": 0.0,
-              "states": ["W", "N1", "N2", "N3", "R"], "active": "W"},
+    # préréglage : noms d'états proposés et plage de pouls de DÉPART ; le reste est commun (vigilance.py)
+    "rodent": {"pulse": (200.0, 700.0), "states": ["AW", "QW", "SWS", "PS"], "active": "AW"},
+    "human": {"pulse": (40.0, 180.0), "states": ["W", "N1", "N2", "N3", "R"], "active": "W"},
 }
 
 
@@ -39,9 +37,6 @@ def guess_role(name):
     m = re.match(r"^(acc|accel)[a-z]*([xyz])", n)
     if m:
         return "acc" + m.group(2)
-    m = re.match(r"^(mag|magn)[a-z]*([xyz])", n)
-    if m:
-        return "mag" + m.group(2)
     if "ppg" in n or "pleth" in n or "photopl" in n or n.startswith("pulse"):
         return "ppg"
     if any(k in n for k in ("temp", "skin", "gps", "speed", "vitesse", "pos", "lat", "lon")):
@@ -52,7 +47,7 @@ def guess_role(name):
 def roles_from(assign):
     """[(voie, rôle ('eeg', 'accx'…))] -> {rôle: [voies]} pour features.Extractor."""
     roles = {r: [] for r in FE.ROLES}
-    tri = {"acc": {}, "mag": {}}
+    tri = {"acc": {}}
     for c, r in assign:
         if not r:
             continue
@@ -68,18 +63,16 @@ def roles_from(assign):
     return roles
 
 
-def measure(rec, assign, preset="rodent", win=None, step=None, origin=None, progress=None, cancel=None,
-            pulse=None, ppg_win=None, resample=None, emg_hp=None):
+def measure(rec, assign, preset="rodent", origin=None, progress=None, cancel=None, pulse=None, resample=None,
+            notch=0):
     """Étape 1 : mesures de chaque pas (le plus long). -> dict(F, blocks, interp, spectra, n, step,
     origin, ex)."""
     p = PRESETS.get(preset, PRESETS["rodent"])
-    win = float(win or p["win"])
-    step = float(step or p["step"])
+    step = V.STEP
     if origin is None:
         from snoopy.plugins.autoscore.job import grid_offset
         origin = grid_offset(rec, step)
-    ex = FE.Extractor(roles_from(assign), win, step, pulse or p["pulse"], ppg_win or p["ppg_win"],
-                      resample=resample, emg_hp=emg_hp or p["emg_hp"])
+    ex = FE.Extractor(roles_from(assign), pulse or p["pulse"], resample=resample, notch=notch)
     F = ex.compute(rec.duration, origin, progress=progress, cancel=cancel)
     n = len(next(iter(F.values())))
     spectra = None
@@ -98,15 +91,29 @@ def activity_mask(meas, activity):
     return M.sustained_activity(ev, meas["n"], meas["step"], meas["origin"], smooth_s, min_s)
 
 
-def reduce(meas, activity=None, weights=None, context=True, method="pca", progress=None, cancel=None,
-           persist_s=M.PERSIST_S, n_neighbors=30, min_dist=0.0):
-    """Étape 2 : réduction (ACP / UMAP) sur les mesures déjà calculées."""
+def inactive_steps(events, n, step, origin, smooth_s=10.0):
+    """Pas INACTIFS d'après une piste d'activité : aucun mouvement à moins de smooth_s s (même règle
+    que la normalisation du scorage automatique)."""
+    t = origin + (np.arange(n) + 0.5) * step
+    active = np.zeros(n, bool)
+    for a, b in events:
+        active[int(np.searchsorted(t, a - smooth_s)):int(np.searchsorted(t, b + smooth_s))] = True
+    return ~active
+
+
+def reduce(meas, activity=None, norm="inactive", norm_activity=None, context=True, method="pca", progress=None,
+           cancel=None):
+    """Étape 2 : normalisation + réduction (ACP / UMAP) sur les mesures déjà calculées.
+    activity : activité soutenue retirée du clustering (voir activity_mask) ; norm_activity :
+    (événements, lissage s) de la piste d'activité, référence de la normalisation « activity »."""
+    ref = None
+    if norm == "activity" and norm_activity is not None:
+        ref = inactive_steps(norm_activity[0], meas["n"], meas["step"], meas["origin"], norm_activity[1])
     return M.reduce_stage(meas["F"], meas["blocks"], meas["n"], meas["step"], activity_mask(meas, activity),
-                          weights, context, method, progress=progress, cancel=cancel, persist_s=persist_s,
-                          n_neighbors=n_neighbors, min_dist=min_dist)
+                          norm, ref, context, method, progress=progress, cancel=cancel)
 
 
-def cluster(meas_or_res, red, k=None, k_range=(2, 10), strength=0.3):
+def cluster(meas_or_res, red, k=None, k_range=(2, 10), strength=V.HMM_STRENGTH):
     """Étape 3 : clustering + hypnodensité. meas_or_res : mesures (dict) ou résultat chargé (Result)."""
     if isinstance(meas_or_res, dict):
         interp, step, origin, spectra = (meas_or_res["interp"], meas_or_res["step"], meas_or_res["origin"],
@@ -117,13 +124,14 @@ def cluster(meas_or_res, red, k=None, k_range=(2, 10), strength=0.3):
     return res
 
 
-def compute(rec, assign, preset="rodent", win=None, step=None, activity=None, weights=None, context=True,
-            method="pca", k=None, k_range=(2, 10), strength=0.3, origin=None, progress=None, cancel=None):
+def compute(rec, assign, preset="rodent", activity=None, norm="inactive", norm_activity=None, context=True,
+            method="pca", k=None, k_range=(2, 10), strength=V.HMM_STRENGTH, origin=None, progress=None,
+            cancel=None):
     """Calcul complet (étapes 1 à 3). -> (Result, Extractor)."""
     def prog(a, b):
         return (lambda x: progress(a + (b - a) * x)) if progress else None
-    meas = measure(rec, assign, preset, win, step, origin, prog(0.0, 0.6), cancel)
-    red = reduce(meas, activity, weights, context, method, prog(0.6, 0.95), cancel)
+    meas = measure(rec, assign, preset, origin, prog(0.0, 0.6), cancel)
+    red = reduce(meas, activity, norm, norm_activity, context, method, prog(0.6, 0.95), cancel)
     res = cluster(meas, red, k, k_range, strength)
     if progress:
         progress(1.0)

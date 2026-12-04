@@ -578,64 +578,118 @@ animals **second by second**.
 - **Animals to score**: the files, and the **result**: new tracks in the recording, or a
   new file `<name>_autoscored.exp` (optionally with a copy of the reference track for
   comparison). An old `.exp` (v1) always gives a new file. *Hypnodensity* box.
-- **Channels**: EEG (one or several: their spectra are averaged), EMG, accelerometer X / Y
-  / Z for each recording; suggested from the names (`eeg…`, `emg…`, `accX…`). *Apply the
-  selected row's channels to the other files (by name)*. If one training recording has no
-  accelerometer, the model does not use it.
-- **Rules**: spectral window (2 s), number of trees (400), **temporal smoothing** (0.1).
+- **Channels**: EEG (one or several), EMG, accelerometer X / Y / Z and PPG (pulse,
+  optional) for each recording; suggested from the names (`eeg…`, `emg…`, `accX…`,
+  `ppg…`). *Apply the channels of the chosen row to the other files (by name)*. Each EEG
+  channel keeps its own measures: a model needs **the same number of EEG channels, in the
+  same order** (EEG1, EEG2…), whatever their names. If a training recording has no
+  accelerometer (or no PPG), the model does not use it.
+- **Rules** (adjustable): *EEG normalisation* (see below), *Quiet wake (QW)*, *Activity track*
+  and *Activity smoothing*, *Temporal smoothing* (HMM, 0.1), *EEG notch* (none / 50 /
+  60 Hz), *Expected pulse* (PPG channel), *Resample all channels*. Everything else is
+  **fixed** (shared pipeline below). A loaded model keeps its own rules, except the
+  temporal smoothing.
 - **Report**: out-of-bag accuracy, kappa per file and overall, F1 per state, confusion
   matrix (in hours).
 
-**How it works**
+**Shared pipeline (automatic and unsupervised scoring)**
 
-1. **Signals.** EEG, EMG and accelerometer are resampled to 128 Hz (anti-aliasing
-   filter): the same model works for recordings at 128, 256 Hz…
-2. **One decision per second.** For each second, the measures are computed on a **2-s
-   window centred on that second** (a longer window dilutes 1–2 s episodes), completed by
-   measures on **the second itself**.
-3. **Measures (features) of each second:**
-   - **EEG**: **full spectrum** from 0.5 to 45 Hz in 1-Hz steps (log power, multitaper),
-     averaged over the EEG channels; **aperiodic 1/f component** (slope and level of a
-     log-log line over 20–40 Hz); theta peak (6–9 Hz: height above the 2–15 Hz background,
-     and frequency), theta / delta ratio; delta, theta and fast (20–45 Hz) power on the
-     exact second.
-   - **EMG**: log power in five bands from 20 to 45 Hz, amplitude (RMS above 10 Hz;
-     20 Hz for models learnt before this setting),
-     **twitch** index (ratio between the 95th percentile and the median of the amplitude
-     over 250-ms slices), amplitude on the exact second, and **relative EMG**: its level
-     minus its median over ±2.5 min (tone depends on posture; what matters is the change,
-     in particular the atonia of paradoxical sleep).
-   - **Accelerometer**: **posture** (direction of gravity: X, Y, Z filtered below 0.5 Hz
-     and normalised), **movement** (norm filtered above 1 Hz: mean, fraction of time
-     moving, value on the exact second).
-   - **Context**: moving averages over ±7 s of a few key measures (theta / delta, 1/f
-     slope, EMG, twitches, movement, power at 1.5 / 2.5 / 7.5 / 12.5 Hz).
-   - **Deviations from the local level** (median over ±30 s) of the "exact second"
-     measures: a brief change stands out even when the baseline drifts.
-4. **Normalisation per recording**: each measure is centred on its median and divided by
-   its interquartile range (robust to artefacts). An animal with a larger EEG or a
-   stronger EMG stays comparable to the others.
-5. **Classifier: random forest** (400 trees). It learns, on the seconds of the training
-   period, the probability of each state from all the measures. Rare classes
-   (paradoxical sleep…) are weighted so that they are not drowned. Each second receives
-   the state of the reference track at the middle of the second (5-s epoch scoring gives
-   5 seconds of the same state).
-6. **Continuity in time: hidden Markov model (HMM).** The probabilities of going from one
-   state to another from one second to the next are learned from the reference scoring,
-   with a **pseudo-count**: **no transition is forbidden**, even those the manual scoring
-   never contains. The probabilities of the forest are used as observations.
-   - **Automatic hypnogram** = the **most probable sequence of states** (Viterbi
-     algorithm). The **smoothing** sets the weight of the transitions: 0 = each second
-     decided alone (many 1-s episodes); stronger = fewer changes, but brief episodes
-     disappear. 0.1 keeps 1–2 s episodes.
+Both tools compute **the same measures**, normalise them **the same way** and smooth with
+**the same HMM**; only the decision differs (random forest trained on a manual scoring, or
+clustering without scoring). No named frequency band (delta, theta…), no band ratio:
+nothing is species-specific.
+
+| Step | Value | Adjustable |
+|---|---|---|
+| Rate | each channel at its original rate | yes: *Resample* (unchecked) |
+| Resolution | 2-s window centred on each second; one decision per second | no |
+| EEG filter | 0.3 Hz high-pass (Butterworth order 2, zero phase) | 50 / 60 Hz notch as an option |
+| EMG filter | 10 Hz high-pass (Butterworth order 4, zero phase) | no |
+| Normalisation | median / interquartile range per recording | yes: EEG reference |
+| Context | moving means over ±5 s and ±30 s | no (unsupervised: checkbox) |
+| HMM smoothing | no transition forbidden | yes: strength (0.1) |
+| Pulse | 8-s window | yes: expected range (bpm) |
+
+**Measures of each second:**
+
+- **EEG, each channel separately** (multitaper spectrum, 3 tapers):
+  - log power in **1-Hz bands from 0.5 to 45 Hz**;
+  - **1/f slope**: log-log line over 20–40 Hz;
+  - **spectral peak without the 1/f**: the log-log line of the spectrum (1–45 Hz) is
+    removed; the band furthest above that line gives the **peak frequency** and its
+    **prominence**. This finds the theta of paradoxical sleep in rodents, alpha or spindles
+    in humans, without naming a band;
+  - **SEF90**: frequency below which 90 % of the power lies;
+  - **spectral entropy**: flat spectrum (close to 1) or concentrated (close to 0);
+  - **Hjorth**: activity (variance), mobility (Hz), complexity; **line length** and **zero
+    crossings** per second; **skewness** and **kurtosis**; **permutation entropy** (order 3,
+    delay ≈ 1/128 s);
+  - over **the second itself**: power and SEF90 (brief episodes).
+- **Between EEG channels** (up to 16): **coherence** of each pair per octave (0.5–1, 1–2,
+  2–4, 4–8, 8–16, 16–32, 32–45 Hz).
+- **EMG**: **tone** = RMS over the window after the 10 Hz high-pass; log power per **octave**
+  from 10 Hz up to half the rate (at most 1 kHz); **bursts** (twitches: 95th percentile /
+  median of the RMS over 250-ms slices); tone over the second itself.
+- **Accelerometer**: gravity = 2-s moving average; **movement** (VeDBA) = norm of the rest:
+  mean, variability, 90th percentile, **share of time above 0.02 g** (channel unit
+  converted: g, mg, m/s²), movement over the second; **posture**: elevation and bank (same
+  formulas and sign as *Signals ▸ Accelerometer*).
+- **PPG** (if a channel is chosen): filtered in the expected range, over 8 s centred:
+  **heart rate** (spectral peak, bpm), **regularity** (share of the power around the peak),
+  **amplitude**.
+- **Other channels** (unsupervised: temperature, position…): mean and variability.
+
+**Normalisation and additions:**
+
+1. Each measure is centred on its **median** and divided by its **interquartile range**
+   (÷ 1.349: robust standard-deviation units), then bounded to ±8.
+   - **EMG, movement, posture, pulse, other channels**: always on the **whole recording**.
+     Inactivity periods are found on the movement (or the EMG): normalising these measures
+     on them would be circular, and active wake, far above that resting level, would be
+     squashed at the bound (+8).
+   - **EEG and coherence**: on the chosen **reference** (*EEG normalisation* setting):
+     - *Inactivity periods (automatic)*, default: immobility found on the movement (else the
+     EMG tone), smoothed over 10 s and split in two groups by a two-Gaussian mixture learnt
+     on the recording (no threshold); periods of at least 10 s;
+     - *Activity track*: seconds without movement according to the event track (*Tools ▸
+     Activity detection*), each movement widened by the *Activity smoothing*;
+     - *Whole recording*.
+
+     Less than 10 min of reference: whole recording. The "inactivity" reference makes the
+     EEG normalisation independent of how much active wake each animal has and of movement
+     artefacts.
+2. **Relative EMG**: tone minus its median over ±2.5 min (tone depends on posture; what
+   matters is the change, notably the atonia of paradoxical sleep).
+3. **Deviation from the local level** of the "second itself" measures: minus their median
+   over ±30 s; a brief change stands out even if the baseline drifts.
+4. **Context**: moving means over ±5 s and ±30 s (automatic scoring: of the summary
+   measures, i.e. all except the 1-Hz bands and the coherence).
+
+**How it works (automatic scoring)**
+
+1. **Measures and normalisation**: shared pipeline above.
+2. **Classifier: random forest** (400 trees). It learns, on the seconds of the training
+   period, the probability of each state from all the measures. Rare classes (paradoxical
+   sleep…) are weighted so as not to be drowned. Each second gets the state of the
+   reference track at the middle of the second (a scoring in 5-s epochs gives 5 seconds of
+   the same state).
+3. **Continuity in time: hidden Markov model (HMM).** The probabilities of going from one
+   state to another from one second to the next are learnt on the reference scoring, with a
+   **pseudo-count**: **no transition is forbidden**, even those the manual scoring never
+   contains. The forest probabilities are the observations.
+   - **Automatic hypnogram** = the **most likely sequence of states** (Viterbi algorithm).
+     The **smoothing** sets the weight of the transitions: 0 = each second decided alone
+     (many 1-s episodes); stronger = fewer changes, but brief episodes disappear. 0.1 keeps
+     1–2 s episodes.
    - **Automatic hypnodensity** = for each second, the **probability of each state** given
-     the whole sequence (forward-backward algorithm). The most probable sequence and the
-     most probable state second by second differ on about 1 % of the seconds (at the
-     transitions).
-7. **No threshold** is set on any signal: everything that separates the states is learned
-   from the reference scoring.
+     the whole sequence (forward-backward algorithm).
+4. **No threshold** is set on a signal to decide a state: everything that separates the
+   states is learnt from the reference scoring.
 
-**Measured performance** (rats scored in 5-s epochs, trained on 2 h of light + 2 h of dark
+Models trained before the shared pipeline (old measures, averaged EEG, theta / delta ratio)
+are no longer accepted: train a new model.
+
+**Performance measured with the old measures** (before the shared pipeline; to be measured again) (rats scored in 5-s epochs, trained on 2 h of light + 2 h of dark
 phase of 3 rats): kappa 0.81 to 0.87 on the hours not used for training (accuracy 90 %),
 0.76 to 0.79 on an animal never seen. Active wake, slow-wave sleep and paradoxical sleep
 are well recognised (F1 0.90 to 0.95); **quiet wake (QW)** less so (F1 ≈ 0.58: it is
@@ -765,30 +819,32 @@ channels: the data files are not modified).
 
 ### 10.7 Unsupervised scoring
 **Tools ▸ Unsupervised scoring…**: discovers the states **without manual scoring or
-thresholds**, from all useful channels (several EEG, EMG, accelerometer, magnetometer, pulse,
+thresholds**, from all useful channels (several EEG, EMG, accelerometer, pulse,
 temperature, position…). Works for rodents as well as humans or other species: no named
 frequency band (delta, theta…), no ratio and no species-specific duration is imposed;
-everything that depends on the species is a setting. Approach inspired by Nyx (BoccaraLab),
+same measures and same fixed values for all species (pipeline shared with automatic scoring,
+§ 10.4). Approach inspired by Nyx (BoccaraLab),
 rewritten and extended to multimodal measures.
 
 **The window**
 
-- **Channels**: the **role** of each channel: EEG, EMG, Acc X / Y / Z, Mag X / Y / Z, PPG
+- **Channels**: the **role** of each channel: EEG, EMG, Acc X / Y / Z, PPG
   (pulse), Other (temperature, position, speed…), or "—" (ignored). The role is guessed from
   the name and remembered. To give the same role to several channels (16 EEG): select them
   (Shift / Ctrl + click), then pick the role on one of them.
-- **Settings**:
-  - *Preset* (Rodent, Human): suggested state names and **starting values** of the settings
-    below; each preset keeps its own values.
-  - *Window / step*: analysis duration and resolution of the result (2 s / 1 s rodent,
-    4 s / 2 s human).
-  - *Reduction*: **PCA** (default) or **UMAP** (if `umap-learn` is installed).
-  - *Clusters*: **fixed** number, or **automatic** (BIC criterion, up to a maximum).
-  - *HMM smoothing*, *Temporal context* and its durations (short / long), *State
-    continuity*, modality *Weights*, *EMG high-pass*, *Expected pulse*, *Pulse window*,
-    *UMAP: neighbors / min. distance*: see "How it works".
-  - *Resample all channels* (unchecked by default): see below.
-  - *Remove sustained activity from the clustering*: see below.
+- **Settings** (adjustable; everything else is fixed, shared pipeline § 10.4):
+  - *Preset* (Rodent, Human): suggested state names and starting pulse range (each preset
+    keeps its own);
+  - *EEG normalisation*: inactivity periods (automatic, default), activity track or whole
+    recording (§ 10.4);
+  - *Reduction*: **PCA** (default) or **UMAP** (if `umap-learn` is installed);
+  - *Clusters*: **fixed** number, or **automatic** (BIC criterion, up to a maximum);
+  - *HMM smoothing* (0.1 by default, as in automatic scoring);
+  - *Temporal context* (moving means over ±5 s and ±30 s): checked by default;
+  - *EEG notch* (none / 50 / 60 Hz), *Expected pulse* (PPG channel), *Resample all
+    channels* (unchecked);
+  - *Activity track* and *Activity smoothing*: for the "Activity track" normalisation and
+    for *Remove sustained activity from the clustering* (see below).
 - **Step-by-step computation**: **1 · Measures** (the longest), **2 · Reduction**,
   **3 · Clustering**, or **Compute all**. Each step keeps its settings and is only redone
   when they change: switching from PCA to UMAP does not recompute the measures; changing the
@@ -819,78 +875,44 @@ rewritten and extended to multimodal measures.
 
 **How it works**
 
-1. **Signals, at their original rate.** Each channel is processed at **its own sampling
-   rate**; windows are placed on time (no drift for a non-integer rate, e.g. 1017.25 Hz).
-   Option *Resample all channels*: all brought to a common rate (anti-aliasing filter);
-   faster, but everything above half that rate is lost (notably the EMG).
-2. **One step = one window.** For each step (1 s rodent, 2 s human), the measures are
-   computed over a window (2 s / 4 s) centred on that step.
-3. **Measures of each step:**
-   - **EEG, each channel**: log power in **1-Hz bands from 0.5 to 45 Hz** (multitaper,
-     3 tapers); **1/f slope** (log-log line over 20–40 Hz); **spectral entropy**; **SEF90**
-     (frequency below which 90 % of the power lies); **Hjorth** (activity = variance,
-     mobility in Hz, complexity); **line length** and **zero crossings** per second;
-     **skewness** and **kurtosis**; **permutation entropy** (order 3, delay ≈ 1/128 s). No
-     named band and no ratio.
-   - **Between EEG channels** (up to 16): **coherence** of each pair in **one-octave** bands
-     (0.5–1, 1–2, 2–4, 4–8, 8–16, 16–32, 32–45 Hz). If the channels do not share the same
-     rate, the coherence (and only it) is computed after bringing them to the lowest one.
-   - **EMG**: **high-pass** filter (4th-order Butterworth, zero phase, **10 Hz** by default,
-     adjustable), then **tone = RMS** over the window; log power in **octaves** from the
-     high-pass up to half the rate (at most 1 kHz); **bursts** (twitches: 95th percentile /
-     median of the RMS over 250-ms slices).
-   - **Accelerometer** (X, Y, Z): gravity = 2-s moving average; **movement** = norm of the
-     rest (VeDBA): mean, variability, 90th percentile; **posture** = direction of gravity:
-     **elevation (pitch)** and **bank (roll)**, same formulas and sign as *Signals ▸
-     Accelerometer*.
-   - **Magnetometer** (X, Y, Z): rotation speed of the field (°/s): mean and variability.
-   - **PPG**: filtered in the *Expected pulse* range, over the *Pulse window* centred on the
-     step: **heart rate** (spectral peak, bpm), **regularity** (share of the power around
-     the peak), **amplitude**.
-   - **Other channels** (temperature, position…): **mean** and variability, at their
-     original rate (even very slow).
-4. **Normalisation**: each measure is centred on its median and divided by its interquartile
-   range (robust to artefacts); extreme values are bounded.
-5. **Balance of modalities**: the measures of each channel (block) are summarised by a PCA
-   (90 % of the variance, at most 12 components). Each **modality** (EEG, coherence, EMG,
-   movement, posture, rotation, pulse, other) weighs according to its **weight** (adjustable,
-   0 = ignored), whatever its number of channels: 16 EEG do not drown the EMG.
-6. **Continuity**: each component is weighted by its autocorrelation at the *State
-   continuity* lag (5 s by default): a measure that only varies randomly from one step to
-   the next (noise) weighs little, a measure that follows the states weighs fully. No
-   threshold; 0 = no weighting. Set it to about the shortest episode.
-7. **Temporal context** (option): the values of each step are joined by their **moving
-   averages** over ± the short and ± the long context (5 s and 30 s by default; 0 = none).
-   Each point "remembers" its neighbours: cleaner cloud, slow states (quiet wake,
-   drowsiness) better separated; in return, brief events (micro-arousals) are diluted. Not
-   to be confused with HMM smoothing (step 10), which acts after the clustering.
-8. **Reduction**:
+1. **Measures and normalisation**: shared pipeline (§ 10.4), each channel keeping its own
+   measures (channel names are used as measure names).
+2. **Balance of modalities** (fixed): the normalised measures of each channel (block) are
+   summarised by a PCA (90 % of the variance, at most 12 components). Each **modality**
+   (EEG, coherence, EMG, movement, posture, pulse, other) weighs the same, whatever its
+   number of channels: 16 EEG do not drown the EMG; within a modality, each channel weighs
+   the same.
+3. **Continuity** (fixed): each component is weighted by its autocorrelation at 5 s: a
+   measure that only varies randomly from one second to the next (noise) weighs little, a
+   measure that follows the states weighs fully. No threshold.
+4. **Temporal context** (checkbox): the components of each step are joined by their moving
+   averages over ±5 s and ±30 s. Cleaner cloud, slow states better separated; in return,
+   brief events (micro-arousals) are diluted. Not to be confused with HMM smoothing
+   (step 7), which acts after the clustering.
+5. **Reduction**:
    - **PCA** (default): linear projection on 8 dimensions (for the clustering); the cloud
      shows the first 2. Fast, reproducible, interpretable.
    - **UMAP**: non-linear projection (8 dimensions for the clustering, 2 for the cloud),
-     learnt on at most 30,000 steps then applied to all; *neighbors* (local ↔ global
-     structure, 30) and *min. distance* (0 = tight groups). Often separates the states
-     better, but slower and its axes cannot be read directly: colouring the cloud by a
-     variable shows what each region carries.
-9. **Clustering**: **Gaussian mixture** (full covariances) on the reduction. Fixed number
+     learnt on at most 30,000 steps then applied to all (30 neighbours, minimum distance 0,
+     fixed). Often separates the states better, but slower and its axes cannot be read
+     directly: colouring the cloud by a variable shows what each region carries.
+6. **Clustering**: **Gaussian mixture** (full covariances) on the reduction. Fixed number
    of clusters, or chosen by **BIC** (smallest BIC between 2 and the maximum). BIC tends to
    suggest more clusters than states: this is intended, they are merged by their names.
-10. **Hypnodensity**: for each step, probability of each cluster ∝ exp(−d²/2), *d* =
-    **Mahalanobis distance** to the cluster centre (takes its shape and spread into
-    account), normalised. **HMM smoothing** (option): transitions between clusters are
-    **counted on the recording itself** (none is forbidden), then the forward-backward
-    algorithm corrects isolated changes; 0 = no smoothing.
-11. **Suggested names**: clusters are numbered from the most "awake" to the least awake
-    (tone and movement). Names are suggested by **ranking** the clusters (never by a
-    threshold) on tone, movement, EEG power and SEF90: the most active = wake; lowest tone
-    with fast, low-amplitude EEG = PS / R; largest, slowest EEG = SWS / N3; etc. An extra
-    cluster gets the name of the nearest named cluster. **This is a suggestion**: check it
-    with the cloud, the distributions and, if possible, a manual hypnogram.
-12. **Sustained activity** (option): from a movement event track (*Tools ▸ Activity
-    detection*), each movement is widened (*Widen each movement by*), then periods of at
-    least *Active period of at least* become a separate state (AW by default), **removed
-    from the clustering**: the clusters only describe quiet periods. Durations only, no
-    threshold on a signal.
+7. **Hypnodensity**: for each step, probability of each cluster ∝ exp(−d²/2), *d* =
+   **Mahalanobis distance** to the cluster centre, normalised. **HMM smoothing**: same
+   algorithm as automatic scoring, but transitions are **counted on the recording itself**
+   (none is forbidden); 0 = no smoothing.
+8. **Suggested names**: clusters are numbered from the most "awake" to the least awake
+   (tone and movement). Names are suggested by **ranking** the clusters (never by a
+   threshold) on tone, movement, EEG power and SEF90: the most active = wake; lowest tone
+   with fast, low-amplitude EEG = PS / R; largest, slowest EEG = SWS / N3; etc. An extra
+   cluster gets the name of the nearest named cluster. **This is a suggestion**: check it
+   with the cloud, the distributions and, if possible, a manual hypnogram.
+9. **Sustained activity** (option): from the activity track, each movement is widened
+   (*Activity smoothing*), then periods of at least *Active period of at least* become a
+   separate state (AW by default), **removed from the clustering**: the clusters only
+   describe quiet periods. Durations only, no threshold on a signal.
 
 **Tips**
 
@@ -898,8 +920,9 @@ rewritten and extended to multimodal measures.
   **UMAP** (step 2 only).
 - A cluster whose majority state is shared ("SWS 50 %, PS 50 %"): increase the number of
   clusters; two clusters of the same state: give them the same name.
-- Species with short states: reduce *Continuity* and the *Context*; very short episodes
-  wanted: uncheck the *Context* and keep a weak HMM smoothing.
+- Very short episodes wanted: uncheck the *Context* and keep a weak HMM smoothing.
+- Changing the normalisation, reduction or context only redoes step 2; the notch, pulse or
+  resampling redo step 1.
 - With high-rate channels (EMG, ephys at 1–20 kHz), step 1 is long but only done once;
   *Resample* speeds it up at the cost of the high frequencies.
 

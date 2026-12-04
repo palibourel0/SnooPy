@@ -18,38 +18,33 @@ from . import scorer as A
 from snoopy.io.exp import unique_track_name  # noqa: F401  (nom de piste libre)
 
 MODEL_EXT = ".psmodel"
-MODEL_VERSION = 1
+MODEL_VERSION = 2          # 2 : chaîne commune (snoopy.core.vigilance) ; 1 : anciennes mesures (refusé)
 SLEEP_LABELS = {"SWS", "PS", "NREM", "REM", "SP", "SL", "SOL", "IS", "N1", "N2", "N3", "S", "SLEEP"}
 WAKE_LABELS = ("AW", "WAKE", "W", "EA", "AWAKE", "ACTIVE WAKE")
 QUIET_LABELS = {"QW", "EC", "QUIET WAKE"}
 PS_LABELS = {"PS", "REM", "SP"}
 
 DEFAULT_RULES = {
-    "win": 2.0,            # s : fenêtre spectrale
-    "strength": 0.1,       # lissage HMM
-    "n_trees": 400,
+    # mesures, fenêtre (2 s), pas (1 s), contexte, filtres : FIXES (chaîne commune, snoopy/core/vigilance.py)
+    "strength": 0.1,       # lissage HMM (même défaut que le scorage non supervisé)
+    "n_trees": 400,        # forêt aléatoire (fixe : non proposé dans la fenêtre)
     "norm": "inactive",    # référence de la normalisation : phases d'inactivité / tout ("all")
     "activity_track": "Activity",   # piste d'événements de mouvement (outil Détection de l'activité)
     "activity_smooth_s": 10.0,      # s : lissage (chaque mouvement élargi d'autant de chaque côté)
     "qw": "learnt",        # éveil calme : appris (4 états) / "activity" : 3 états + piste d'activité
     "qw_epoch_s": 5.0,     # s : époque de la règle (comparaisons ISIKOU : 5 s)
     "qw_active_s": 1.0,    # s : mouvement minimal dans l'époque pour un éveil ACTIF
-    "emg_hp": 10.0,        # Hz : passe-haut de l'EMG (tonus musculaire)
+    "pulse": [200.0, 700.0],   # bpm : plage du pouls attendu (voie PPG)
+    "notch": 0,            # Hz : notch secteur de l'EEG (0, 50, 60)
+    "resample": None,      # Hz : None = chaque voie à sa fréquence
 }
-EMG_HP_LEGACY = 20.0       # Hz : modèles appris avant le réglage (ils gardent leur passe-haut)
 QW_MODES = ("learnt", "activity")
 # fixées à l'apprentissage : un modèle chargé garde les siennes
-FIXED_RULES = ("win", "n_trees", "norm", "qw", "activity_smooth_s", "emg_hp")
-
-
-def emg_hp_of(rules) -> float:
-    """Passe-haut EMG d'un modèle / de réglages (absent : modèle ancien, 20 Hz)."""
-    return float(rules.get("emg_hp", EMG_HP_LEGACY))
+FIXED_RULES = ("n_trees", "norm", "qw", "activity_smooth_s", "pulse", "notch", "resample")
 
 
 def norm_of(rules) -> str:
-    """Normalisation d'un modèle ; un modèle d'avant ce réglage : tout l'enregistrement."""
-    return rules.get("norm", "all")
+    return rules.get("norm", "inactive")
 
 
 def qw_of(rules) -> str:
@@ -111,17 +106,23 @@ class ChannelMap:
     eeg: list = field(default_factory=list)
     emg: str = ""
     acc: list = field(default_factory=list)      # [] ou [X, Y, Z]
+    ppg: str = ""                                # pouls (facultatif)
 
     @classmethod
     def guess(cls, rec):
         chans = [c.name for g in rec.groups for c in g.channels]
+        ppg = next((n for n in chans if any(k in n.lower() for k in ("ppg", "pleth"))
+                    or n.lower().startswith("pulse")), "")
         try:
             eeg, emg, acc = A.find_channels(rec)
-            return cls([c.name for c in eeg], emg.name, [c.name for c in acc] if acc else [])
+            return cls([c.name for c in eeg], emg.name, [c.name for c in acc] if acc else [], ppg)
         except ValueError:
             eeg = [n for n in chans if n.lower().startswith("eeg")]
             emg = next((n for n in chans if n.lower().startswith("emg")), "")
-            return cls(eeg, emg, [])
+            return cls(eeg, emg, [], ppg)
+
+    def copy(self):
+        return ChannelMap(list(self.eeg), self.emg, list(self.acc), self.ppg)
 
     def resolve(self, rec, need_emg=True):
         """-> (voies EEG, voie EMG (None si absente et need_emg=False), [acc] ou None) ;
@@ -130,7 +131,7 @@ class ChannelMap:
         for g in rec.groups:
             for c in g.channels:
                 by.setdefault(c.name, c)
-        miss = [n for n in self.eeg + [self.emg] + list(self.acc) if n and n not in by]
+        miss = [n for n in self.eeg + [self.emg] + list(self.acc) + [self.ppg] if n and n not in by]
         if miss:
             raise ValueError("voies introuvables : " + ", ".join(miss))
         if not self.eeg or (need_emg and not self.emg):
@@ -138,8 +139,18 @@ class ChannelMap:
         acc = [by[n] for n in self.acc] if len(self.acc) == 3 and all(self.acc) else None
         return [by[n] for n in self.eeg], (by[self.emg] if self.emg else None), acc
 
+    def ppg_channel(self, rec):
+        """Voie PPG choisie (None si aucune)."""
+        if not self.ppg:
+            return None
+        return next((c for g in rec.groups for c in g.channels if c.name == self.ppg), None)
+
     def key(self):
-        return (tuple(self.eeg), self.emg, tuple(self.acc))
+        return (tuple(self.eeg), self.emg, tuple(self.acc), self.ppg)
+
+    @property
+    def has_ppg(self):
+        return bool(self.ppg)
 
     @property
     def has_acc(self):
@@ -224,13 +235,14 @@ class _ModelUnpickler(pickle.Unpickler):
 class Model:
     """Modèle appris : forêt aléatoire + HMM + règles + description des états."""
 
-    def __init__(self, classes, states, default_code, rules, names, has_acc):
+    def __init__(self, classes, states, default_code, rules, names, has_acc, has_ppg=False):
         self.classes = list(classes)                   # libellés appris, ordre des classes
         self.states = states                           # [(code, label, key, color)] de la piste de sortie
         self.default_code = int(default_code)
         self.rules = dict(rules)
         self.names = list(names)                       # descripteurs attendus
         self.has_acc = bool(has_acc)
+        self.has_ppg = bool(has_ppg)
         self.scorer = None
         self.info = {}
 
@@ -275,6 +287,9 @@ class Model:
     def load(path):
         with open(path, "rb") as fh:
             d = _ModelUnpickler(fh).load()              # fichier de l'utilisateur (modèle SnooPy)
+        if isinstance(d, dict) and isinstance(d.get("version"), int) and d["version"] < MODEL_VERSION:
+            raise ValueError("modèle appris avec les anciennes mesures (version précédente de SnooPy) : "
+                             "entraîner un nouveau modèle")
         if not isinstance(d, dict) or d.get("version") != MODEL_VERSION:
             raise ValueError("fichier de modèle SnooPy non reconnu")
         return d["model"]

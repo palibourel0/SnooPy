@@ -172,8 +172,10 @@ retirée part dans `Events/Deleted/` à l'enregistrement.
 compressée, sans objet Python (`allow_pickle=False`) :
 
 * `header` : texte JSON, `{version, step, origin, profile_keys, interp_keys, order_note, meta}` ;
-  `meta` = réglages (rôle de chaque voie par nom, préréglage, fenêtre, pas, méthode, nombre de
-  clusters, poids, activité soutenue, nom de la piste) et `names` (état choisi pour chaque cluster).
+  `meta` = réglages (rôle de chaque voie par nom, préréglage, fenêtre et pas (fixes : 2 s, 1 s),
+  normalisation (`norm`), `notch`, `pulse`, rééchantillonnage, méthode, nombre de clusters, lissage,
+  contexte, activité soutenue, nom de la piste) et `names` (état choisi pour chaque cluster). Les
+  anciens fichiers (avec `weights`, `advanced`) se rechargent ; ces clés sont ignorées.
 * `labels` (n) cluster de chaque pas (`-1` activité soutenue, `-2` non classé) ; `proba` (n × k)
   hypnodensité des clusters ; `Z2` (n × 2) nuage UMAP ; `active` (n) ; `bic_k`, `bic_v` ;
   `profiles` (mesures × k) ; `interp` (mesures × n, mesures lisibles par pas) ; `spectra`
@@ -181,6 +183,15 @@ compressée, sans objet Python (`allow_pickle=False`) :
   classés (option : refaire le clustering sans recalcul après chargement). Les mesures elles-mêmes
   ne sont pas enregistrées (trop volumineuses). Le pas `i` couvre `[origin + i·step, origin + (i+1)·step)` (s depuis le
   début de l'enregistrement).
+
+## Modèle de scorage automatique (`*.psmodel`)
+
+Écrit seulement sur demande (« Enregistrer le modèle… »). Fichier pickle Python
+`{"version": 2, "model": job.Model}` : forêt aléatoire, transitions du HMM, états, règles
+(`norm`, `qw`, `pulse`, `notch`, `resample`, lissage…) et noms des descripteurs de la chaîne
+commune (`snoopy/core/vigilance.py`, nommés par rôle : `EEG1 …`, `EMG1 …`, `Movement`, `PPG1 …`).
+Version 1 (anciennes mesures : EEG moyenné, rapport thêta / delta, EMG 20–45 Hz) : refusée au
+chargement (« entraîner un nouveau modèle »). À n'ouvrir que s'il vient de SnooPy (pickle).
 
 ## Imports et anciens fichiers
 

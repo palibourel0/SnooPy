@@ -1,9 +1,9 @@
 """Plugin Scorage non supervisé (Outils ▸ Scorage non supervisé) : états découverts sans scorage
-manuel ni seuil, sur toutes les voies utiles (plusieurs EEG, EMG, accéléromètre, magnétomètre,
-pouls (PPG), température, position…) ; rongeur ou humain.
+manuel ni seuil, sur toutes les voies utiles (plusieurs EEG, EMG, accéléromètre, pouls (PPG),
+température, position…) ; rongeur ou humain.
 
-  features.py : mesures par rôle de voie (spectre, forme du spectre, dynamique de l'EEG, cohérence
-                entre voies, EMG, mouvement, posture, rotation, pouls, autres voies)
+  features.py : mesures de la chaîne commune (snoopy.core.vigilance, partagée avec le scorage
+                automatique) + mesures lisibles décrivant les clusters
   model.py    : équilibre des modalités, ACP par bloc, UMAP, mélange de gaussiennes (BIC),
                 hypnodensité (distance de Mahalanobis aux centroïdes), lissage HMM
   job.py      : rôles des voies, calcul complet, pistes de sortie
@@ -24,6 +24,68 @@ class UnsupervisedPlugin(Plugin):
     requires = ("autoscore",)
     translations = {"en": {
         "Scorage non supervisé": "Unsupervised scoring", "Scorage non supervisé…": "Unsupervised scoring…",
+        # chaîne commune (aussi utilisées par le scorage automatique)
+        "Normalisation": "Normalisation", "Notch EEG": "EEG notch", "aucun": "none",
+        "Lissage de l'activité": "Activity smoothing", "Pouls attendu (bpm)": "Expected pulse (bpm)",
+        "Fréquence commune": "Common rate",
+        "Noms d'états proposés et plage de pouls de départ (gardée par préréglage)":
+            "Suggested state names and starting pulse range (kept per preset)",
+        "Lissage temporel (HMM, transitions comptées sur l'enregistrement) ; 0 = aucun. Même réglage que le "
+        "scorage automatique.":
+            "Temporal smoothing (HMM, transitions counted on the recording); 0 = none. Same setting as "
+            "automatic scoring.",
+        "Contexte temporel (moyennes glissantes sur ±5 s et ±30 s)":
+            "Temporal context (moving means over ±5 s and ±30 s)",
+        "Référence de la normalisation de l'EEG (et de la cohérence) : médiane / écart interquartile par enregistrement. Phases d'inactivité (automatique) : immobilité repérée sur l'accéléromètre (sinon l'EMG). Piste d'activité : secondes sans mouvement d'après la piste d'événements (Outils ▸ Détection de l'activité), lissée. Tout l'enregistrement. EMG, mouvement, posture et pouls sont toujours normalisés sur tout l'enregistrement.":
+            'Reference of the normalisation of the EEG (and coherence): median / interquartile range per recording. Inactivity periods (automatic): immobility found on the accelerometer (else the EMG). Activity track: seconds without movement according to the event track (Tools ▸ Activity detection), smoothed. Whole recording. EMG, movement, posture and pulse are always normalised on the whole recording.',
+        "Même réglage que le scorage automatique.": "Same setting as automatic scoring.",
+        "Fixé à l'apprentissage du modèle.": "Fixed when the model is trained.",
+        "Normalisation de l'EEG": "EEG normalisation",
+        "Filtre du secteur sur l'EEG (en plus du passe-haut 0,3 Hz, toujours appliqué)":
+            "Mains filter on the EEG (in addition to the 0.3 Hz high-pass, always applied)",
+        "Filtre du secteur sur l'EEG (en plus du passe-haut 0,3 Hz, toujours appliqué). "
+        "Fixé à l'apprentissage du modèle.":
+            "Mains filter on the EEG (in addition to the 0.3 Hz high-pass, always applied). "
+            "Fixed when the model is trained.",
+        "Pouls le plus lent attendu (battements par minute) ; voie PPG seulement":
+            "Slowest expected pulse (beats per minute); PPG channel only",
+        "Pouls le plus rapide attendu (battements par minute) ; voie PPG seulement":
+            "Fastest expected pulse (beats per minute); PPG channel only",
+        "Chaque mouvement est élargi de cette durée de chaque côté": "Each movement is widened by this on each side",
+        "Aucun seuil : mesures continues, réduction (ACP / UMAP), mélange de gaussiennes ; hypnodensité = "
+        "distance de Mahalanobis aux centroïdes. Mesures et valeurs fixes : manuel § 10.4.":
+            "No threshold: continuous measures, reduction (PCA / UMAP), Gaussian mixture; hypnodensity = "
+            "Mahalanobis distance to the centroids. Measures and fixed values: manual § 10.4.",
+        "Mesures de chaque pas sur les voies choisies (le plus long). À refaire seulement si les rôles, le "
+        "pouls, le notch ou le rééchantillonnage changent.":
+            "Measures of each step on the chosen channels (the longest). Redone only if the roles, pulse, "
+            "notch or resampling change.",
+        "Normalisation puis ACP ou UMAP sur les mesures déjà calculées (contexte, activité soutenue) ; "
+        "affiche le nuage avant clustering":
+            "Normalisation then PCA or UMAP on the measures already computed (context, sustained activity); "
+            "shows the cloud before clustering",
+        "Normalisation de l'EEG « Piste d'activité » : aucune piste d'activité.":
+            "\"Activity track\" EEG normalisation: no activity track.",
+        "Part du temps en mouvement (VeDBA > 0,02 g)": "Time moving (VeDBA > 0.02 g)",
+        "EEG : pic spectral sans le 1/f (Hz)": "EEG: spectral peak without 1/f (Hz)",
+        "Mesures, fenêtre (2 s), pas (1 s), filtres (EEG passe-haut 0,3 Hz, EMG passe-haut 10 Hz), contexte "
+        "(±5 s, ±30 s) et forêt aléatoire (400 arbres) : fixes, communs au scorage non supervisé (manuel § 10.4).":
+            "Measures, window (2 s), step (1 s), filters (EEG high-pass 0.3 Hz, EMG high-pass 10 Hz), context "
+            "(±5 s, ±30 s) and random forest (400 trees): fixed, shared with unsupervised scoring (manual § 10.4).",
+        "Voies utilisées pour chaque enregistrement (proposées d'après leur nom : eeg…, emg…, accX/Y/Z…, ppg…). "
+        "Chaque voie EEG garde ses propres mesures : un modèle demande le même nombre de voies EEG, dans le même "
+        "ordre. Sans accéléromètre (ou sans PPG) pour un des enregistrements appris, le modèle ne s'en sert pas.":
+            "Channels used for each recording (suggested from their names: eeg…, emg…, accX/Y/Z…, ppg…). Each "
+            "EEG channel keeps its own measures: a model needs the same number of EEG channels, in the same "
+            "order. Without accelerometer (or PPG) for one of the training recordings, the model does not use it.",
+        "Modèle chargé : normalisation, éveil calme, lissage de l'activité, notch, pouls et rééchantillonnage "
+        "sont ceux de son apprentissage (pour les changer : entraîner un nouveau modèle).":
+            "Loaded model: normalisation, quiet wake, activity smoothing, notch, pulse and resampling are those "
+            "of its training (to change them: train a new model).",
+        "voies incompatibles avec le modèle": "channels incompatible with the model", "attendu": "expected",
+        "voie PPG non choisie": "PPG channel not chosen",
+        "les enregistrements appris doivent avoir le même nombre de voies EEG":
+            "training recordings must have the same number of EEG channels",
         "Voies (rôle de chaque voie ; plusieurs EEG, EMG, PPG, autres possibles)":
             "Channels (role of each channel; several EEG, EMG, PPG, others allowed)",
         "Sélectionner plusieurs lignes (Maj / Ctrl + clic) puis choisir le rôle sur l'une d'elles : "

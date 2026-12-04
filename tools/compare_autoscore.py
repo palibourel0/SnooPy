@@ -23,10 +23,15 @@ variante en transfert (« Automatic hypnogram (…) »). --no-exp : pas de ces e
 
 Usage : python tools/compare_autoscore.py <dossier des animaux> <dossier de sortie>
         [animaux, ex. 1,2,3,4,5] [--norm activity (défaut) | inactive,activity,all] [--qw learnt,activity]
-        [--sens 3] [--smooth 10] [--epoch 5] [--active 1] [--trees 400] [--win 2] [--no-exp]
+        [--sens 3] [--smooth 10] [--epoch 5] [--active 1] [--trees 400] [--no-exp]
+        [--thr 0.05] [--min-mvt 1]  (seuil VeDBA fixe en g et durée minimale d'un mouvement en s ;
+                                     sans --thr : seuil appris, bruit + --sens écarts-types)
+        [--drop coherence,…]  (modalités retirées : eeg, coherence, emg, movement, posture)
+Le rapport donne aussi l'importance de chaque modalité dans la forêt (modèle appris sur tous).
 Un sous-dossier par animal : <n>/<n>_v2.exp, <n>/Rat<n>.exp ou <n>/<n>.exp (format actuel).
 """
 import csv
+import json
 import os
 import sys
 import time
@@ -40,6 +45,7 @@ import numpy as np  # noqa: E402
 
 from snoopy.io.exp import load_exp  # noqa: E402
 from snoopy.plugins.autoscore import job as J  # noqa: E402
+from snoopy.core import vigilance as V  # noqa: E402
 from snoopy.plugins.autoscore import scorer as A  # noqa: E402
 from snoopy.plugins.activity import detect as D  # noqa: E402
 
@@ -60,7 +66,11 @@ SMOOTH = float(opt("--smooth", "10"))
 EPOCH = float(opt("--epoch", "5"))
 ACTIVE = float(opt("--active", "1"))
 TREES = int(opt("--trees", "400"))
-WIN = float(opt("--win", "2"))                 # s : fenêtre spectrale (descripteurs)
+DROP = [d for d in opt("--drop", "").split(",") if d]
+THR = opt("--thr", "")
+THR = float(THR) if THR else None
+MIN_MVT = float(opt("--min-mvt", "0.1"))
+WIN = V.WIN                                     # s : fenêtre spectrale (fixe, chaîne commune)
 WRITE_EXP = "--no-exp" not in sys.argv
 if not WRITE_EXP:
     sys.argv.remove("--no-exp")
@@ -92,21 +102,24 @@ animals = [a.strip() for a in animals if exp_of(a.strip())]
 say("animaux :", animals, "| normalisations :", NORMS, "| éveil calme :", QWS)
 
 # ---------------------------------------------------------------- descripteurs (lecture seule)
-RAW, Y, names0 = {}, {}, None
+RAW, Y = {}, {}
 for a in animals:
     rec = load_exp(exp_of(a))
     man = next((t for t in J.epoch_tracks(rec) if t.name == MANUAL), None)
-    cp = os.path.join(OUT, f"raw_w{WIN:g}_{a}.npz")
+    cp = os.path.join(OUT, f"raw_v2_{a}.npz")                 # mesures de la chaîne commune (avant normalisation)
     if os.path.isfile(cp):
         d = np.load(cp, allow_pickle=True)
-        RAW[a], names0 = d["F"], list(d["names"])
+        blocks = json.loads(str(d["blocks"]))
+        RAW[a] = ({b[0]: d[f"b{i}"] for i, b in enumerate(blocks)}, [tuple(b) for b in blocks])
     else:
         t = time.perf_counter()
         eeg, emg, acc = A.find_channels(rec)
-        RAW[a], names0 = A.raw_features(rec, win=WIN, chans=(eeg, emg, acc))
-        np.savez(cp, F=RAW[a], names=np.array(names0, dtype=object))
-        say(f"descripteurs rat {a} : {RAW[a].shape} en {time.perf_counter() - t:.0f} s")
-    Y[a] = J.track_labels(man, len(RAW[a]), CLASSES)
+        ex = V.Extractor({"eeg": eeg, "emg": [emg], "acc": acc or []}, label="role")
+        F = ex.compute(rec.duration, 0.0)
+        RAW[a] = (F, ex.blocks())
+        np.savez(cp, blocks=np.array(json.dumps(ex.blocks())), **{f"b{i}": F[b[0]] for i, b in enumerate(ex.blocks())})
+        say(f"descripteurs rat {a} en {time.perf_counter() - t:.0f} s")
+    Y[a] = J.track_labels(man, len(next(iter(RAW[a][0].values()))), CLASSES)
     say(f"rat {a} : {np.mean(Y[a] >= 0):.0%} scoré | " +
         ", ".join(f"{c} {np.mean(Y[a] == k):.0%}" for k, c in enumerate(CLASSES)))
 states = [(s.code, s.label, s.key, s.color) for s in next(
@@ -125,8 +138,13 @@ for a in animals:
         meas = D.measure(rec, "acc")
         np.savez(cp, acc=meas["acc"])
         say(f"mesure du mouvement rat {a} en {time.perf_counter() - t:.0f} s")
-    ev, info = D.detect(rec, D.ActivityParams(source="acc", sensitivity=SENS), meas=meas)
-    n = len(RAW[a])
+    fixed = None
+    if THR is not None:
+        g = V.acc_to_g(D.find_channels(rec)[0][0].unit)
+        fixed = {"acc": float(np.log10(THR / g))}
+    ev, info = D.detect(rec, D.ActivityParams(source="acc", sensitivity=SENS, min_s=MIN_MVT), meas=meas,
+                        thresholds=fixed)
+    n = len(Y[a])
     EVENTS[a], ACT_INFO[a] = ev, info
     REF[a] = {"inactive": D.inactive_seconds(ev, n, SMOOTH), "active_s": D.per_second(ev, n),
               "offset": J.grid_offset(rec, EPOCH)}
@@ -152,7 +170,7 @@ for a in animals:
 
 # ---------------------------------------------------------------- variantes
 def fit(Xs, train_animals, norm, qw):
-    rules = dict(J.DEFAULT_RULES, win=WIN, n_trees=TREES, norm=norm, qw=qw, activity_smooth_s=SMOOTH,
+    rules = dict(J.DEFAULT_RULES, n_trees=TREES, norm=norm, qw=qw, activity_smooth_s=SMOOTH,
                  qw_epoch_s=EPOCH, qw_active_s=ACTIVE)
     return J.Model(CLASSES, states, 0, rules, Xs[0][1], has_acc=True).fit(
         [Xs[1][b] for b in train_animals], [np.where(TRAIN[b], Y[b], -1) for b in train_animals])
@@ -164,15 +182,34 @@ def predict(m, X, a, full=False):
 
 
 results = []                    # (norm, qw, animal, eval, metrics)
+MOD_OF = {}                     # descripteur -> modalité
+IMPORTANCE = {}                 # (norm, qw) -> {modalité: part de l'importance}
+
+
+def importance(m, names):
+    imp = {}
+    for nm, v in zip(names, m.scorer.rf.feature_importances_):
+        ctx = nm.startswith("ctx±")
+        base = nm.split(" ", 1)[1] if ctx else nm
+        mod = MOD_OF.get(base, "?") + (" (contexte)" if ctx else "")
+        imp[mod] = imp.get(mod, 0.0) + float(v)
+    return dict(sorted(imp.items(), key=lambda kv: -kv[1]))
 TRANSFER = {}                   # (norm, qw, animal) -> (classe, hypnodensité) de chaque seconde (transfert)
 for norm in NORMS:
     Xn = {}
     for a in animals:
-        Xn[a], names = A.finish_features(RAW[a], names0, norm=norm, ref=REF[a]["inactive"])
+        F, blocks = RAW[a]
+        blocks = [b for b in blocks if b[1] not in DROP]
+        n = len(next(iter(F.values())))
+        Fz, desc = V.normalize(F, blocks, V.reference_rows(F, blocks, n, norm, REF[a]["inactive"]))
+        Xn[a], names = V.design_matrix(Fz, desc)
+        MOD_OF.update({nm: mod for _b, mod, nn in desc for nm in nn})
     Xs = ((None, names), Xn)
     for qw in QWS:
         t = time.perf_counter()
         m_all = fit(Xs, animals, norm, qw)
+        IMPORTANCE[(norm, qw)] = importance(m_all, names)
+        say(f"[{norm} / {qw}] importance : " + ", ".join(f"{k} {v:.1%}" for k, v in IMPORTANCE[(norm, qw)].items()))
         for a in animals:
             held = J.scoring_metrics(Y[a], predict(m_all, Xn[a], a), CLASSES, mask=~TRAIN[a])
             results.append((norm, qw, a, "held_out", held))
@@ -202,6 +239,8 @@ L = [f"# Scorage automatique : comparaison des variantes\n",
      f"de {EPOCH:g} s.\n",
      "- **transfert** : appris sur les autres animaux, testé sur les 24 h de l'animal ;",
      "- **heures non apprises** : appris sur tous, testé hors des heures apprises.\n",
+     f"Chaîne commune (snoopy/core/vigilance.py). Modalités retirées : {', '.join(DROP) or 'aucune'}. "
+     f"Mouvement : {'seuil appris' if THR is None else f'VeDBA > {THR:g} g'}, durée minimale {MIN_MVT:g} s.\n",
      "## Résumé (toutes les secondes des animaux réunies)\n",
      "| Normalisation | Éveil calme | Évaluation | kappa | exactitude | F1 AW | F1 QW | F1 SWS | F1 PS |",
      "|---|---|---|---|---|---|---|---|---|"]
@@ -217,6 +256,9 @@ for r in results:
     m = r[4]
     csv_rows.append([r[0], r[1], r[2], r[3], f"{m['kappa']:.4f}", f"{m['accuracy']:.4f}"] +
                     [f"{m['per_class'][c]['f1']:.4f}" for c in CLASSES])
+L += ["\n## Importance de chaque modalité (forêt apprise sur tous les animaux)\n"]
+for (norm, qw), imp in IMPORTANCE.items():
+    L.append(f"- **{norm} / {qw}** : " + ", ".join(f"{k} {v:.1%}" for k, v in imp.items()))
 L += ["\n## Par animal (transfert : kappa / F1 QW)\n",
       "| Normalisation | Éveil calme | " + " | ".join(f"rat {a}" for a in animals) + " |",
       "|---|---|" + "---|" * len(animals)]
@@ -235,7 +277,14 @@ for norm in NORMS:
               "|---|" + "---|" * len(CLASSES)]
         for k, c in enumerate(CLASSES):
             L.append(f"| {c} | " + " | ".join(f"{v:.1f}" for v in m["confusion_pct"][k]) + " |")
-        L.append("")
+        L += ["", "| État | sensibilité | spécificité | précision | F1 |", "|---|---|---|---|---|"]
+        for c in CLASSES:
+            q = m["per_class"][c]
+            L.append(f"| {c} | {q['recall']:.3f} | {q['specificity']:.3f} | {q['precision']:.3f} | {q['f1']:.3f} |")
+        L.append(f"\nkappa {m['kappa']:.3f}, exactitude {m['accuracy']:.3f}\n")
+        say(f"[{norm} / {qw}] transfert, toutes secondes : kappa {m['kappa']:.3f} ; confusion (lignes = manuel) "
+            f"{m['confusion']} ; " + " ; ".join(
+                f"{c} sens {m['per_class'][c]['recall']:.3f} spé {m['per_class'][c]['specificity']:.3f}" for c in CLASSES))
 L += ["## Piste d'activité\n",
       "| Rat | mouvements | % du temps | " + " | ".join(f"secondes avec mouvement en {c}" for c in CLASSES) +
       f" | secondes inactives (lissage {SMOOTH:g} s) |", "|---|---|---|" + "---|" * len(CLASSES) + "---|"]
