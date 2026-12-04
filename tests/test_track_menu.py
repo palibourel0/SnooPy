@@ -290,3 +290,17 @@ def test_ygrid_color_setting():
     finally:
         for k, v in saved.items():
             st.remove(k) if v is None else st.setValue(k, v)
+
+
+def test_density_companions():
+    from types import SimpleNamespace as NS
+    from snoopy.gui.scoring import density_companions
+    h = NS(name="Unsupervised hypnogram", density=None)
+    d = NS(name="Unsupervised hypnogram (hypnodensity)", density=object())
+    d2 = NS(name="Unsupervised hypnogram (hypnodensity) 2", density=object())
+    other = NS(name="Unsupervised hypnogram 2 (hypnodensity)", density=object())
+    a, ad = NS(name="Automatic hypnogram", density=None), NS(name="Automatic hypnodensity", density=object())
+    rec = NS(tracks=[h, d, d2, other, a, ad])
+    assert density_companions(rec, h) == [d, d2]
+    assert density_companions(rec, a) == [ad]
+    assert density_companions(rec, d) == []

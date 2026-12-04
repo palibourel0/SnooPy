@@ -642,7 +642,7 @@ score d'autres animaux **à la seconde**.
      du fond 2–15 Hz et fréquence), rapport thêta / delta ; delta, thêta et rapide
      (20–45 Hz) sur la seconde exacte.
    - **EMG** : log-puissance dans cinq bandes de 20 à 45 Hz, amplitude (RMS au-dessus de
-     20 Hz), indice de **twitches** (rapport entre le 95e percentile et la médiane de
+     10 Hz ; 20 Hz pour les modèles appris avant ce réglage), indice de **twitches** (rapport entre le 95e percentile et la médiane de
      l'amplitude sur des tranches de 250 ms), amplitude sur la seconde exacte, et **EMG
      relatif** : son niveau moins sa médiane des ±2,5 min (le tonus dépend de la
      posture ; c'est la variation qui compte, notamment l'atonie du sommeil paradoxal).
@@ -727,7 +727,7 @@ garde les grands états, les micro-éveils se comptent comme des événements.
    - **EEG** (moyenne des voies choisies, log-puissance) : delta 1–4 Hz, thêta 6–9 Hz,
      sigma 10–15 Hz (fuseaux), bêta 16–30 Hz, gamma 30–45 Hz, puissance totale, spectre
      détaillé par bandes de 2 Hz de 1 à 45 Hz, pente 1/f (20–45 Hz) ;
-   - **EMG** : amplitude (RMS au-dessus de 20 Hz) sur les 0,25 s ;
+   - **EMG** : amplitude (RMS au-dessus de 10 Hz) sur les 0,25 s ;
    - **mouvement** : norme de l'accéléromètre filtrée au-dessus de 1 Hz (sans la gravité,
      donc sans la posture) sur les 0,25 s.
 
@@ -809,6 +809,154 @@ réutilisable sur d'autres enregistrements. **Appliquer à l'enregistrement ouve
 des voies calibrées « … cal » (voies dérivées : les fichiers de données ne sont pas
 modifiés).
 
+### 10.7 Scorage non supervisé
+**Outils ▸ Scorage non supervisé…** : découvre les états **sans scorage manuel ni seuil**, à
+partir de toutes les voies utiles (plusieurs EEG, EMG, accéléromètre, magnétomètre, pouls,
+température, position…). Fonctionne chez le rongeur comme chez l'humain ou d'autres
+espèces : aucune bande de fréquence nommée (delta, thêta…), aucun ratio, aucune durée propre
+à une espèce n'est imposée ; tout ce qui dépend de l'espèce est un réglage. Approche inspirée
+de Nyx (BoccaraLab), réécrite et étendue aux mesures multimodales.
+
+**La fenêtre**
+
+- **Voies** : le **rôle** de chaque voie : EEG, EMG, Acc X / Y / Z, Mag X / Y / Z, PPG
+  (pouls), Autre (température, position, vitesse…), ou « — » (ignorée). Le rôle est
+  proposé d'après le nom et mémorisé. Pour donner le même rôle à plusieurs voies (16 EEG) :
+  les sélectionner (Maj / Ctrl + clic) puis choisir le rôle sur l'une d'elles.
+- **Réglages** :
+  - *Préréglage* (Rongeur, Humain) : noms d'états proposés et **valeurs de départ** des
+    réglages ci-dessous ; chaque préréglage garde ses propres valeurs.
+  - *Fenêtre / pas* : durée d'analyse et résolution du résultat (2 s / 1 s rongeur,
+    4 s / 2 s humain).
+  - *Réduction* : **ACP** (par défaut) ou **UMAP** (si `umap-learn` est installé).
+  - *Clusters* : nombre **fixe**, ou **automatique** (critère BIC, jusqu'à un maximum).
+  - *Lissage HMM*, *Contexte temporel* et ses durées (court / long), *Continuité d'un
+    état*, *Poids* de chaque modalité, *Passe-haut EMG*, *Pouls attendu*, *Fenêtre du
+    pouls*, *UMAP : voisins / distance min.* : voir « Comment ça marche ».
+  - *Rééchantillonner toutes les voies* (décoché par défaut) : voir plus bas.
+  - *Retirer l'activité soutenue du clustering* : voir plus bas.
+- **Calcul par étapes** : **1 · Mesures** (le plus long), **2 · Réduction**,
+  **3 · Clustering**, ou **Tout calculer**. Chaque étape garde ses réglages et n'est refaite
+  que s'ils changent : passer de l'ACP à UMAP ne recalcule pas les mesures ; changer le
+  nombre de clusters ne refait que l'étape 3 (moins d'une seconde). Une ligne indique l'état
+  de chaque étape (✓, *à refaire*, —).
+- **Nuage** (à droite) : chaque point est un pas de temps, placé selon les deux premières
+  dimensions de la réduction ; un clic va à cet instant dans les signaux. Menu **Couleurs** :
+  *Clusters*, *Hypnogramme : <piste>* (couleur de l'état d'un hypnogramme existant, gris =
+  non scoré) ou *Variable : <mesure>* (dégradé du 5e au 95e centile). Après l'étape 2, le
+  nuage s'affiche **avant le clustering** : colorer par un hypnogramme montre tout de suite
+  si la réduction sépare les états.
+- **Graphe à côté du nuage** : le **spectre EEG** moyen, ou la **distribution d'une mesure**
+  (tonus, pouls, mouvement, posture, puissance et SEF90 de l'EEG…) en **violon** (densité),
+  **tous les points** (petits, transparents, au plus 1500 par groupe) et **boîte** (quartiles,
+  moustaches 5e–95e centile, trait épais = médiane). Groupes : *Clusters*, *États
+  (regroupés)* ou les états d'un hypnogramme existant. Tonus, mouvement et rotation sont en
+  échelle log.
+- **Tableau des clusters** : couleur, numéro, % du temps, épisode moyen, état majoritaire
+  de l'hypnogramme choisi dans *Couleurs* (ex. « SWS 59 %, PS 41 % » : un cluster mélangé),
+  et l'**état** à donner. Un nom est proposé ; donner le **même nom** à plusieurs clusters
+  les regroupe en un seul état.
+- **Créer la piste** : deux **nouvelles** pistes, *Unsupervised hypnogram* et son
+  hypnodensité ; les couleurs et touches des états sont reprises d'une piste existante qui a
+  les mêmes états. Rien n'est écrasé.
+- **Enregistrer… / Charger…** : le résultat (nuage, clusters, noms, réglages, réduction) dans
+  un fichier `<enregistrement>_unsupervised.npz` (format : `docs/FORMAT.md`). Après
+  chargement, le clustering peut être refait sans recalcul ; les mesures, elles, ne sont pas
+  enregistrées (trop volumineuses). La fenêtre fermée puis rouverte sur le même
+  enregistrement garde aussi son résultat.
+
+**Comment ça marche**
+
+1. **Signaux, à leur fréquence d'origine.** Chaque voie est traitée à **sa propre
+   fréquence d'échantillonnage** ; les fenêtres sont placées sur le temps (pas de dérive
+   pour une fréquence non entière, ex. 1017,25 Hz). Option *Rééchantillonner toutes les
+   voies* : toutes ramenées à une fréquence commune (filtre anti-repliement) ; plus rapide,
+   mais tout ce qui dépasse la moitié de cette fréquence est perdu (notamment l'EMG).
+2. **Un pas = une fenêtre.** Pour chaque pas (1 s rongeur, 2 s humain), les mesures sont
+   calculées sur une fenêtre (2 s / 4 s) centrée sur ce pas.
+3. **Mesures de chaque pas :**
+   - **EEG, chaque voie** : log-puissance par bandes de **1 Hz de 0,5 à 45 Hz**
+     (multitaper, 3 tapers) ; **pente 1/f** (droite log-log sur 20–40 Hz) ; **entropie
+     spectrale** ; **SEF90** (fréquence sous laquelle se trouvent 90 % de la puissance) ;
+     **Hjorth** (activité = variance, mobilité en Hz, complexité) ; **longueur de ligne** et
+     **passages à zéro** par seconde ; **asymétrie** et **aplatissement** ; **entropie de
+     permutation** (ordre 3, délai ≈ 1/128 s). Aucune bande nommée ni rapport.
+   - **Entre voies EEG** (jusqu'à 16) : **cohérence** de chaque paire dans des bandes
+     d'**une octave** (0,5–1, 1–2, 2–4, 4–8, 8–16, 16–32, 32–45 Hz). Si les voies n'ont pas
+     la même fréquence, la cohérence (et elle seule) est calculée après les avoir ramenées à
+     la plus basse.
+   - **EMG** : filtre **passe-haut** (Butterworth d'ordre 4, aller-retour, **10 Hz** par
+     défaut, réglable) puis **tonus = RMS** sur la fenêtre ; log-puissance par **octaves**
+     du passe-haut jusqu'à la moitié de la fréquence (au plus 1 kHz) ; **bouffées**
+     (twitches : 95e centile / médiane du RMS sur des tranches de 250 ms).
+   - **Accéléromètre** (X, Y, Z) : gravité = moyenne glissante sur 2 s ; **mouvement** =
+     norme du reste (VeDBA) : moyenne, variabilité, 90e centile ; **posture** = direction
+     de la gravité : **élévation (pitch)** et **inclinaison latérale (roll / bank)**, mêmes
+     formules et même signe que *Signaux ▸ Accéléromètre*.
+   - **Magnétomètre** (X, Y, Z) : vitesse de rotation du champ (°/s) : moyenne et
+     variabilité.
+   - **PPG** : filtré dans la plage du *Pouls attendu*, sur la *Fenêtre du pouls* centrée
+     sur le pas : **fréquence cardiaque** (pic du spectre, bpm), **régularité** (part de la
+     puissance autour du pic), **amplitude**.
+   - **Autres voies** (température, position…) : **moyenne** et variabilité, à leur
+     fréquence d'origine (même très lente).
+4. **Normalisation** : chaque mesure est centrée sur sa médiane et divisée par son écart
+   interquartile (robuste aux artefacts), valeurs extrêmes bornées.
+5. **Équilibre des modalités** : les mesures de chaque voie (bloc) sont résumées par une
+   ACP (90 % de la variance, 12 composantes au plus). Chaque **modalité** (EEG, cohérence,
+   EMG, mouvement, posture, rotation, pouls, autres) pèse selon son **poids** (réglable,
+   0 = ignorée), quel que soit son nombre de voies : 16 EEG ne noient pas l'EMG.
+6. **Continuité** : chaque composante est pondérée par son autocorrélation au décalage
+   *Continuité d'un état* (5 s par défaut) : une mesure qui ne varie qu'au hasard d'un pas
+   à l'autre (bruit) pèse peu, une mesure qui suit les états pèse pleinement. Critère sans
+   seuil ; 0 = pas de pondération. Régler sur l'ordre de grandeur de l'épisode le plus court.
+7. **Contexte temporel** (option) : aux valeurs de chaque pas s'ajoutent leurs **moyennes
+   glissantes** sur ± le contexte court et ± le contexte long (5 s et 30 s par défaut ;
+   0 = aucun). Chaque point « se souvient » de ses voisins : nuage plus net, états lents
+   (éveil calme, somnolence) mieux séparés ; en contrepartie, les événements brefs
+   (micro-éveils) sont dilués. À ne pas confondre avec le lissage HMM (étape 10), qui agit
+   après le clustering.
+8. **Réduction** :
+   - **ACP** (par défaut) : projection linéaire sur 8 dimensions (pour le clustering) ;
+     le nuage montre les 2 premières. Rapide, reproductible, interprétable.
+   - **UMAP** : projection non linéaire (8 dimensions pour le clustering, 2 pour le nuage),
+     apprise sur au plus 30 000 pas puis appliquée à tous ; *voisins* (structure locale ↔
+     globale, 30) et *distance min.* (0 = groupes serrés). Sépare souvent mieux les états,
+     mais plus lent et sans lecture directe des axes : colorer le nuage par une variable
+     montre ce que porte chaque région.
+9. **Clustering** : **mélange de gaussiennes** (covariances complètes) sur la réduction.
+   Nombre de clusters fixé, ou choisi par le **BIC** (le plus petit BIC entre 2 et le
+   maximum). Le BIC tend à proposer plus de clusters que d'états : c'est voulu, ils se
+   regroupent par leur nom.
+10. **Hypnodensité** : pour chaque pas, probabilité de chaque cluster ∝ exp(−d²/2), *d* =
+    **distance de Mahalanobis** au centre du cluster (tient compte de sa forme et de son
+    étendue), normalisée. **Lissage HMM** (option) : les transitions entre clusters sont
+    **comptées sur l'enregistrement lui-même** (aucune n'est interdite), puis l'algorithme
+    avant-arrière corrige les changements isolés ; 0 = aucun lissage.
+11. **Noms proposés** : les clusters sont numérotés du plus « éveillé » au moins éveillé
+    (tonus et mouvement). Les noms sont proposés par **classement** des clusters (jamais par
+    seuil) sur le tonus, le mouvement, la puissance et la SEF90 de l'EEG : le plus actif =
+    éveil ; tonus le plus bas et EEG rapide et peu ample = PS / R ; EEG le plus ample et le
+    plus lent = SWS / N3 ; etc. Un cluster en trop reçoit le nom du cluster nommé le plus
+    proche. **C'est une proposition** : vérifier avec le nuage, les distributions et, si
+    possible, un hypnogramme manuel.
+12. **Activité soutenue** (option) : d'après une piste d'événements de mouvement (*Outils ▸
+    Détection de l'activité*), chaque mouvement est élargi (*Élargir chaque mouvement de*),
+    puis les périodes d'au moins *Période active d'au moins* deviennent un état à part
+    (AW par défaut), **retiré du clustering** : les clusters ne décrivent que les périodes
+    calmes. Seulement des durées, aucun seuil sur un signal.
+
+**Conseils**
+
+- Commencer par l'**ACP**, colorer le nuage par un hypnogramme manuel s'il en existe un,
+  puis essayer **UMAP** (étape 2 seulement).
+- Un cluster dont l'état majoritaire est partagé (« SWS 50 %, PS 50 % ») : augmenter le
+  nombre de clusters ; deux clusters du même état : leur donner le même nom.
+- Espèce dont les états durent peu : réduire *Continuité* et le *Contexte* ; épisodes très
+  courts recherchés : décocher le *Contexte* et garder un lissage HMM faible.
+- Avec des voies à haute fréquence (EMG, ephys à 1–20 kHz), l'étape 1 est longue mais ne se
+  fait qu'une fois ; *Rééchantillonner* l'accélère au prix des hautes fréquences.
+
 ## 11. Générer une vidéo
 **Outils ▸ Générer une vidéo…** (équivalent de VideoGeneration de SlipAnalysis) :
 
@@ -838,7 +986,7 @@ sont propres à chaque PC ; pour les transporter, exporter / importer les prér�
 
 ### Plugins
 Les imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), les outils (scorage automatique,
-micro-éveils, artefacts, calibration IMU, génération de vidéo) et les analyses
+scorage non supervisé, micro-éveils, artefacts, calibration IMU, génération de vidéo) et les analyses
 (quantification, spectres par état) sont des **plugins** : des modules qui ajoutent leurs
 entrées aux menus *Fichier*, *Signaux*, *Scorage ▸ Importer / Exporter*, *Analyse* et
 *Outils*, ou un panneau. **Outils ▸ Plugins…** (Tools ▸ Plugins…) les liste avec leur

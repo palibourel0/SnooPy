@@ -683,7 +683,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
              "norm": self.norm.currentData(), "qw": self.qw.currentData(),
              "activity_track": self.act_track.text().strip() or J.DEFAULT_RULES["activity_track"],
              "activity_smooth_s": self.act_smooth.value(), "qw_epoch_s": self.qw_epoch.value(),
-             "qw_active_s": self.qw_active.value()}
+             "qw_active_s": self.qw_active.value(), "emg_hp": J.DEFAULT_RULES["emg_hp"]}
         self.rules = r
         self.st.setValue("autoscore/rules", json.dumps(r))
         return r
@@ -756,6 +756,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.model.rules = self._read_rules() | {"win": self.model.rules["win"], "n_trees": self.model.rules["n_trees"],
                                                  "norm": J.norm_of(self.model.rules),
                                                  "qw": J.qw_of(self.model.rules),
+                                                 "emg_hp": J.emg_hp_of(self.model.rules),
                                                  "activity_smooth_s": self.model.rules.get("activity_smooth_s",
                                                                                            J.DEFAULT_RULES["activity_smooth_s"])}
         self.model.save(p)
@@ -814,7 +815,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             results = []
             for i, (p, cmap, is_open, ref, act) in enumerate(jobs):
                 X, names = self._features(w, p, cmap, m.rules["win"], cache, m.has_acc, i, len(jobs),
-                                          norm=J.norm_of(m.rules), act=act)
+                                          norm=J.norm_of(m.rules), act=act, emg_hp=J.emg_hp_of(m.rules))
                 if list(names) != list(m.names):
                     raise ValueError(f"{os.path.basename(p)} : descripteurs incompatibles avec le modèle")
                 pred, _conf, post = m.predict(X, full=True, ref=act)
@@ -911,12 +912,12 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             QMessageBox.information(self, self.windowTitle(), f"{e.name} : {ex}")
             return False
 
-    def _features(self, w, path, cmap, win, cache, use_acc, i=0, n=1, norm="inactive", act=None):
+    def _features(self, w, path, cmap, win, cache, use_acc, i=0, n=1, norm="inactive", act=None, emg_hp=10.0):
         from . import scorer as A
         from snoopy.io.exp import load_exp
         inact = act["inactive"] if (norm == "activity" and act is not None) else None
         key = (path, cmap.key() if use_acc else cmap.key()[:2], float(win), norm,
-               None if inact is None else hash(inact.tobytes()))
+               None if inact is None else hash(inact.tobytes()), float(emg_hp))
         if key in cache:
             return cache[key]                       # (X, noms)
         rec = load_exp(path)                        # copie à part : lecture dans ce fil
@@ -925,6 +926,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             raise ValueError(f"{os.path.basename(path)} : " + tr("voies de l'accéléromètre non choisies"))
         w.log.emit(f"{tr('Descripteurs')} : {os.path.basename(path)} ({rec.duration / 3600:.1f} h)…")
         X, names = A.features(rec, win=win, chans=(eeg, emg, acc if use_acc else None), cancel=w.cancel, norm=norm,
+                              emg_hp=emg_hp,
                               ref=inact, progress=lambda f: w.progress.emit((i + f) / max(n, 1)))
         cache[key] = (X, names)
         return X, names
@@ -938,7 +940,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         names = None
         for i, (p, cm, y, m) in enumerate(items):
             X, names = self._features(w, p, cm, rules["win"], cache, use_acc, i, len(items),
-                                      norm=rules.get("norm", "inactive"), act=spec["acts"].get(p))
+                                      norm=rules.get("norm", "inactive"), act=spec["acts"].get(p),
+                                      emg_hp=J.emg_hp_of(rules))
             n = min(len(X), len(y))
             Xs.append(X[:n])
             ys.append(np.where(m[:n], y[:n], -1))

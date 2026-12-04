@@ -13,6 +13,7 @@ BUILTIN = [                  # ordre = ordre dans les menus
     "activity",          # Outils ▸ Détection de l'activité (événements « Movement »)
     "autoscore",         # Outils ▸ Scorage automatique
     "microarousal",      # Outils ▸ Détection des micro-éveils (nécessite autoscore)
+    "unsupervised",      # Outils ▸ Scorage non supervisé (nécessite autoscore)
     "imucalib",          # Outils ▸ Calibration IMU
     "quantif",           # Analyse ▸ Quantification des états (F6)
     "statespectrum",     # Analyse ▸ Spectres par état

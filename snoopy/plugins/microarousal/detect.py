@@ -6,7 +6,7 @@ Principe :
       - EEG (moyenne des log-puissances des voies choisies), fenêtre de Hann de 1 s centrée :
         delta 1–4 Hz, thêta 6–9, sigma 10–15 (fuseaux), bêta 16–30, gamma 30–45, total,
         pente 1/f (20–45 Hz) ;
-      - EMG : amplitude (RMS) au-dessus de 20 Hz sur 0,25 s ;
+      - EMG : amplitude (RMS) au-dessus de EMG_HP Hz (10) sur 0,25 s ;
       - accéléromètre : mouvement (passe-haut 1 Hz, sans la gravité) sur 0,25 s ;
     chacune aussi lissée sur 1 s, et rapportée au niveau du SOMMEIL environnant (médiane des
     ±30 s de sommeil) : normalisation, pas seuil ;
@@ -44,6 +44,7 @@ WIN = 1.0                                     # s : fenêtre spectrale (Hann) ce
 BANDS = (("delta", 1, 4), ("theta", 6, 9), ("sigma", 10, 15), ("beta", 16, 30), ("gamma", 30, 45),
          ("total", 1, 45))
 SLOPE = (20.0, 45.0)
+EMG_HP = 10.0                    # Hz : passe-haut de l'EMG (tonus musculaire)
 FINE = [(a, a + 2) for a in range(1, 45, 2)]   # spectre détaillé : bandes de 2 Hz, 1–45 Hz
 LOCAL_S = 60.0                                # niveau du sommeil environnant : médiane des ±30 s
 
@@ -70,7 +71,7 @@ def frame_features(rec, chans, step=STEP, block_h=1.0, progress=None, cancel=Non
     lf = np.log10(f[sm])
     Xs = np.vstack([lf, np.ones_like(lf)]).T
     hann = np.hanning(nw)
-    sos_emg = ss.butter(4, 20.0, "highpass", fs=fs, output="sos")
+    sos_emg = ss.butter(4, EMG_HP, "highpass", fs=fs, output="sos")
     sos_acc = ss.butter(2, 1.0, "highpass", fs=fs, output="sos")
     per = max(1, int(block_h * 3600 / step))
     pad = (WIN - step) / 2
