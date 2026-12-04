@@ -1,5 +1,5 @@
-"""Plugin Détection des micro-éveils : « Micro-arousal » (éveil cortical) et « Micro-movement »
-(signature motrice), détectés en continu, appris sur chaque enregistrement d'après son
+"""Plugin Détection des micro-éveils : « Micro-arousal » (éveil cortical, avec ou sans
+mouvement), détectés en continu, appris sur chaque enregistrement d'après son
 hypnogramme (voir CLAUDE.md, « Décisions »).
 
 Niveau : outil (Menu.TOOLS). Nécessite le plugin autoscore (lecture des voies, fenêtres).

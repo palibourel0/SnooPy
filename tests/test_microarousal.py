@@ -58,7 +58,7 @@ def test_detect_synthetic():
     for s in starts:                               # MA de 2 s dans le SWS : EEG d'éveil seul
         F[s:s + 8, 0] += 2.0
     ev, info = M.detect(F, ["eeg_gamma", "eeg_delta", "move"], codes, [SL], [WK], [WK], step=step,
-                        n_trees=40, micro=True)
+                        n_trees=40)
     ma = [e for e in ev if e[2] == M.MA]
     found = sum(any(a < (s + 8) * step + 0.5 and b > s * step - 0.5 for a, b, *_ in ma) for s in starts)
     assert found >= 0.9 * len(starts)
@@ -85,7 +85,7 @@ def test_sleep_before():
     for s in pairs:                                # deux micro-éveils de 2 s séparés de 4 s
         F[s:s + 8, 0] += 2.0
         F[s + 24:s + 32, 0] += 2.0
-    kw = dict(step=step, n_trees=40, micro=False)
+    kw = dict(step=step, n_trees=40)
     ev0, _ = M.detect(F, ["eeg_gamma", "eeg_delta"], codes, [SL], [WK], [WK], **kw)
     ev10, _ = M.detect(F, ["eeg_gamma", "eeg_delta"], codes, [SL], [WK], [WK], sleep_before_s=10.0, **kw)
     def close_pairs(ev):
@@ -95,26 +95,19 @@ def test_sleep_before():
     assert len(ev10) >= 0.75 * len(pairs)          # le premier de chaque paire est gardé
 
 
-def test_micro_movements_independent():
-    """Un mouvement pendant un micro-éveil donne aussi un micromouvement (détection indépendante),
-    avec sa propre durée minimale."""
+def test_no_micro_movements_here():
+    """Les micromouvements ne sont plus détectés ici (outil Détection de l'activité) : un
+    mouvement seul pendant le sommeil ne donne aucun événement ; « with movement » reste noté."""
     rng = np.random.default_rng(3)
     step = M.STEP
     n = int(2 * 3600 / step)
     codes = np.full(n, SL)
     codes[: n // 2] = WK
     F = rng.normal(size=(n, 2)) * 0.2
-    F[codes == WK, :] += 2.0                       # éveil : EEG rapide et mouvement élevés
+    F[codes == WK, :] += 2.0
     starts = np.arange(n // 2 + 800, n - 800, 800)
     for s in starts:
-        F[s:s + 16, 0] += 2.0                      # micro-éveil cortical de 4 s
-        F[s + 4:s + 12, 1] += 2.0                  # mouvement de 2 s pendant ce micro-éveil
-    names = ["eeg_gamma", "move"]
-    ev, _ = M.detect(F, names, codes, [SL], [WK], [WK], step=step, n_trees=40, micro=True, micro_min_s=0.5)
-    ma = [e for e in ev if e[2] == M.MA]
-    mm = [e for e in ev if e[2] == M.MICRO]
-    assert len(ma) >= 0.75 * len(starts) and len(mm) >= 0.75 * len(starts)
-    overlap = sum(any(a < e[1] and b > e[0] for a, b, *_ in ma) for e in mm)
-    assert overlap >= 0.75 * len(mm)               # micromouvements PENDANT les micro-éveils
-    ev2, _ = M.detect(F, names, codes, [SL], [WK], [WK], step=step, n_trees=40, micro=True, micro_min_s=3.0)
-    assert sum(e[2] == M.MICRO for e in ev2) < 0.25 * len(starts)    # mouvements de 2 s < 3 s : écartés
+        F[s:s + 8, 1] += 2.0                       # mouvement seul (pas d'éveil cortical)
+    ev, _ = M.detect(F, ["eeg_gamma", "move"], codes, [SL], [WK], [WK], step=step, n_trees=40)
+    assert all(e[2] == M.MA for e in ev) and len(ev) < 0.25 * len(starts)
+    assert [s[1] for s in M.TYPES] == ["Micro-arousal"] and "micro_min_s" not in M.DEFAULTS

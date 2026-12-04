@@ -18,7 +18,7 @@ import os
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPicture
 from PySide6.QtWidgets import QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 
@@ -201,6 +201,28 @@ class NavRegion(pg.LinearRegionItem):
             self.sigRegionChanged.emit(self)
 
 
+class _KeepOpenOnCheck(QObject):
+    """Filtre d'événements d'un menu : un clic sur une case à cocher la bascule SANS fermer
+    le menu (cocher / décocher plusieurs pistes d'affilée)."""
+
+    def eventFilter(self, menu, ev):
+        from PySide6.QtCore import QEvent
+        if ev.type() == QEvent.MouseButtonRelease and ev.button() == Qt.LeftButton:
+            a = menu.actionAt(ev.position().toPoint())
+            if a is not None and a.isEnabled() and a.isCheckable() and a.menu() is None:
+                a.trigger()
+                return True
+        return False
+
+
+def keep_open_on_check(menu):
+    """Les cases à cocher du menu ne le ferment plus (les autres entrées, si)."""
+    f = _KeepOpenOnCheck(menu)
+    menu.installEventFilter(f)
+    menu._keep_open = f                               # (garder une référence)
+    return menu
+
+
 def pick_group_color(parent, ctx, group):
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QColorDialog
@@ -260,6 +282,7 @@ NAV_OPTIONS = [  # (clé, libellé, défaut)
     ("files", "Fichiers de données (.bin)", True),
     ("videos", "Fichiers vidéo", True),
     ("gps", "Fichiers GPS", True),
+    ("ygrid", "Sous-grille Y (temps-fréquence, courbes)", False),
 ]
 
 
@@ -384,7 +407,7 @@ class Navigator(QWidget):
 
     def show_all(self):
         if self.ctx.rec is not None:
-            self.vb.setXRange(0, self.ctx.rec.duration, padding=0.01)
+            self.vb.setXRange(0, self.ctx.rec.duration, padding=0)     # les lignes touchent leur échelle (à droite)
 
     def file_starts(self):
         """Débuts (s) de tous les fichiers d'acquisition, triés et dédoublonnés."""
@@ -503,7 +526,8 @@ class Navigator(QWidget):
                  "hyp_steps": any(t.kind == "Epoch" for t in tracks),
                  "files": bool(rec is not None and rec.groups),
                  "videos": bool(rec is not None and rec.videos),
-                 "gps": bool(rec is not None and getattr(rec, "gps", None))}
+                 "gps": bool(rec is not None and getattr(rec, "gps", None)),
+                 "ygrid": bool(self.rows)}
         keys = [(k, lbl) for k, lbl, _d in NAV_OPTIONS if avail.get(k)]
         if keys:
             m.addSection(tr("Afficher"))
@@ -516,7 +540,7 @@ class Navigator(QWidget):
     def _menu(self, x=0.0, y=0.0):
         from PySide6.QtGui import QCursor
         from PySide6.QtWidgets import QMenu
-        m = QMenu(self)
+        m = keep_open_on_check(QMenu(self))         # pistes : plusieurs cases d'affilée
         grp = next((g for a, b, g in getattr(self, "_grp_rows", []) if a <= y <= b), None)
         if grp is not None:
             m.addSection(f"{tr('Groupe d acquisition')} {grp.name}")
@@ -638,8 +662,8 @@ class Navigator(QWidget):
                         lambda: self.videoRemoveRequested.emit(target, None))
 
     # ------------------------------------------------------------------ échelle (colonne de droite)
-    def _scale_width(self, on):
-        w = 78 if on else 0
+    def _scale_width(self, on, width=78):
+        w = width if on else 0
         self.svb.setMinimumWidth(w)
         self.svb.setMaximumWidth(w)
         self.svb.setVisible(on)
@@ -947,6 +971,7 @@ class Navigator(QWidget):
                     rr.status, rr.data = str(e), None
             rr.draw(y0_, y1_)
             ticks.append((-row - hh / 2, rr.label()))
+            ticks += rr.y_ticks()                       # TF : fréquences à gauche
             row += hh
             ov_units += rr.row.height
         # pistes d'événements / marqueurs
@@ -1017,7 +1042,9 @@ class Navigator(QWidget):
         self.rects.set_rects(rects)
         self._cache_static()
         self.vb.setYRange(-row, 0, padding=0.02)
-        self._scale_width(bool(self.rows))
+        from .display import ygrid_on
+        wide = ygrid_on("nav") and any(rr.row.kind == "tf" for rr in self.rows)
+        self._scale_width(bool(self.rows), 124 if wide else 78)
         for rr in self.rows:                # étiquettes de l'échelle selon la hauteur finale
             rr.draw_scale()
         self.plot.getPlotItem().getAxis("left").setTicks([ticks + hyp_ticks, []])

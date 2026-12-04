@@ -241,21 +241,26 @@ class MainWindow(QMainWindow):
         m.addAction(self._act(tr("Ouvrir…"), self.open_dialog, "Ctrl+O"))
         self.close_act = self._act(tr("Fermer l'enregistrement"), self.close_file, "Ctrl+W")
         m.addAction(self.close_act)
-        file_plugins = self.plugins.fill_menu(m, self.Menu.FILE_IMPORT, separator=False)   # Phynitty…
-        m.addAction(self._act(tr("Vidéos (ajouter / retirer)…"), self.add_videos_dialog))
-        m.addAction(self._act(tr("Convertir d'anciens EXP (v1)…"), self.convert_dialog))
+        m.addSeparator()
+        im = m.addMenu(tr("Importer des signaux"))           # lecteurs / créateurs (plugins : Phynitty…)
+        file_plugins = self.plugins.fill_menu(im, self.Menu.FILE_IMPORT, separator=False)
+        im.aboutToShow.connect(lambda: self.plugins.refresh(file_plugins))
+        m.addAction(self._act(tr("Importer des vidéos…"), self.add_videos_dialog))
         m.aboutToShow.connect(lambda: (self.close_act.setEnabled(self.ctx.rec is not None),
-                                       self.plugins.refresh(file_plugins)))
+                                       im.menuAction().setEnabled(not im.isEmpty())))
+        # (ancien .exp v1 : la conversion est proposée à l'ouverture)
+        m.addSeparator()
         self.recent_menu = m.addMenu(tr("Récents"))
         self._fill_recent()
         m.addAction(self._act(tr("Informations sur l'enregistrement…"), self.recording_info, "Ctrl+Shift+I"))
         m.addSeparator()
-        m.addAction(self._act(tr("Enregistrer l'affichage"), self.save_view, "Ctrl+Shift+S"))
-        lm = m.addMenu(tr("Layout (montage)"))
-        lm.addAction(self._act(tr("Enregistrer le layout sous…"), self.save_layout, "Ctrl+Shift+L"))
-        lm.addAction(self._act(tr("Charger un layout…"), self.load_layout_dialog, "Ctrl+L"))
-        self.recent_layouts = lm.addMenu(tr("Layouts récents"))
+        lm = m.addMenu(tr("Layout"))
+        lm.addAction(self._act(tr("Enregistrer…"), self.save_layout, "Ctrl+Shift+L"))
+        lm.addAction(self._act(tr("Charger…"), self.load_layout_dialog, "Ctrl+L"))
+        self.recent_layouts = lm.addMenu(tr("Récents"))
         self._fill_recent_layouts()
+        # (pas d'« Enregistrer l'affichage » : la vue est mémorisée à la fermeture, au changement
+        #  d'enregistrement et à chaque enregistrement du scorage)
         m.addSeparator()
         m.addAction(self._act(tr("Options…"), self.open_settings, "Ctrl+,"))
         m.addSeparator()
@@ -263,26 +268,27 @@ class MainWindow(QMainWindow):
 
         # --- View
         v = mb.addMenu(tr("Vue"))
+        pn = v.addMenu(tr("Panneaux"))                 # afficher / masquer, rien de plus
         for d in self.docks.values():
-            v.addAction(d.toggleViewAction())
-        pm = v.addMenu(tr("Position des panneaux"))
-        pm.aboutToShow.connect(lambda: (pm.clear(), [self.fill_position_menu(pm.addMenu(d.windowTitle()), d)
-                                                      for d in self.docks.values()]))
-        self.ws_menu = v.addMenu(tr("Espaces de travail"))
-        self.ws_menu.aboutToShow.connect(self._fill_workspaces)
-        nm = v.addMenu(tr("Navigateur"))
-        nm.aboutToShow.connect(lambda: (nm.clear(), nm.addAction(tr("Ajouter une ligne…"), self.nav.add_row),
-                                        nm.addSeparator(), self.nav.fill_options_menu(nm), nm.addSeparator(),
-                                        nm.addAction(tr("Options du navigateur…"),
-                                                     lambda: self.open_settings("navigator"))))
+            pn.addAction(d.toggleViewAction())
+        # (position des panneaux : clic droit sur leur titre ; options du navigateur : clic droit
+        #  sur le navigateur ; groupes d'affichage : clic droit sur les voies)
         v.addSeparator()
         v.addAction(self.clip_act)
+        from .display import ygrid_on
+        self.ygrid_acts = {}
+        for where, lab in (("trace", "Sous-grille Y des voies"), ("nav", "Sous-grille Y du navigateur")):
+            act = self._act(tr(lab), lambda on, w=where: self.set_ygrid(w, on), checkable=True,
+                            tip=tr("Traits horizontaux aux valeurs rondes de chaque voie (temps-fréquence : "
+                                   "fréquences), avec leurs valeurs s'il y a la place"))
+            act.setChecked(ygrid_on(where))
+            v.addAction(act)
+            self.ygrid_acts[where] = act
+        v.aboutToShow.connect(lambda: [a_.setChecked(ygrid_on(w_)) for w_, a_ in self.ygrid_acts.items()])
         tm = v.addMenu(tr("Affichage du temps"))
         tm.aboutToShow.connect(lambda: self._time_menu(tm))
         v.addAction(self._act(tr("Échelle automatique (Alt+A)"), self.trace.autoscale_all))
         v.addAction(self._act(tr("Afficher toutes les voies"), self._show_all_lanes))
-        if self.settings.value("opengl", False, type=bool):
-            self._toggle_gl(True)
 
         # --- Signaux / Scoring : remplis à l'ouverture (sélection courante)
         self.m_sig = mb.addMenu(tr("Signaux"))
@@ -314,36 +320,18 @@ class MainWindow(QMainWindow):
         self._act("", lambda: self.ctx.set_selected(self.ctx.visible_lanes()), "Ctrl+A")
 
     def _fill_sig_menu(self):
-        """Menu « Signaux » : traitements des voies sélectionnées (prétraitement, spectral,
-        combinaisons) et groupes d'affichage."""
+        """Menu « Signaux » : la liste des traitements (banque + chaîne de chaque voie), la
+        définition des bandes et le gestionnaire des groupes d'affichage, rien d'autre. Les
+        traitements d'une voie (spectral, taux, combiner, angles…) : clic droit sur la voie."""
         from .filterbank import FilterChainDialog
         m = self.m_sig
         m.clear()
-        sel = list(self.ctx.selected)
-        if not sel:
-            m.addAction(tr("(sélectionner des voies : clic / Ctrl+clic)")).setEnabled(False)
-        m.addSection(tr("Prétraitement"))
-        a = m.addAction(tr("Chaîne de prétraitement…"), lambda: FilterChainDialog(self.ctx, sel, self).exec())
-        a.setEnabled(bool(sel))                  # (la banque de prétraitements est dans cette fenêtre)
-        m.addSection(tr("Spectral"))
-        a = m.addAction(tr("Puissance / amplitude de bande…"), lambda: proc.band_power(self.ctx, sel, self))
-        a.setEnabled(bool(sel))
-        a = m.addAction(tr("Toutes les bandes (aires empilées)"), lambda: proc.all_bands(self.ctx, sel))
-        a.setEnabled(bool(sel))
-        a = m.addAction(tr("Spectrogramme…"), lambda: proc.add_tf(self.ctx, sel, self))
-        a.setEnabled(bool(sel))
-        a = m.addAction(tr("Fréquence instantanée…"), lambda: proc.instant_frequency(self.ctx, sel, self))
-        a.setEnabled(bool(sel))
-        m.addAction(tr("Power spectrum"), self.show_spectrum)
+        m.addAction(tr("Liste des traitements…"), lambda: FilterChainDialog(self.ctx, [], self, browse=True).exec())
         m.addAction(tr("Définition des bandes de fréquence…"), lambda: proc.BandsDialog(self).exec())
-        if len(sel) >= 2:
-            m.addSection(tr("Combiner"))
-            proc.fill_combine_menu(m, self.ctx, sel)
-        if self.plugins.actions_for(self.Menu.SIGNALS):
+        m.addAction(tr("Gestionnaire de groupes…"), lambda: GroupManager(self.ctx, self).exec())
+        if self.plugins.actions_for(self.Menu.SIGNALS):            # traitements ajoutés par des plugins
             m.addSection(tr("Plugins"))
             self.plugins.fill_menu(m, self.Menu.SIGNALS, separator=False)
-        m.addSection(tr("Groupes d'affichage"))
-        fill_group_menu(m, self.ctx, sel, self)
 
     def _amp_menu(self, m):
         """View ▸ Unité d'amplitude : Auto / µV / mV / V (aussi dans Settings)."""
@@ -399,8 +387,15 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
             a.setChecked(sc.is_active(t))
             a.setToolTip(tr("Ses touches scorent au clavier ; plusieurs pistes possibles, sans touche en double"))
-        a = m.addAction(tr("Liste des événements…") + "\tCtrl+E", lambda: show_event_list(sc, self))
-        a.setEnabled(any(t.kind in ("Event", "Marker") for t in sc.tracks))
+        # nouvelle piste, renommer, époque, propriétés, décalage, dupliquer, supprimer
+        m.addAction(tr("Gestionnaire des pistes d'événements…") + "\tCtrl+T", lambda: TrackManager(sc, self).exec())
+        a = m.addAction(tr("Définitions des événements…"), self.event_definitions)
+        a.setEnabled(bool(sc.tracks))
+        from ..scoring.tracks import EpochTrack
+        from .hypnoedit import HypnoEditDialog       # toutes les opérations dans ses onglets
+        a = m.addAction(tr("Édition des hypnogrammes…"), lambda: HypnoEditDialog(sc, self).exec())
+        a.setEnabled(any(isinstance(t, EpochTrack) for t in sc.tracks))
+        m.addSeparator()
         im = m.addMenu(tr("Importer"))
         im.setEnabled(self.ctx.rec is not None)
         im.addAction(tr("Hypnogramme (.exp)…"), lambda: sc.import_hypnogram(self))
@@ -413,10 +408,9 @@ class MainWindow(QMainWindow):
         em.addAction(tr("Exporter les pistes…"),
                      lambda: __import__("snoopy.gui.csvexportdlg", fromlist=["x"]).export_csv_dialog(self.ctx, self))
         self.plugins.fill_menu(em, self.Menu.TRACK_EXPORT, separator=False)
-        # nouvelle piste, renommer, époque, propriétés, décalage, dupliquer, supprimer
-        m.addAction(tr("Gestionnaire des pistes d'événements…") + "\tCtrl+T", lambda: TrackManager(sc, self).exec())
-        a = m.addAction(tr("Définitions des événements…"), self.event_definitions)
-        a.setEnabled(bool(sc.tracks))
+        m.addSeparator()
+        a = m.addAction(tr("Liste des événements…") + "\tCtrl+E", lambda: show_event_list(sc, self))
+        a.setEnabled(any(t.kind in ("Event", "Marker") for t in sc.tracks))
         m.addSeparator()
         m.addAction(tr("Annuler le dernier scorage") + "\tCtrl+Z", sc.undo)
         m.addAction(tr("Enregistrer le scorage") + "\tCtrl+S", self.save_scoring)
@@ -449,7 +443,7 @@ class MainWindow(QMainWindow):
     def _fill_analysis_menu(self):
         m = self.m_analysis
         m.clear()
-        self.plugins.fill_menu(m, self.Menu.ANALYSIS)
+        self.plugins.fill_menu(m, self.Menu.ANALYSIS, separator=False)   # (Power spectrum : panneau, clic droit ▸ Spectral)
 
     def plugin_manager(self):
         """Outils ▸ Plugins : liste, activation, erreurs, dossier des plugins."""
@@ -520,9 +514,19 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ layouts (montages)
     def layout_json(self):
+        """Layout : voies (ordre, visibles, filtres / traitements, échelle Y, hauteur, mode),
+        groupes d'affichage, bornage, vidéos, navigateur (lignes, hauteurs, pistes masquées),
+        pistes de scorage affichées sur les signaux (et leur affichage / hauteur)."""
+        sc = self.ctx.scoring
         return {"pysleep_layout": 1, "lanes": lanes_to_json(self.ctx.lanes),
                 "groups": [g.to_json() for g in self.ctx.groups], "clip": self.trace.clip,
-                "video": self._video_settings()}
+                "video": self._video_settings(),
+                "nav_rows": self.nav.rows_to_json(), "nav_heights": dict(self.nav.heights),
+                "nav_hidden_tracks": sorted(self.nav.hidden_tracks),
+                "trace_hidden_tracks": sorted(self.ctx.trace_hidden_tracks),
+                "track_display": {**sc.styles, **{t.name: sc.display_of(t) for t in self.ctx.rec.tracks
+                                                  if t.kind == "Event"}} if self.ctx.rec else dict(sc.styles),
+                "track_heights": dict(sc.heights)}
 
     def _video_settings(self, data=None):
         """Réglages d'image par caméra (visible, zoom, luminosité, contraste) : lus sans
@@ -579,12 +583,51 @@ class MainWindow(QMainWindow):
         self.clip_act.setChecked(self.trace.clip)
         if "video" in data:                                  # layouts anciens : vidéos inchangées
             self._video_settings(data["video"])
+        self._apply_layout_tracks(data)
         self.trace.invalidate()
         self.ctx.channelsChanged.emit()
         self.ctx.selectionChanged.emit()
         self.settings.setValue("layout_dir", os.path.dirname(p))
         self._add_recent_layout(p)
         self.statusBar().showMessage(f"{tr('Layout chargé')} : {os.path.basename(p)}", 4000)
+
+    def _apply_layout_tracks(self, data):
+        """Navigateur et pistes de scorage d'un layout (layouts anciens : inchangés). Pistes
+        désignées par leur nom : celles absentes de cet enregistrement sont ignorées."""
+        sc = self.ctx.scoring
+        names = {t.name for t in self.ctx.rec.tracks}
+        if "nav_heights" in data:
+            self.nav.heights = {k: int(v) for k, v in (data.get("nav_heights") or {}).items()}
+        if "nav_hidden_tracks" in data:
+            self.nav.hidden_tracks = set(data.get("nav_hidden_tracks") or []) & names
+        if "trace_hidden_tracks" in data:
+            self.ctx.trace_hidden_tracks = set(data.get("trace_hidden_tracks") or []) & names
+        if "nav_rows" in data:                       # après les hauteurs : lignes dessinées tout de suite
+            self.nav.set_rows(data.get("nav_rows") or [])
+        if "track_display" in data:
+            sc.styles = {t.name: v for t in self.ctx.rec.tracks if t.kind != "Event"
+                         and (v := (data.get("track_display") or {}).get(t.name)) in ("shade", "band", "both")}
+            from ..scoring.tracks import EventTrack
+            for t in self.ctx.rec.tracks:            # événements : réglage dans la piste
+                v = (data.get("track_display") or {}).get(t.name)
+                if isinstance(t, EventTrack) and v in ("shade", "band", "both"):
+                    sc.set_display(t, v)
+        if "track_heights" in data:
+            sc.heights = {n: int(v) for n, v in (data.get("track_heights") or {}).items()
+                          if n in names and int(v) > 0}
+        if any(k in data for k in ("nav_rows", "nav_heights", "nav_hidden_tracks", "trace_hidden_tracks",
+                                   "track_display", "track_heights")):
+            self.ctx.tracksChanged.emit()
+            self.nav.redraw_rows()
+
+    def set_ygrid(self, where, on):
+        """Sous-grille Y des voies (where = "trace") ou du navigateur ("nav")."""
+        key = "nav/ygrid" if where == "nav" else "ygrid/trace"
+        self.settings.setValue(key, bool(on))
+        if where == "nav":
+            self.nav._draw()
+        else:
+            self.trace._ticks()
 
     def _add_recent_layout(self, p):
         r = [x for x in (self.settings.value("recent_layouts", []) or []) if x != p]
@@ -721,6 +764,8 @@ class MainWindow(QMainWindow):
         self.ctx.scoring.locked = {n for n in sess.get("locked_tracks", []) if n in names}   # cadenas
         self.ctx.scoring.styles = {n: v for n, v in (sess.get("track_display") or {}).items()
                                    if n in names and v in ("shade", "band", "both")}     # hypnogrammes, marqueurs
+        self.ctx.scoring.heights = {n: int(v) for n, v in (sess.get("track_heights") or {}).items()
+                                    if n in names and str(v).isdigit() and int(v) > 0}
         self.ctx.scoring.lockChanged.emit()
         self.ctx.set_cursor(float(sess.get("cursor", t0)))
         self.nav.hidden_tracks = set(sess.get("nav_hidden_tracks", []))
@@ -803,6 +848,7 @@ class MainWindow(QMainWindow):
                 "nav_heights": dict(self.nav.heights),
                 "locked_tracks": sorted(self.ctx.scoring.locked),
                 "track_display": dict(self.ctx.scoring.styles),
+                "track_heights": dict(self.ctx.scoring.heights),
                 "sync_pairs": self.ctx.sync.to_json(),
                 "video": self._video_settings(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),
@@ -951,19 +997,10 @@ class MainWindow(QMainWindow):
         self.progress.setFormat(tr("Index multi-échelle %p%"))
         self.progress.setValue(int(tot * 100))
 
-    def _toggle_gl(self, on):
-        try:
-            self.trace.useOpenGL(bool(on))
-        except Exception as e:      # noqa: BLE001
-            QMessageBox.warning(self, "OpenGL", f"{tr('OpenGL indisponible')} : {e}")
-            on = False
-        self.settings.setValue("opengl", bool(on))
-
     def open_settings(self, tab=None):
         dlg = SettingsDialog(self, tab if isinstance(tab, str) else None)
         if dlg.exec():
             lang_changed = dlg.save()
-            self._toggle_gl(self.settings.value("opengl", False, type=bool))
             self.ctx.settingsChanged.emit()
             msgs = []
             if lang_changed:

@@ -187,7 +187,7 @@ def local_dev(F, names, step=1.0):
             for k in DEV_KEYS if k in names}
 
 
-NORM_MODES = ("inactive", "all")            # référence de la normalisation (défaut : inactivité)
+NORM_MODES = ("inactive", "activity", "all")  # référence de la normalisation (défaut : inactivité)
 
 
 def inactive_mask(F, names, step=1.0, smooth_s=10.0, min_s=10.0):
@@ -219,16 +219,48 @@ def inactive_mask(F, names, step=1.0, smooth_s=10.0, min_s=10.0):
     return out if out.mean() >= 0.05 else None
 
 
-def finish_features(F, names, step=1.0, emg_ref_s=300.0, ctx_s=15.0, norm="inactive"):
+def split_wake_activity(path, post, active_s, aw, qw, epoch_s=1.0, min_active_s=0.1, offset_s=0.0):
+    """Éveil séparé par la piste d'activité, par époque : dans chaque époque de `epoch_s` s
+    (grille : bords à offset_s + k·epoch_s, celle des hypnogrammes, ancrée à minuit), les
+    secondes d'éveil (AW ou QW) deviennent AW si l'époque contient au moins `min_active_s` s de
+    mouvement, QW sinon. active_s : temps de mouvement (s) de chaque seconde.
+    Hypnodensité : P(éveil) va entièrement à AW ou à QW selon l'époque. -> (path, post)."""
+    path = np.array(path, copy=True)
+    post = np.array(post, np.float64, copy=True)
+    n = len(path)
+    act = np.zeros(n)
+    m = min(n, len(active_s))
+    act[:m] = np.asarray(active_s, float)[:m]
+    k = np.floor((np.arange(n) + 0.5 - offset_s) / epoch_s).astype(np.int64)
+    k -= k.min() if n else 0
+    tot = np.bincount(k, weights=act)
+    active_ep = tot[k] >= min_active_s - 1e-9
+    w = (path == aw) | (path == qw)
+    path[w] = np.where(active_ep[w], aw, qw)
+    wake = post[:, aw] + post[:, qw]
+    post[:, aw] = np.where(active_ep, wake, 0.0)
+    post[:, qw] = np.where(active_ep, 0.0, wake)
+    return path, post
+
+
+def finish_features(F, names, step=1.0, emg_ref_s=300.0, ctx_s=15.0, norm="inactive", ref=None):
     """Normalisation par enregistrement + EMG relatif (±emg_ref_s/2) + contexte (±ctx_s/2)
     + écarts au niveau local des mesures « 1 s » (non normalisés : log10, comparables
     d'un animal à l'autre).
     norm : référence du z-score robuste (médiane / écart interquartile) — « inactive » : les
     phases d'inactivité (immobilité) seulement, peu sensibles aux artefacts de mouvement et à
-    la proportion d'éveil actif ; « all » : tout l'enregistrement (versions précédentes)."""
+    la proportion d'éveil actif ; « all » : tout l'enregistrement (versions précédentes) ;
+    « activity » : ref = secondes inactives d'après la piste d'activité (voir job.reference)."""
     F = np.array(F, np.float64)
     dev = local_dev(F, names, step)
-    ref = inactive_mask(F, names, step) if norm == "inactive" else None
+    if norm == "activity":
+        ref = None if ref is None else np.asarray(ref, bool)[:len(F)]
+        if ref is not None and len(ref) < len(F):
+            ref = np.r_[ref, np.zeros(len(F) - len(ref), bool)]
+        if ref is not None and ref.sum() < 600:          # moins de 10 min inactives : tout
+            ref = None
+    else:
+        ref = inactive_mask(F, names, step) if norm == "inactive" else None
     R = F[ref] if ref is not None else F
     med = np.nanmedian(R, axis=0)
     iqr = np.nanpercentile(R, 75, axis=0) - np.nanpercentile(R, 25, axis=0)
@@ -249,9 +281,10 @@ def finish_features(F, names, step=1.0, emg_ref_s=300.0, ctx_s=15.0, norm="inact
     return np.nan_to_num(out).astype(np.float32), out_names
 
 
-def features(rec, win=2.0, step=1.0, origin=0.0, progress=None, chans=None, cancel=None, norm="inactive"):
+def features(rec, win=2.0, step=1.0, origin=0.0, progress=None, chans=None, cancel=None, norm="inactive",
+             ref=None):
     F, names = raw_features(rec, win, step, origin, progress=progress, chans=chans, cancel=cancel)
-    return finish_features(F, names, step, norm=norm)
+    return finish_features(F, names, step, norm=norm, ref=ref)
 
 
 # ---------------------------------------------------------------------------

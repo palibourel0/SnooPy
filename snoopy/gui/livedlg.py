@@ -506,6 +506,189 @@ class InstFreqDialog(QDialog):
         super().reject()
 
 
+# ---------------------------------------------------------------------------
+# voies de taux (fréquence cardiaque, respiratoire...) : franchissement de seuil, intervalle entre pics
+RATE_OPS = ("xrate", "ipi")
+RATE_DEFAULT = {"xrate": {"hyst": 0.0, "dir": 1, "dead": 100.0, "win": 10.0, "unit": "min"},
+                "ipi": {"sign": 1, "dist": 100.0, "max": 5.0, "unit": "min"}}
+
+
+def rate_spec(base, op, **p):
+    return wrap(base, op, **dict(RATE_DEFAULT[op], **p))
+
+
+def is_rate_lane(lane, op=None):
+    if len(lane.traces) != 1:
+        return False
+    o = lane.traces[0].spec.get("op")
+    return o in RATE_OPS and (op is None or o == op)
+
+
+def rate_title(op):
+    return tr("Taux de franchissement de seuil") if op == "xrate" else tr("Intervalle entre pics")
+
+
+def view_threshold(ctx, spec, k=3.0, sign=1):
+    """Seuil par défaut sur la portion visible : -> (médiane + k écarts robustes (ou −), écart robuste)."""
+    from ..core.derived import robust_threshold
+    ch = ctx.factory.channel(spec)
+    if ch is None:
+        return 0.0, 0.0
+    a = max(0, int(ctx.t0 * ch.fs))
+    b = min(ch.n_samples, max(a + 1, int(ctx.t1 * ch.fs)))
+    step = max(1, (b - a) // 200000)
+    return robust_threshold(ch.read(a, b, step), k, sign, with_sd=True)
+
+
+class RateDialog(QDialog):
+    """Taux de franchissement de seuil / intervalle entre pics, appliqués en direct
+    (Annuler retire une voie qui vient d'être créée)."""
+
+    def __init__(self, ctx, lanes, parent=None, created=False):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QLineEdit, QPushButton
+        self.ctx, self.lanes, self.created = ctx, lanes, created
+        self.orig = [(l.traces[0].spec, l.traces[0].channel, l.name, l.amp, l.base, l.gain) for l in lanes]
+        spec = lanes[0].traces[0].spec
+        self.op, p = spec["op"], dict(RATE_DEFAULT[spec["op"]], **spec.get("p", {}))
+        self.base = spec["args"][0]
+        unit = getattr(ctx.factory.channel(self.base), "unit", "") or ""
+        self.setWindowTitle(f"{rate_title(self.op)} — "
+                            f"{lanes[0].name if len(lanes) == 1 else f'{len(lanes)} voies'}")
+        sgn = int(p.get("dir" if self.op == "xrate" else "sign", 1))
+        self.thr = QLineEdit(f"{float(p.get('thr', 0)):.6g}")
+        self.thr.setToolTip(tr("Seuil, dans l'unité du signal (ex. 2e-4 pour 200 µV)"))
+        self.auto_k = QDoubleSpinBox(decimals=1, minimum=0.0, maximum=50.0, value=3.0)
+        self.auto_k.setPrefix("k = ")
+        auto = QPushButton(tr("Auto (vue)"))
+        auto.setToolTip(tr("Seuil = médiane + k écarts robustes du signal visible (− k pour « au-dessous »)"))
+        if spec["op"] == "xrate":
+            auto.setToolTip(auto.toolTip() + " ; " + tr("hystérésis = un écart robuste"))
+        auto.clicked.connect(self._auto)
+        self.sign = QComboBox()
+        if self.op == "xrate":
+            self.sign.addItem(tr("Montant (passage au-dessus)"), 1)
+            self.sign.addItem(tr("Descendant (passage au-dessous)"), -1)
+        else:
+            self.sign.addItem(tr("Pics positifs (au-dessus du seuil)"), 1)
+            self.sign.addItem(tr("Pics négatifs (au-dessous du seuil)"), -1)
+        self.sign.setCurrentIndex(0 if sgn >= 0 else 1)
+        form = QFormLayout()
+        form.addRow(tr("Seuil") + (f" ({unit})" if unit else ""), _row(self.thr, self.auto_k, auto))
+        form.addRow(tr("Sens"), self.sign)
+        self.unit = QComboBox()
+        self.unit.addItem(tr("par minute (bpm)"), "min")
+        self.unit.addItem("Hz", "hz")
+        if self.op == "xrate":
+            self.dead = QDoubleSpinBox(decimals=0, minimum=0, maximum=60000, value=float(p["dead"]), suffix=" ms")
+            self.dead.setToolTip(tr("Un seul passage compté dans cette durée (le bruit autour du seuil ne "
+                                    "compte pas plusieurs fois le même battement)"))
+            self.hyst = QLineEdit(f"{float(p.get('hyst', 0)):.6g}")
+            self.hyst.setToolTip(tr("Un passage ne compte que si le signal est d'abord revenu à plus de cette "
+                                    "distance de l'autre côté du seuil (0 = aucune)"))
+            self.hyst.editingFinished.connect(self._timer_start)
+            self.win = QDoubleSpinBox(decimals=1, minimum=0.1, maximum=3600, value=float(p["win"]), suffix=" s")
+            self.win.setToolTip(tr("Les passages sont comptés sur cette fenêtre glissante"))
+            form.addRow(tr("Hystérésis") + (f" ({unit})" if unit else ""), self.hyst)
+            form.addRow(tr("Période réfractaire"), self.dead)
+            form.addRow(tr("Fenêtre de comptage"), self.win)
+            widgets = (self.dead, self.win)
+            txt = tr("Taux = nombre de passages du seuil dans la fenêtre glissante, ramené à la minute "
+                     "(ou à la seconde). Résultat lisse, mais en retard d'une demi-fenêtre sur les "
+                     "changements brusques.")
+        else:
+            self.unit.addItem(tr("intervalle (s)"), "s")
+            self.dist = QDoubleSpinBox(decimals=0, minimum=0, maximum=60000, value=float(p["dist"]), suffix=" ms")
+            self.dist.setToolTip(tr("Deux pics plus proches : seul le plus grand est gardé"))
+            self.max = QDoubleSpinBox(decimals=1, minimum=0.01, maximum=3600, value=float(p["max"]), suffix=" s")
+            self.max.setToolTip(tr("Intervalle plus long : pas de valeur (pic manqué, artefact)"))
+            form.addRow(tr("Écart minimal entre pics"), self.dist)
+            form.addRow(tr("Intervalle maximal"), self.max)
+            widgets = (self.dist, self.max)
+            txt = tr("Entre deux pics successifs, la voie vaut leur intervalle, ou la fréquence "
+                     "instantanée 1 / intervalle (battement par battement). Filtrer le signal avant "
+                     "(Chaîne de prétraitement) rend la détection plus sûre.")
+        self.unit.setCurrentIndex(max(0, self.unit.findData(p.get("unit", "min"))))
+        form.addRow(tr("Sortie"), self.unit)
+        note = QLabel(txt)
+        note.setWordWrap(True)
+        note.setStyleSheet(css("color:#7f88b5;"))
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(note)
+        lay.addWidget(_hint())
+        lay.addWidget(bb)
+        no_wheel(self.auto_k, self.sign, self.unit, *widgets)
+        self._timer = QTimer(self, singleShot=True, interval=350)
+        self._timer.timeout.connect(self._apply_spec)
+        for w in widgets:
+            w.valueChanged.connect(lambda *_: self._timer.start())
+        for cb in (self.sign, self.unit):
+            cb.currentIndexChanged.connect(lambda *_: self._timer.start())
+        self.thr.editingFinished.connect(self._timer.start)
+
+    def _timer_start(self):
+        if hasattr(self, "_timer"):
+            self._timer.start()
+
+    def _auto(self):
+        thr, sd = view_threshold(self.ctx, self.base, self.auto_k.value(), self.sign.currentData())
+        self.thr.setText(f"{thr:.6g}")
+        if self.op == "xrate":
+            self.hyst.setText(f"{sd:.6g}")
+        self._timer.start()
+
+    @staticmethod
+    def _num(text):
+        try:
+            return float(text.strip().replace(",", ".").replace("µ", "e-6").replace("u", "e-6").replace("m", "e-3"))
+        except ValueError:
+            return 0.0
+
+    def params(self):
+        thr = self._num(self.thr.text())
+        if self.op == "xrate":
+            return {"thr": thr, "hyst": abs(self._num(self.hyst.text())), "dir": self.sign.currentData(), "dead": self.dead.value(), "win": self.win.value(),
+                    "unit": self.unit.currentData()}
+        return {"thr": thr, "sign": self.sign.currentData(), "dist": self.dist.value(), "max": self.max.value(),
+                "unit": self.unit.currentData()}
+
+    def _apply_spec(self):
+        self._timer.stop()
+        p = self.params()
+        for l in self.lanes:
+            spec = wrap(l.traces[0].spec["args"][0], self.op, **p)
+            ch = self.ctx.factory.channel(spec)
+            if ch is None:
+                continue
+            t = l.traces[0]
+            t.spec, t.channel = spec, ch
+            self.ctx._ensure_pyramid(ch.group)
+            if not l.user_named:
+                l.name = spec_label(spec)
+            l.amp, l.gain = 0.0, 1.0
+        self.ctx.channelsChanged.emit()
+
+    def accept(self):
+        if self._timer.isActive():
+            self._apply_spec()
+        super().accept()
+
+    def reject(self):
+        self._timer.stop()
+        if self.created:
+            self.ctx.remove_lanes(self.lanes)
+        else:
+            for l, (spec, ch, name, amp, base, gain) in zip(self.lanes, self.orig):
+                l.traces[0].spec, l.traces[0].channel = spec, ch
+                l.name, l.amp, l.base, l.gain = name, amp, base, gain
+            self.ctx.channelsChanged.emit()
+        super().reject()
+
+
 class BandLaneDialog(QDialog):
     def __init__(self, ctx, lanes, parent=None, created=False):
         super().__init__(parent)

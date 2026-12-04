@@ -87,6 +87,10 @@ QStatusBar QLabel {{ color: {FG}; padding: 0 6px; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {BG2}; border: 1px solid {BORDER};
     border-radius: 4px; padding: 3px 6px; selection-background-color: {ACCENT}; }}
 QComboBox QAbstractItemView {{ background: {BG2}; selection-background-color: {SEL}; }}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{
+    background: {BG}; color: {DIM}; border: 1px dashed {BORDER}; }}
+QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled, QPushButton:disabled, QGroupBox:disabled {{
+    color: {DIM}; }}
 QListWidget, QTreeWidget, QTableWidget {{ background: {BG2}; border: none; outline: 0; }}
 QListWidget::item {{ padding: 2px 4px; }}
 QListWidget::item:selected {{ background: {SEL}; color: {FG}; }}
@@ -116,6 +120,8 @@ def apply(app, mode=None):
                     (QPalette.HighlightedText, FG), (QPalette.ToolTipBase, PANEL), (QPalette.ToolTipText, FG),
                     (QPalette.PlaceholderText, DIM)]:
         pal.setColor(role, QColor(c))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):    # désactivé : estompé
+        pal.setColor(QPalette.Disabled, role, QColor(DIM))
     app.setPalette(pal)
     app.setStyleSheet(_qss())
     app.setFont(QFont("Segoe UI", 9))

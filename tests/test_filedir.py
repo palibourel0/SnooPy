@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -42,7 +43,8 @@ def test_subfolders_and_custom_path(tmp_path):
     save_exp(rec)
 
     assert (exp_dir / "Events").is_dir()                                  # pistes créées : dossier Events
-    assert len(list((exp_dir / "Events").glob("a_Hypno*.H"))) == 2        # un .H par .bin
+    hs = sorted(p.name for p in (exp_dir / "Events").glob("Hypno*.H"))   # un .H par .bin :
+    assert len(hs) == 2 and all(re.fullmatch(r"Hypno\w*_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-\d{3}\.H", h) for h in hs), hs  # nom_heure
     xml = open(p, encoding="utf-8").read()
     assert "ScoringTracks" not in xml and "<UtcOffset>" in xml          # v3 : le .exp ne liste plus les pistes
     assert len(list((exp_dir / "Events").glob("*.epochs.tsv"))) == 1   # hypnogramme auto-descriptif

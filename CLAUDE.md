@@ -86,16 +86,75 @@ mettre à jour. Quand il le demande :
   signal**. Normalisation par enregistrement (médiane / écart interquartile) calculée sur les
   **phases d'inactivité** (immobilité, mélange de 2 gaussiennes sur le mouvement) : transfert
   kappa 0,78 -> 0,85 ; « tout l'enregistrement » en option (modèles anciens). 4 états appris directement (essais : 3 états + séparation AW/QW, ou SWS
-  léger/profond : pas mieux). Sortie : « Automatic hypnogram » + son **hypnodensité**
+  léger/profond : pas mieux). **QW appris** (défaut). Options (`norm`, `qw` du modèle, fixées à
+  l'apprentissage) : normalisation sur les secondes inactives de la piste **Activity** (lissage
+  au choix, 10 s) ; QW « 3 états + piste d'activité » (éveil / SWS / PS appris, puis seconde
+  d'éveil avec mouvement -> AW, sinon QW ; époque et mouvement minimal réglables, défaut : époque de 5 s avec ≥ 1 s de mouvement -> AW). Réglages par défaut = ceux des comparaisons (fenêtre 2 s, 400 arbres, lissage 0,1, Activity VeDBA sensibilité 3, lissage 10 s).
+  Testé le 2026-12-03 sur 5 rats ISIKOU (`tools/compare_autoscore.py`, 2 h jour + 2 h nuit,
+  transfert) : 4 états appris 0,812 (F1 QW 0,50) > 3 états + Activity 0,786 (0,44) ; normalisation
+  Activity 0,812 < phases d'inactivité automatiques 0,833. Le QW manuel contient 26–53 % de
+  secondes avec mouvement : il n'est pas seulement l'immobilité. Sortie : « Automatic hypnogram » + son **hypnodensité**
   (probabilités par état, rattachée à la piste ; plus de piste de confiance), nouveaux
   fichiers `<nom>_autoscored.exp`.
 - **Micro-éveils** (plugin `snoopy/plugins/microarousal/detect.py`, Outils ▸ Détection des
   micro-éveils) : outil SÉPARÉ du scorage, en continu (pas 0,25 s), appris sur chaque
   enregistrement d'après son hypnogramme ; événements « Micro-arousal » (éveil cortical,
-  avec ou sans mouvement) et « Micro-movement » (signature motrice), détectés
-  INDÉPENDAMMENT (ils peuvent se chevaucher ; durées minimales distinctes : 1 s / 0,5 s) ; un classifieur « éveil contre cet état » par état de
+  avec ou sans mouvement, durée minimale 1 s) seulement ; les mouvements viennent de la
+  détection de l'activité ; un classifieur « éveil contre cet état » par état de
   sommeil ; réglages de définition seulement (durées 1–15 s, sommeil stable avant : 0 s
   par défaut ; exigence EMG en PS : option, inspirée de l'AASM humaine).
+- **Détection de l'activité** (plugin `snoopy/plugins/activity/`, Outils ▸ Détection de
+  l'activité) : piste d'ÉVÉNEMENTS continue « Activity » (pas un hypnogramme), chaque mouvement
+  même le plus petit, pas de 0,1 s ; accéléromètre : **VeDBA** (même définition que la voie
+  VeDBA : axe − moyenne glissante centrée, 2 s par défaut, réglable dans la fenêtre, norme), moyennée sur le pas, en g ; calcul affiché dans la fenêtre ; et / ou EMG (passe-haut
+  10 Hz, valeur efficace) ; voies X, Y, Z et EMG choisies dans la fenêtre ; nom de la piste au
+  choix (« Activity » par défaut) ; distribution affichée dans l'unité de la mesure (axe log),
+  en % du temps ; seuils à la main dans cette unité ; seuil = bruit de fond (pic le plus bas de la
+  distribution, écart-type de son flanc gauche) + sensibilité, ou seuil à la main sur la
+  distribution affichée ; une piste par seuil ; UN seul type d'événement « Movement », veille ou
+  sommeil (pas d'hypnogramme dans l'outil : l'utilisateur regarde ensuite où ils tombent).
+- **Édition des hypnogrammes** (CŒUR, pas un plugin : `snoopy/scoring/hypnoedit.py` +
+  `snoopy/gui/hypnoedit.py`, sous-menu Scorage ▸ Édition des hypnogrammes) : réassigner /
+  fusionner des états (nouvel état possible), boucher les trous (état non scoré, durée max,
+  voisines : même état des deux côtés / avant / après / moitié), fusionner les épisodes proches
+  (pas à travers le non scoré par défaut), retirer les épisodes trop courts ; tout ou vue
+  affichée ; résultat dans une NOUVELLE piste « <nom> (edited) » par défaut, ou la piste
+  elle-même (Ctrl+Z, refusé si verrouillée) ; aperçu du nombre d'époques modifiées.
+- **Comparer des scorages** (plugin `snoopy/plugins/scorecompare/`, Analyse ▸ Comparer des
+  scorages ; même calcul que `tools/scoring_report.py`) : une référence (manuel) et des scorages
+  comparés ; à la seconde ou par époque de la référence (état comparé = majorité des secondes,
+  égalité : premier état) ; matrices de concordance, sensibilité, spécificité, VPP, F1, kappa ;
+  autres .exp réunis par noms de pistes (lus seulement) ; états jamais scorés retirés ; rapport
+  .md + .csv seulement à la demande.
+- **Affichage des pistes de scorage** : clic droit sur la piste dans le panneau Voies (ombrage /
+  bandeau / les deux, hauteur propre dans le bandeau en px, 1 px possible ; pas de couleur : celles des états, réglées dans leurs définitions) ;
+  plus de liste des pistes dans Options ▸ Scorage (restent : hauteur commune, intensité de l'ombrage).
+  Hauteurs mémorisées avec la vue (`track_heights`). **Layouts** (.pslayout) : voies (ordre,
+  visibles, filtres, échelle Y) + navigateur (lignes, hauteurs, pistes) + pistes affichées et leur
+  affichage. Menus du navigateur : cocher une piste ne ferme pas le menu.
+- **Unités** : unité PHYSIQUE par voie (dans le .exp ; clic droit ▸ Unité ▸ Unité de la voie…, ou
+  Fichier ▸ Informations ; voies calculées : déduite, `derived_unit`) ; PRÉFIXE d'affichage =
+  choix de vue : par voie (`Lane.amp_unit` : auto / µ / m / aucun / k), sinon défaut de l'unité
+  (Options ▸ Affichage ▸ Préfixe par unité : V µ, T µ, g aucun, autres auto). Unités sans préfixe
+  (°C, %, °, dB, /min…) et voies SANS unité : valeur telle quelle (jamais de préfixe deviné).
+- **Menu Signaux = traitements seulement** (prétraitement, spectral, taux, combiner, angles).
+  Affichage : menu Vue (groupes d'affichage, sous-grilles Y, échelle auto) et clic droit ▸
+  Affichage (superposer…) ; Power spectrum : menu Analyse. Échelle automatique : fenêtre affichée,
+  min − 5 % / max + 5 % de l'étendue. Sous-grille Y (voies / navigateur, menu Vue) : valeurs
+  rondes ; navigateur : valeurs à droite, Hz du TF à gauche. Pas d'accélération OpenGL (retirée).
+- **Menus épurés** (2026-12-04, contenu dicté par l'utilisateur) : Fichier = Ouvrir, Fermer, Importer
+  des signaux ▸ (importeurs), Importer des vidéos, Récents, Informations, Layout ▸ (Enregistrer,
+  Charger, Récents), Options, Quitter (conversion v1 : proposée à l'ouverture ; pas d'« Enregistrer
+  l'affichage » : vue mémorisée à la fermeture). Vue = Panneaux ▸ (afficher / masquer), Clip,
+  sous-grilles Y, Affichage du temps, Échelle automatique, Afficher toutes les voies, rien d'autre.
+  Signaux = Liste des traitements (banque + chaîne de CHAQUE voie, voie choisie dans la liste :
+  `FilterChainDialog(browse=True)`), Définition des bandes, Gestionnaire des groupes d'affichage
+  (+ actions des plugins s'il y en a) ; les traitements d'une voie : clic droit sur la voie.
+  Scorage = Pistes actives, Gestionnaire des pistes, Définitions des événements, Édition des
+  hypnogrammes (UNE entrée : la fenêtre à onglets), Importer ▸, Exporter ▸, Liste des événements,
+  Annuler, Enregistrer. Power spectrum : plus dans Analyse, clic droit ▸ Spectral (+ Vue ▸ Panneaux).
+- **Angles / activité** (clic droit sur 3 voies X, Y, Z) : élévation, roulis (bank) sur les
+  signaux bruts, VeDBA = norme de (axe − moyenne glissante 2 s), voies dérivées existantes.
 - **Ajout de .bin à un .exp existant** (plugin `snoopy/plugins/phynitty/appendbin.py`, Fichier ▸ Ajouter des
   fichiers .bin à un .exp, ou bouton de la fenêtre d'import) : heure de début lue dans le
   nom et durée par la taille, comme à l'import. Deux modes : suite d'un groupe existant
@@ -139,3 +198,6 @@ mettre à jour. Quand il le demande :
   `pysleep-imu-calibration`, clé `"pysleep"`), dossiers `%LOCALAPPDATA%\PySleep\…`,
   environnement conda `pysleep`, dépôt GitHub. Les modèles de scorage enregistrés sous
   `pysleep.*` se rechargent (`_ModelUnpickler`).
+- **Noms des .H créés** : `<nom de la piste>_<heure de la première époque>.H` (format des
+  .bin, `AAAA-MM-JJ_HH-MM-SS-mmm` ; époque alignée sur la grille ancrée à minuit, PAS l'heure
+  du .bin) ; `io.exp.h_file_name`, aussi pour les .H ajoutés avec des .bin.

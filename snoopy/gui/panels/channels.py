@@ -155,6 +155,8 @@ class ChannelsPanel(Panel):
     def _build(self):
         self._details = settings().value("show_details", False, type=bool)
         self._busy = True
+        sb = self.list.verticalScrollBar()
+        scroll = sb.value()                          # la liste est reconstruite : garder la position
         self.list.clear()
         sel = set(map(id, self.ctx.selected))
         for l in self.ctx.lanes:
@@ -179,6 +181,7 @@ class ChannelsPanel(Panel):
             self.list.addItem(it)
             it.setSelected(id(l) in sel)
         self._apply_filter(self.filter.text())
+        sb.setValue(min(scroll, sb.maximum()))
         self._busy = False
 
     def _build_tracks(self):
@@ -196,8 +199,9 @@ class ChannelsPanel(Panel):
         self._rows = []
         kinds = {"Epoch": tr("hypnogramme"), "Event": tr("événements"), "Marker": tr("marqueurs")}
         for t in tracks:
-            col = next((s.color for s in t.states if s.label.upper() not in ("ND", "")), "#808080")
             row = QWidget()
+            row.setContextMenuPolicy(Qt.CustomContextMenu)
+            row.customContextMenuRequested.connect(lambda _p, t=t: self._track_menu(t))
             h = QHBoxLayout(row)
             h.setContentsMargins(4, 0, 4, 0)
             h.setSpacing(COL_SPACING)
@@ -218,18 +222,15 @@ class ChannelsPanel(Panel):
             lock.setChecked(self.ctx.scoring.is_locked(t))
             self._lock_look(lock)
             lock.toggled.connect(lambda on, t=t, b=lock: self._lock_toggled(t, on, b))
-            sw = QLabel()
-            pm = QPixmap(22, 10)
-            pm.fill(QColor(col))
-            sw.setPixmap(pm)
             lab = QLabel(f"{t.name}  <span style='color:#7f88b5'>({kinds.get(t.kind, t.kind)})</span>")
-            tip = tr("Clic : montrer cette piste dans le panneau Scoring (et l'activer)")
+            tip = (tr("Clic : montrer cette piste dans le panneau Scoring (et l'activer)") + "\n"
+                   + tr("Clic droit : affichage sur les signaux, hauteur dans le bandeau"))
             if is_read_only(t):           # plus de colonne cadenas : l'info reste dans la bulle
                 tip += "\n" + tr("Source en lecture seule : les modifications sont enregistrées dans un fichier TSV")
             lab.setToolTip(tip)
             lab.setCursor(Qt.PointingHandCursor)
             lab.mousePressEvent = lambda _ev, t=t: self._make_current(t)
-            for w in (vis, act, lock, sw):
+            for w in (vis, act, lock):         # (couleurs : celles des états)
                 h.addWidget(w)
             h.addWidget(lab, 1)
             it = QListWidgetItem()
@@ -247,6 +248,13 @@ class ChannelsPanel(Panel):
         self.tracks.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._busy = False
         self._show_active()
+
+    def _track_menu(self, t):
+        """Clic droit sur une piste : affichage (ombrage / bandeau / les deux), couleur, hauteur."""
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        self.ctx.scoring.fill_track_display_menu(m, t, self)
+        m.exec(QCursor.pos())
 
     @staticmethod
     def _lock_look(b):

@@ -18,6 +18,17 @@ Une voie est décrite par une « spec » JSON récursive :
     {"op": "sq", "args": [s]}                                carré (puissance instantanée)
     {"op": "instfreq", "args": [s], "p": {"win": 0.5}}       fréquence instantanée (Hz) : dérivée de la
         phase de Hilbert de s (à appliquer sur un signal filtré passe-bande), moyennée sur win s
+    {"op": "xrate", "args": [s], "p": {"thr": .., "hyst": .., "dir": 1, "dead": 100, "win": 10, "unit": "min"}}
+        taux de franchissement d'un seuil (fréquence cardiaque, respiratoire...) : passages de s
+        au-dessus (dir 1) ou au-dessous (dir -1) de thr (unités du signal), après un retour à
+        plus de hyst de l'autre côté (hystérésis), un passage au plus par période réfractaire
+        `dead` (ms), comptés sur une fenêtre glissante de win s ;
+        unit "min" (par minute) ou "hz"
+    {"op": "ipi", "args": [s], "p": {"thr": .., "sign": 1, "dist": 100, "max": 5, "unit": "min"}}
+        intervalle entre pics : pics au-dessus de thr (sign 1) ou au-dessous (sign -1), écartés
+        d'au moins dist ms ; entre deux pics, la valeur est leur intervalle, en s (unit "s") ou
+        en fréquence instantanée 1/intervalle ("hz", "min" : battements par minute) ; vide si
+        l'intervalle dépasse max s
     {"op": "despike", "args": [s], "p": {"amp": 1e-4, "width": 10, "sign": 0}}
         retrait des pics brefs (comme « Remove peaks » de SlipAnalysis) : pics de
         proéminence >= amp (unités du signal) et de largeur à mi-hauteur <= width (ms),
@@ -41,7 +52,7 @@ from scipy.ndimage import uniform_filter1d
 from ..io.base import Channel, Group, Segment
 
 COMBINE = {"diff", "sum", "mean", "norm", "roll", "pitch", "imucal"}
-PROCESS = {"filter", "movavg", "dcremove", "rms", "hilbert", "abs", "sq", "despike", "instfreq"}
+PROCESS = {"filter", "movavg", "dcremove", "rms", "hilbert", "abs", "sq", "despike", "instfreq", "xrate", "ipi"}
 PLUGIN_PROCESS: dict = {}       # op -> ProcessDef (traitements ajoutés par des plugins)
 
 
@@ -108,6 +119,8 @@ def _hz(v):
 def _si(v):
     """100e-6 -> « 100µ » (préfixe SI pour l'étiquette)."""
     a = abs(v)
+    if a == 0:
+        return "0"
     for f, pre in ((1, ""), (1e-3, "m"), (1e-6, "µ"), (1e-9, "n")):
         if a >= f * 0.9999 or f == 1e-9:
             return f"{v / f:g}{pre}"
@@ -136,7 +149,10 @@ def process_label(op, p) -> str:
     return {"movavg": f"MA {p.get('win', 0):g}s", "dcremove": "DC", "rms": f"RMS {p.get('win', 0):g}s",
             "hilbert": f"Hilbert {p.get('win', 0):g}s" if p.get("win") else "Hilbert",
             "instfreq": f"f inst {p.get('win', 0):g}s" if p.get("win") else "f inst",
-            "abs": "|x|", "sq": "x²"}.get(op, op)
+            "abs": "|x|", "sq": "x²",
+            "xrate": (f"Rate {'↑' if int(p.get('dir', 1)) >= 0 else '↓'}{_si(float(p.get('thr', 0)))} "
+                      f"{float(p.get('win', 10)):g}s"),
+            "ipi": f"IPI {'+' if int(p.get('sign', 1)) >= 0 else '−'}{_si(float(p.get('thr', 0)))}"}.get(op, op)
 
 
 def spec_label(spec, short=True) -> str:
@@ -178,6 +194,10 @@ def _pad_samples(op, p, fs) -> int:
         return int(p.get("win", 1) * fs / 2) + 1
     if op == "despike":
         return _despike_wlen(p, fs)
+    if op == "xrate":
+        return int((float(p.get("win", 10)) / 2 + float(p.get("dead", 0)) / 1000) * fs) + 2
+    if op == "ipi":
+        return int(float(p.get("max", 5)) * fs) + 2
     if op in ("hilbert", "instfreq"):
         return int(4 * fs) + int(float(p.get("win", 0) or 0) * fs / 2) + 1
     return 0
@@ -193,6 +213,70 @@ def instantaneous_frequency(x, fs, win=0.0):
     f[0] = f[1] if len(f) > 1 else 0.0
     f = np.clip(f, 0.0, fs / 2)
     return uniform_filter1d(f, max(1, int(round(win * fs))), mode="nearest") if win and win > 0 else f
+
+
+def _refractory(idx, gap):
+    """Indices croissants idx gardés si à au moins `gap` échantillons du précédent gardé."""
+    if gap <= 1 or len(idx) < 2:
+        return idx
+    keep, i = [], 0
+    while i < len(idx):
+        keep.append(idx[i])
+        i = int(np.searchsorted(idx, idx[i] + gap, side="left"))
+    return np.asarray(keep, np.int64)
+
+
+def crossings(x, thr, direction=1, dead_s=0.0, fs=1.0, hyst=0.0):
+    """Indices des passages de x au-dessus (direction 1) ou au-dessous (-1) de thr : l'échantillon
+    du passage. Hystérésis `hyst` (unités du signal) : un passage ne compte que si x est d'abord
+    revenu à plus de hyst de l'autre côté du seuil ; période réfractaire dead_s : un passage au
+    plus dans cette durée. Les deux évitent de compter le bruit autour du seuil."""
+    s = 1.0 if direction >= 0 else -1.0
+    y = s * (np.asarray(x, np.float64) - thr)
+    lab = np.where(y >= 0, 2, np.where(y < -abs(hyst), 1, 0)) if hyst else np.where(y >= 0, 2, 1)
+    idx = np.flatnonzero(lab)
+    lv = lab[idx]
+    idx = idx[1:][(lv[1:] == 2) & (lv[:-1] == 1)]
+    return _refractory(idx, int(round(dead_s * fs)))
+
+
+def _per(unit):
+    return 60.0 if unit == "min" else 1.0
+
+
+def crossing_rate(x, fs, thr, direction=1, dead_ms=100.0, win=10.0, unit="min", hyst=0.0):
+    """Passages du seuil par minute (ou par seconde) sur une fenêtre glissante de win s."""
+    ind = np.zeros(len(x))
+    ind[crossings(x, thr, direction, dead_ms / 1000, fs, hyst)] = 1.0
+    w = max(1, int(round(win * fs)))
+    return uniform_filter1d(ind, w, mode="constant") * fs * _per(unit)
+
+
+def peak_interval(x, fs, thr, sign=1, dist_ms=100.0, max_s=5.0, unit="min"):
+    """Entre deux pics successifs (au-dessus de thr, ou au-dessous pour sign -1, écartés d'au
+    moins dist_ms) : leur intervalle (s) ou la fréquence 1/intervalle (Hz, ou par minute) ;
+    NaN avant le premier pic, après le dernier et si l'intervalle dépasse max_s."""
+    s = 1.0 if sign >= 0 else -1.0
+    pk, _ = ss.find_peaks(s * x, height=s * thr, distance=max(1, int(round(dist_ms / 1000 * fs))))
+    y = np.full(len(x), np.nan)
+    for a, b in zip(pk[:-1], pk[1:]):
+        d = (b - a) / fs
+        if d <= max_s:
+            y[a:b] = d if unit == "s" else _per(unit) / d
+    return y
+
+
+def robust_threshold(x, k=3.0, sign=1, with_sd=False):
+    """Seuil par défaut : médiane + k écarts robustes (1,4826 × MAD), ou − pour sign -1
+    (with_sd : -> (seuil, écart robuste), l'écart sert d'hystérésis par défaut)."""
+    x = np.asarray(x, np.float64)
+    x = x[np.isfinite(x)]
+    if not len(x):
+        return (0.0, 0.0) if with_sd else 0.0
+    med = float(np.median(x))
+    sd = 1.4826 * float(np.median(np.abs(x - med))) or float(np.std(x))
+    thr = med + (k if sign >= 0 else -k) * sd
+    return (thr, sd) if with_sd else thr
 
 
 def _sos(p, fs):
@@ -262,6 +346,12 @@ def _apply_process(op, p, x, fs):
         return ss.sosfiltfilt(_sos(p, fs), x)
     if op == "instfreq":
         return instantaneous_frequency(x, fs, float(p.get("win", 0) or 0))
+    if op == "xrate":
+        return crossing_rate(x, fs, float(p.get("thr", 0)), int(p.get("dir", 1)), float(p.get("dead", 100)),
+                             float(p.get("win", 10)), p.get("unit", "min"), float(p.get("hyst", 0) or 0))
+    if op == "ipi":
+        return peak_interval(x, fs, float(p.get("thr", 0)), int(p.get("sign", 1)), float(p.get("dist", 100)),
+                             float(p.get("max", 5)), p.get("unit", "min"))
     w = max(1, int(round(p.get("win", 1) * fs)))
     if op == "movavg":
         return uniform_filter1d(x, w, mode="nearest")
@@ -357,6 +447,26 @@ class DerivedGroup(Group):
         return out[:, None] if not np.isscalar(ch) else out
 
 
+def derived_unit(spec, ops) -> str:
+    """Unité d'une voie calculée d'après celles de ses voies sources : commune si elles ont la
+    même (sinon aucune) ; angles en °, carré -> unité², fréquence instantanée en Hz, taux en
+    /min, Hz ou s, voie calibrée : son unité."""
+    units = {o.unit for o in ops}
+    unit = units.pop() if len(units) == 1 else ""
+    op = spec["op"]
+    if op in ("roll", "pitch"):
+        return "°"
+    if op == "sq" and unit:
+        return unit + "²"
+    if op == "instfreq":
+        return "Hz"
+    if op in ("xrate", "ipi"):
+        return {"s": "s", "hz": "Hz", "min": "/min"}.get(spec.get("p", {}).get("unit", "min"), "")
+    if op == "imucal":
+        return spec.get("p", {}).get("unit", unit) or unit
+    return unit
+
+
 class DerivedFactory:
     """Construit (et met en cache) les voies d'un enregistrement à partir de specs.
     Si une clé « Groupe/Nom » est introuvable (autre jeu de données, EDF...),
@@ -377,6 +487,15 @@ class DerivedFactory:
             c = self.by_name.get(key.split("/", 1)[-1].lower())
         return c
 
+    def refresh_units(self):
+        """Unités des voies calculées recalculées (l'unité d'une voie source a changé) :
+        des plus simples aux plus composées."""
+        for k in sorted(self.cache, key=len):
+            ch = self.cache[k]
+            ops = [self.channel(a) for a in ch.spec["args"]]
+            if all(o is not None for o in ops):
+                ch.unit = derived_unit(ch.spec, ops)
+
     def channel(self, spec) -> Channel | None:
         if spec["op"] == "ch":
             return self.raw_channel(spec["key"])
@@ -387,16 +506,7 @@ class DerivedFactory:
         if any(o is None for o in ops):
             return None
         g = DerivedGroup(spec, ops)
-        units = {o.unit for o in ops}
-        unit = units.pop() if len(units) == 1 else ""
-        if spec["op"] in ("roll", "pitch"):
-            unit = "deg"
-        elif spec["op"] == "sq" and unit:
-            unit = unit + "²"
-        elif spec["op"] == "instfreq":
-            unit = "Hz"
-        elif spec["op"] == "imucal":
-            unit = spec.get("p", {}).get("unit", unit) or unit
+        unit = derived_unit(spec, ops)
         ch = Channel(spec_label(spec), g, 0, unit, 1.0, 0.0)
         ch.spec = spec
         g.channels.append(ch)

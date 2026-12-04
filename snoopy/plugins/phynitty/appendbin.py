@@ -346,20 +346,12 @@ def _backup(path: str) -> str:
     return bak
 
 
-def _new_h_path(t, k: int) -> str:
-    """Fichier .H d'un nouveau morceau de la piste, à côté des autres, jamais existant."""
-    if t.path and t.path.endswith(".epochs.tsv"):
-        base = t.path[:-len(".epochs.tsv")]
-    else:
-        base = os.path.splitext(t.files[0].path)[0]
-        if len(base) > 4 and base[-4] == "_" and base[-3:].isdigit():
-            base = base[:-4]
-    used = {os.path.normcase(f.path) for f in t.files}
-    while True:
-        p = f"{base}_{k:03d}.H"
-        if not os.path.exists(p) and os.path.normcase(p) not in used:
-            return p
-        k += 1
+def _new_h_path(t, span_start) -> str:
+    """Fichier .H d'un nouveau morceau de la piste, à côté des autres, jamais existant :
+    <nom de la piste>_<heure de sa première époque>.H."""
+    from snoopy.io.exp import h_file_name
+    folder = os.path.dirname(t.files[0].path) if t.files else os.path.dirname(t.path or "")
+    return h_file_name(t.name, span_start, t.epoch, folder, [f.path for f in t.files])
 
 
 def extend_epoch_track(t, rec, spans) -> int:
@@ -387,8 +379,8 @@ def extend_epoch_track(t, rec, spans) -> int:
         for p0, p1 in pieces:
             if p1 - p0 < t.epoch - 1e-9:
                 continue
-            f = t.add_file_for_span(_new_h_path(t, len(t.files) + 1), rec.start,
-                                    rec.start + timedelta(seconds=p0), rec.start + timedelta(seconds=p1))
+            s0 = rec.start + timedelta(seconds=p0)
+            f = t.add_file_for_span(_new_h_path(t, s0), rec.start, s0, rec.start + timedelta(seconds=p1))
             if f.n <= 0:
                 t.files.remove(f)
                 continue

@@ -29,12 +29,71 @@ DEFAULT_RULES = {
     "strength": 0.1,       # lissage HMM
     "n_trees": 400,
     "norm": "inactive",    # référence de la normalisation : phases d'inactivité / tout ("all")
+    "activity_track": "Activity",   # piste d'événements de mouvement (outil Détection de l'activité)
+    "activity_smooth_s": 10.0,      # s : lissage (chaque mouvement élargi d'autant de chaque côté)
+    "qw": "learnt",        # éveil calme : appris (4 états) / "activity" : 3 états + piste d'activité
+    "qw_epoch_s": 5.0,     # s : époque de la règle (comparaisons ISIKOU : 5 s)
+    "qw_active_s": 1.0,    # s : mouvement minimal dans l'époque pour un éveil ACTIF
 }
+QW_MODES = ("learnt", "activity")
+# fixées à l'apprentissage : un modèle chargé garde les siennes
+FIXED_RULES = ("win", "n_trees", "norm", "qw", "activity_smooth_s")
 
 
 def norm_of(rules) -> str:
     """Normalisation d'un modèle ; un modèle d'avant ce réglage : tout l'enregistrement."""
     return rules.get("norm", "all")
+
+
+def qw_of(rules) -> str:
+    """Éveil calme d'un modèle : appris avec les autres états (« learnt », modèles anciens) ou
+    « activity » : modèle appris sur éveil / SWS / PS (QW fusionné avec AW), puis l'éveil est
+    séparé par la piste d'activité : seconde (époque qw_epoch_s) avec au moins qw_active_s s de
+    mouvement -> AW, sinon QW."""
+    return rules.get("qw", "learnt")
+
+
+def needs_activity(rules) -> bool:
+    return norm_of(rules) == "activity" or qw_of(rules) == "activity"
+
+
+def activity_events(rec, name):
+    """[(début, fin)] en s (depuis le début de l'enregistrement) de la piste d'événements `name`
+    (tous ses événements, quel que soit leur type). ValueError si elle manque."""
+    t = next((t for t in rec.tracks if t.kind == "Event" and t.name == name), None)
+    if t is None:
+        raise ValueError(f"piste d'activité « {name} » absente : lancer d'abord Outils ▸ Détection de l'activité")
+    off = float(getattr(t, "origin", 0.0) or 0.0)
+    return [(e.start + off, e.end + off) for e in t.events]
+
+
+def grid_offset(rec, epoch_s) -> float:
+    """Premier bord d'époque (s depuis le début de l'enregistrement) de la grille ancrée à minuit."""
+    st = getattr(rec, "start", None)
+    if st is None:
+        return 0.0
+    s = (st - st.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()
+    return (-s) % float(epoch_s)
+
+
+def reference(rec, rules, n):
+    """Ce que la piste d'activité donne au modèle, pour n secondes : {"inactive": secondes
+    inactives (normalisation), "active_s": temps de mouvement par seconde, "offset": grille}
+    ou None si le modèle ne s'en sert pas."""
+    if not needs_activity(rules):
+        return None
+    from snoopy.plugins.activity.detect import inactive_seconds, per_second
+    ev = activity_events(rec, rules.get("activity_track", "Activity"))
+    return {"inactive": inactive_seconds(ev, n, float(rules.get("activity_smooth_s", 10.0))),
+            "active_s": per_second(ev, n), "offset": grid_offset(rec, float(rules.get("qw_epoch_s", DEFAULT_RULES["qw_epoch_s"])))}
+
+
+def wake_pair(classes):
+    """(indice AW, indice QW) parmi les classes, ou None s'il manque l'un des deux."""
+    up = [c.strip().upper() for c in classes]
+    aw = next((i for i, c in enumerate(up) if c in WAKE_LABELS), None)
+    qw = next((i for i, c in enumerate(up) if c in QUIET_LABELS), None)
+    return None if aw is None or qw is None else (aw, qw)
 
 
 # ---------------------------------------------------------------------------
@@ -169,15 +228,37 @@ class Model:
         self.info = {}
 
     def fit(self, X_list, y_list):
+        if qw_of(self.rules) == "activity":
+            pair = wake_pair(self.classes)
+            if pair is None:
+                raise ValueError("éveil calme par la piste d'activité : il faut un état d'éveil actif et un "
+                                 "état d'éveil calme parmi les états appris")
+            aw, qw = pair                               # QW appris comme de l'éveil : un seul état
+            y_list = [np.where(np.asarray(y) == qw, aw, y) for y in y_list]
         self.scorer = A.AutoScorer(self.classes, n_trees=int(self.rules["n_trees"]),
                                    strength=float(self.rules["strength"])).fit(X_list, y_list)
         return self
 
-    def predict(self, X, full=False):
+    def predict(self, X, full=False, ref=None):
         """-> (indices de classes par seconde, probabilité de l'état choisi) ; full=True : +
-        probabilités de tous les états (n, nb de classes) : l'hypnodensité."""
+        probabilités de tous les états (n, nb de classes) : l'hypnodensité.
+        ref : job.reference(rec, rules, n) (piste d'activité), nécessaire si qw = « activity »."""
         self.scorer.strength = float(self.rules["strength"])
-        return self.scorer.predict(X, smooth=self.scorer.strength > 0, full=full)
+        path, conf, post = self.scorer.predict(X, smooth=self.scorer.strength > 0, full=True)
+        if qw_of(self.rules) == "activity":
+            path, post = self.split_wake(path, post, ref)
+            conf = post[np.arange(len(path)), path]
+        return (path, conf, post) if full else (path, conf)
+
+    def split_wake(self, path, post, ref):
+        """Éveil séparé en AW / QW par la piste d'activité (voir scorer.split_wake_activity)."""
+        pair = wake_pair(self.classes)
+        if pair is None:
+            raise ValueError("éveil calme par la piste d'activité : états AW / QW absents du modèle")
+        if ref is None:
+            raise ValueError("éveil calme par la piste d'activité : piste d'activité non fournie")
+        return A.split_wake_activity(path, post, ref["active_s"], *pair, epoch_s=float(self.rules.get("qw_epoch_s", DEFAULT_RULES["qw_epoch_s"])),
+                                     min_active_s=float(self.rules.get("qw_active_s", DEFAULT_RULES["qw_active_s"])), offset_s=ref["offset"])
 
     def save(self, path):
         with open(path, "wb") as fh:
