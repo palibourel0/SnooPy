@@ -285,7 +285,7 @@ def fill_unit_menu(um, ctx, lanes, parent=None):
     from .display import PREFIX_CHOICES, default_prefix, prefixable
     units = {l.unit for l in lanes}
     u = units.pop() if len(units) == 1 else None
-    raw = [l for l in lanes if len(l.traces) == 1 and l.traces[0].spec.get("op") == "ch"]
+    raw = [l for l in lanes if len(l.traces) == 1 and base_spec(l.traces[0].spec).get("op") == "ch"]   # filtrées comprises
     a = um.addAction(tr("Unité de la voie…") + (f"  ({u})" if u else ""),
                      lambda: edit_channel_units(ctx, raw, parent))
     a.setEnabled(bool(raw))
@@ -318,9 +318,10 @@ def edit_channel_units(ctx, lanes, parent=None):
     from PySide6.QtWidgets import QInputDialog, QMessageBox
     rec = ctx.rec
     chans = []
-    for l in lanes:
-        c = l.traces[0].channel
-        if c not in chans:
+    for l in lanes:                                     # voie filtrée : l'unité est celle de sa voie brute
+        b = base_spec(l.traces[0].spec)
+        c = ctx.factory.raw_channel(b["key"]) if b.get("op") == "ch" else None
+        if c is not None and c not in chans:
             chans.append(c)
     if rec is None or not chans:
         return False

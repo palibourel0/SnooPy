@@ -278,7 +278,7 @@ class Scoring(QObject):
                 return t, s
         return None
 
-    def press(self, text) -> bool:
+    def press(self, text, window=False) -> bool:
         """Touche d'un état (au curseur, donc aussi pendant la lecture) :
           piste d'époques    -> scorer l'époque puis avancer (pas pendant la lecture) ;
           piste de marqueurs -> marqueur de cet état au curseur ;
@@ -295,8 +295,13 @@ class Scoring(QObject):
         if t is not self.active:
             self.ctx.status.emit(f"{text} → {st.label} ({t.name})")
         if isinstance(t, EpochTrack):
-            self.score_epoch(st.code, track=t)
+            if window:                                 # Ctrl+Maj + touche : toute la fenêtre affichée
+                self.score_window(st.code, track=t)
+            else:
+                self.score_epoch(st.code, track=t)
             return True
+        if window:                                     # Ctrl+Maj + touche : hypnogrammes seulement
+            return False
         if t is self.active:
             self.current_code = st.code
         if isinstance(t, MarkerTrack):
@@ -360,6 +365,26 @@ class Scoring(QObject):
             # curseur (trait bleu) au MILIEU de l'époque à scorer = position de l'image vidéo affichée
             c.set_view(c.t0 + (b - a), c.t1 + (b - a))
             c.set_cursor(b + (b - a) / 2)
+
+    def score_window(self, code, track=None):
+        """Ctrl+Maj + touche d'un état : toutes les époques de la fenêtre affichée (celles dont le
+        milieu est dans la fenêtre) prennent cet état, en une seule étape d'annulation ; la
+        vue ne bouge pas."""
+        tr_ = track if track is not None else self.active_epoch()
+        if not isinstance(tr_, EpochTrack) or self._refuse_locked(tr_):
+            return False
+        c = self.ctx
+        e = tr_.epoch
+        a = tr_.epoch_bounds(c.t0 + e / 2)[0]
+        b = tr_.epoch_bounds(c.t1 - e / 2)[1]
+        if b <= a:                                     # fenêtre plus courte qu'une époque : celle du curseur
+            a, b = tr_.epoch_bounds(self.target_time())
+        self._snapshot(tr_)
+        tr_.set_range(a, b, code)
+        self.changed.emit()
+        n = int(round((b - a) / e))
+        c.status.emit(f"{n} {tr('époques')} → {tr_.label(code)} ({tr_.name})")
+        return True
 
     def epoch_view(self):
         """Fenêtre = 1 époque (de l'hypnogramme actif), alignée sur la grille, curseur dedans."""

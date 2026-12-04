@@ -303,8 +303,11 @@ class TraceView(pg.PlotWidget):
         self.addItem(self.sep_curve, ignoreBounds=True)
         # sous-grille Y (Affichage ▸ Sous-grille Y des voies) : valeurs rondes de chaque voie
         self.ygrid_curve = FastCurve(pen=pg.mkPen((122, 130, 170, 45), width=1, style=Qt.DashLine))
-        self.ygrid_curve.setZValue(-21)
+        self.ygrid_curve.setZValue(-21)            # au-dessus des images temps-fréquence (-5), sous les courbes
         self.addItem(self.ygrid_curve, ignoreBounds=True)
+        self.ygrid_tf_curve = FastCurve()               # sous-grille des voies temps-fréquence : PAR-DESSUS l'image
+        self.ygrid_tf_curve.setZValue(-4)
+        self.addItem(self.ygrid_tf_curve, ignoreBounds=True)
         self.setAntialiasing(False)
 
         self.curves: dict[int, FastCurve] = {}            # trace.uid -> courbe
@@ -625,8 +628,9 @@ class TraceView(pg.PlotWidget):
         from .display import nice_ticks, ygrid_on
         grid = ygrid_on("trace")
         gy = []                                         # sous-grille : y des lignes
+        gy_tf = []                                      # (temps-fréquence : au-dessus de l'image)
 
-        def sub(lo_, hi_, c_, h_, fmt):
+        def sub(lo_, hi_, c_, h_, fmt, out=gy):
             """Lignes de sous-grille de la voie (valeurs rondes entre lo_ et hi_) et leurs
             étiquettes, s'il y a la place (loin des étiquettes du haut et du bas)."""
             px_ = unit_px * h_
@@ -634,7 +638,7 @@ class TraceView(pg.PlotWidget):
             lab_ok = px_ >= 3 * fmr.height() and len(vals) * (fmr.height() + 2) <= 0.8 * px_
             for v in vals:
                 y = c_ + ((v - lo_) / (hi_ - lo_) - 0.5) * h_
-                gy.append(y)
+                out.append(y)
                 if lab_ok and abs(y - (c_ + 0.5 * h_)) * unit_px > 1.6 * fmr.height() and                         abs(y - (c_ - 0.5 * h_)) * unit_px > 1.6 * fmr.height():
                     rt.append((y, fmt(v)))
         for l, top, bot, c, h in geo:
@@ -656,7 +660,7 @@ class TraceView(pg.PlotWidget):
                     rt += ([(top - 0.12 * h, f"{b:g} Hz"), (bot + 0.12 * h, f"{a:g} Hz")] if big
                            else [(c, f"{a:g}–{b:g} Hz")])
                     if grid:
-                        sub(float(a), float(b), c, h, lambda v: f"{v:g}")
+                        sub(float(a), float(b), c, h, lambda v: f"{v:g}", gy_tf)
                 continue
             from .display import fmt_num, unit_prefix
             lo, hi = l.range
@@ -681,13 +685,14 @@ class TraceView(pg.PlotWidget):
         if hasattr(self, "cbox"):
             self._update_cbars()
 
-        if self.ctx.rec is not None and gy:
-            d = self.ctx.rec.duration
-            from .display import ygrid_pen
-            self.ygrid_curve.setPen(ygrid_pen("trace"))        # couleur : Options ▸ Affichage
-            self.ygrid_curve.set_fast(np.tile([-d, 2 * d], len(gy)), np.repeat(gy, 2), "pairs")
-        else:
-            self.ygrid_curve.set_fast(np.empty(0), np.empty(0), "pairs")
+        from .display import ygrid_pen
+        for cv, ys, tf in ((self.ygrid_curve, gy, False), (self.ygrid_tf_curve, gy_tf, True)):
+            if self.ctx.rec is not None and ys:
+                d = self.ctx.rec.duration
+                cv.setPen(ygrid_pen("trace", tf))               # couleur : Options ▸ Affichage
+                cv.set_fast(np.tile([-d, 2 * d], len(ys)), np.repeat(ys, 2), "pairs")
+            else:
+                cv.set_fast(np.empty(0), np.empty(0), "pairs")
         # séparateurs entre bandes : UNE seule courbe statique (segments)
         if self.ctx.rec is not None and len(geo) > 1:
             d = self.ctx.rec.duration

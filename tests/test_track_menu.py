@@ -241,6 +241,20 @@ def test_channel_unit_menu_and_derived_units(tmp_path, monkeypatch):
     assert "mg" in texts and "kg" in texts
     set_amp_unit(ctx, lanes, "m")
     assert all(l.amp_unit == "m" for l in lanes)
+    # voies FILTRÉES en multi-sélection : l'unité change aussi (celle de leur voie brute)
+    from snoopy.gui.process import _retarget
+    from snoopy.core.derived import apply_chain, base_spec
+    for l in lanes:
+        _retarget(ctx, l, lambda s: apply_chain(base_spec(s), [{"op": "filter", "p": {"type": "hp", "f1": 1.0,
+                                                                                         "order": 4}}]))
+    assert all(l.traces[0].spec["op"] != "ch" for l in lanes)
+    m = QMenu()
+    fill_unit_menu(m, ctx, lanes)
+    assert m.actions()[0].isEnabled()
+    monkeypatch.setattr(QInputDialog, "getItem", staticmethod(lambda *a, **k: ("V", True)))
+    assert edit_channel_units(ctx, lanes)
+    assert all(l.unit == "V" for l in lanes)
+    assert {c.unit for c in load_exp(rec.path).channels} == {"V"}
 
 
 def _make_rec_v3(tmp_path):

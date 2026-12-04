@@ -40,6 +40,7 @@ Noms des voies : clic = sélection · Ctrl+clic = multi-sélection (menu au rel�
 Ctrl+A : tout sélectionner · Échap : désélectionner
 Ctrl+L / Ctrl+Maj+L : charger / enregistrer un layout
 Scorage : touche d'un état = scorer l'époque puis avancer · Alt+E : fenêtre = 1 époque
+  Ctrl+Maj+touche d'un état = scorer TOUTE la fenêtre affichée (la vue ne bouge pas)
   (les touches de scorage sont prioritaires sur les raccourcis sans modificateur)
   touche d'un état d'événement = ouvrir au curseur, même touche = fermer · touche de marqueur = marqueur
   Échap = abandonner un événement ouvert
@@ -1147,7 +1148,33 @@ class MainWindow(QMainWindow):
                     self.ctx.scoring.press(ev.text())
                     self._last_score_t = _time.perf_counter()
                     return True
+            elif self._window_score_key(ev, t):
+                return t == QEvent.KeyPress          # (ShortcutOverride : accepté, la touche arrive)
         return super().eventFilter(obj, ev)
+
+    def _window_score_key(self, ev, t) -> bool:
+        """Ctrl+Maj + touche d'un état d'hypnogramme : scorer TOUTE la fenêtre affichée.
+        Toujours prioritaire (aucune touche d'état réservée) : les raccourcis Ctrl+Maj de
+        l'application (Ctrl+Maj+L, Ctrl+Maj+I) cèdent la place si la lettre est celle d'un état."""
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QApplication, QAbstractSpinBox, QLineEdit, QTextEdit
+        mods = ev.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)
+        if mods != (Qt.ControlModifier | Qt.ShiftModifier) or ev.isAutoRepeat():
+            return False
+        if isinstance(QApplication.focusWidget(), (QLineEdit, QTextEdit, QAbstractSpinBox)):
+            return False
+        k = ev.key()                                   # touche physique (Maj : majuscule ou chiffre AZERTY)
+        if not (Qt.Key_0 <= k <= Qt.Key_9 or Qt.Key_A <= k <= Qt.Key_Z):
+            return False
+        text = chr(k).lower()
+        hit = self.ctx.scoring.state_for_key(text)
+        if hit is None or hit[0].kind != "Epoch":
+            return False
+        if t == QEvent.ShortcutOverride:
+            ev.accept()                                # passe avant les raccourcis de l'application
+            return True
+        self.ctx.scoring.press(text, window=True)
+        return True
 
     def _combo_keys(self, obj, ev):
         """Flèches / Début / Fin sur le menu de durée : pour le menu, pas pour les
