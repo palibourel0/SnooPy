@@ -71,6 +71,17 @@ class SettingsDialog(QDialog):
         self.label_px.setToolTip(tr("Les noms plus longs sont abrégés à la fin"))
         self.rscale = QCheckBox(tr("Échelle Y à droite des tracés"))
         self.rscale.setChecked(s.value("right_scale", True, type=bool))
+        from .display import YGRID_COLORS, ygrid_color
+
+        def grid_combo(where):
+            cb = QComboBox()
+            for k, lbl in YGRID_COLORS:
+                cb.addItem(tr(lbl), k)
+            cb.setCurrentIndex(max(0, cb.findData(ygrid_color(where))))
+            cb.setToolTip(tr("Noire ou blanche : visible sur les palettes vives du temps-fréquence (turbo…)"))
+            return cb
+        self.grid_trace = grid_combo("trace")            # sous-grille Y (menu Vue) : couleur
+        self.grid_nav = grid_combo("nav")
         # --- Scorage
         st, bpx, _a = score_style()
         self.sstyle = QComboBox()
@@ -116,12 +127,14 @@ class SettingsDialog(QDialog):
                                 ("Thème (au prochain démarrage)", self.theme),
                                 ("Lecture", self.play_mode), ("", self.details)]), tr("Général"))
         self.tabs.addTab(page([("Préfixe par unité", self.amp), ("Largeur max. des noms de voies", self.label_px),
-                               ("", self.rscale)]), tr("Affichage"))
+                               ("", self.rscale), ("Couleur de la sous-grille Y", self.grid_trace)]),
+                        tr("Affichage"))
         sp = page([])
         self._track_rows(sp.layout())
         self.tabs.addTab(sp, tr("Scorage"))
         self.tabs.addTab(page([("Hypnogramme", self.hyp), ("", self.nav_files),
-                               ("", self.nav_videos)]), tr("Navigateur"))
+                               ("", self.nav_videos), ("Couleur de la sous-grille Y", self.grid_nav)]),
+                        tr("Navigateur"))
         if tab in self.TABS:
             self.tabs.setCurrentIndex(self.TABS.index(tab))
         self.sstyle.currentIndexChanged.connect(self._vis)
@@ -213,6 +226,8 @@ class SettingsDialog(QDialog):
         s.setValue("nav/hyp_steps", h in ("both", "steps"))
         s.setValue("nav/files", self.nav_files.isChecked())
         s.setValue("nav/videos", self.nav_videos.isChecked())
+        s.setValue("ygrid/trace_color", self.grid_trace.currentData())
+        s.setValue("nav/ygrid_color", self.grid_nav.currentData())
         return self.lang.currentData() != self._lang0
 
 

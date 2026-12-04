@@ -683,6 +683,8 @@ class TraceView(pg.PlotWidget):
 
         if self.ctx.rec is not None and gy:
             d = self.ctx.rec.duration
+            from .display import ygrid_pen
+            self.ygrid_curve.setPen(ygrid_pen("trace"))        # couleur : Options ▸ Affichage
             self.ygrid_curve.set_fast(np.tile([-d, 2 * d], len(gy)), np.repeat(gy, 2), "pairs")
         else:
             self.ygrid_curve.set_fast(np.empty(0), np.empty(0), "pairs")
