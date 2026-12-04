@@ -287,6 +287,48 @@ partout (puissance de bande, spectres, power spectrum).
 1re cliquée = A), **superposer sur un même axe**, norme √(Σx²) (ex. accéléromètre X Y Z),
 moyenne, somme. Le résultat est une nouvelle voie ; la voie d'origine reste.
 
+#### Accéléromètre : élévation, inclinaison latérale, VeDBA
+Sélectionner les **3 voies X, Y, Z** d'un accéléromètre (cliquer dans cet ordre), clic droit
+▸ **Angles / activité (X, Y, Z)** : *Élévation (pitch)*, *Inclinaison latérale (roll / bank)*,
+*VeDBA*, ou *Les trois*. Chaque calcul crée une nouvelle voie (les données ne changent pas).
+Les voies calibrées « … cal » (§ 10.6) peuvent servir de X, Y, Z.
+
+Les angles sont calculés sur les signaux **bruts** (aucun filtre) : ils ne sont justes que si
+l'accéléromètre ne mesure que la gravité (animal immobile ou mouvement lent). Pendant un
+mouvement, l'accélération dynamique s'ajoute et l'angle n'a plus de sens.
+
+| Voie | Calcul, à chaque échantillon | Plage |
+|---|---|---|
+| Élévation (pitch) | atan2(−X, √(Y² + Z²)), en degrés : angle de l'axe X avec l'horizontale | −90° à +90° |
+| Inclinaison latérale (roll / bank) | atan2(Y, Z), en degrés : rotation autour de l'axe X | −180° à +180° |
+| VeDBA | √(dX² + dY² + dZ²), avec d = axe − sa moyenne glissante centrée sur 2 s | ≥ 0, en g |
+
+Le signe des angles dépend de l'orientation du boîtier sur l'animal et de la convention du
+capteur : le vérifier sur une posture connue (animal à plat : élévation et inclinaison
+proches de 0°).
+
+**VeDBA** (*vectorial dynamic body acceleration*) : norme de l'accélération **dynamique**.
+La composante continue (gravité, posture) est retirée axe par axe :
+
+    d(t) = A(t) − moyenne de A sur [t − T/2, t + T/2]        T = 2 s
+    VeDBA(t) = √(dX² + dY² + dZ²)
+
+- **Moyenne glissante rectangulaire, centrée** : T × fs échantillons, de même poids (200
+  pour 2 s à 100 Hz), autant avant qu'après. Pas de retard, mais un mouvement brusque est
+  étalé d'environ ±T/2. Aux bords de l'enregistrement, la première et la dernière valeur
+  sont répétées.
+- **Effet de filtre** : soustraire cette moyenne revient à un passe-haut doux. La coupure à
+  −3 dB est vers 0,76 / T (environ 0,4 Hz pour 2 s, 0,8 Hz pour 1 s, 0,15 Hz pour 5 s),
+  avec un léger dépassement (jusqu'à environ +22 %) vers 1,43 / T (0,7 Hz pour 2 s). La gravité et les
+  changements de posture disparaissent ; un T plus court ne garde que les mouvements plus
+  rapides.
+- **Détection de l'activité** (Outils ▸ Détection de l'activité) : même calcul, avec T
+  réglable (*VeDBA : moyenne glissante*, 2 s par défaut, 0,1 à 20 s), puis la VeDBA est
+  **moyennée sur chaque pas de 0,1 s** avant d'être comparée au seuil. Les mouvements
+  séparés de moins de 0,3 s (réglable) sont réunis. La piste d'événements paraît donc
+  moins « nerveuse » que la voie VeDBA, qui montre chaque échantillon. La fenêtre affiche
+  le calcul avec les valeurs choisies.
+
 ### 6.3 Groupes d'affichage
 Un **groupe d'affichage** (EEG, EMG, Accéléro…) réunit des voies qui partagent couleur,
 plage d'affichage et chaîne de prétraitement : régler le groupe règle toutes ses voies,

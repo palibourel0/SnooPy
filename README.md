@@ -66,7 +66,7 @@ La version est dans `snoopy/__init__.py` (`__version__`). Vérifier une version 
 (sans fenêtre, écrit un rapport OK / ERREUR) :
 
 ```bash
-dist\SnooPy-0.9.4\SnooPy.exe --selftest chemin\vers\enregistrement.exp rapport.txt
+dist\SnooPy-0.9.5\SnooPy.exe --selftest chemin\vers\enregistrement.exp rapport.txt
 ```
 
 ## Tests

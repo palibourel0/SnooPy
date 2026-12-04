@@ -189,6 +189,9 @@ EN = {
     "Amplitude de Hilbert": "Hilbert amplitude",
     "Amplitude dans une bande (nouvelle voie)": "Band amplitude (new channel)",
     "Angles accéléro (pitch / roll) depuis X, Y, Z": "Accelerometer angles (pitch / roll) from X, Y, Z",
+    "Angles / activité (X, Y, Z)": "Angles / activity (X, Y, Z)",
+    "VeDBA (accélération dynamique, moyenne glissante 2 s)": "VeDBA (dynamic acceleration, 2 s running mean)",
+    "Les trois": "All three",
     "Élévation (pitch)": "Elevation (pitch)", "Inclinaison latérale (roll / bank)": "Bank (roll)",
     "Annuler le dernier traitement": "Undo last process", "Retirer tous les traitements": "Remove all processing",
     # affichage / analyse
@@ -262,6 +265,67 @@ EN = {
     "Imposer les traitements": "Enforce processing", "Aucun traitement": "No processing",
     "Copier les traitements de la voie sélectionnée": "Copy processing from selected channel",
     "Appliquer aux voies du groupe": "Apply to group channels",
+    # édition des hypnogrammes (Scorage ▸ Édition des hypnogrammes)
+    "Édition des hypnogrammes": "Hypnogram editing",
+    "Réassigner / fusionner des états…": "Reassign / merge states…", "Boucher les trous…": "Fill gaps…",
+    "Fusionner les épisodes proches…": "Merge close episodes…",
+    "Retirer les épisodes trop courts…": "Remove too-short episodes…",
+    "seulement si le même état des deux côtés": "only if the same state on both sides",
+    "état d'avant": "state before", "état d'après": "state after", "moitié chacun": "half each",
+    "Vue affichée": "Displayed view",
+    "Nouvelle piste": "New track", "Cette piste (Ctrl+Z annule)": "This track (Ctrl+Z undoes)",
+    "Résultat": "Result", "Nom de la nouvelle piste": "Name of the new track",
+    "Chaque état prend l'état choisi. Plusieurs états vers un même état : ils sont fusionnés.":
+        "Each state takes the chosen state. Several states to the same state: they are merged.",
+    "Devient": "Becomes", "ex. Wake": "e.g. Wake", "Ajouter cet état": "Add this state", "Nouvel état": "New state",
+    "Réassigner / fusionner": "Reassign / merge", "sans limite": "no limit", "État à boucher": "State to fill",
+    "Durée maximale du trou": "Maximum gap duration", "Remplacé par": "Replaced by",
+    "Les plages de cet état (en général non scoré) jusqu'à la durée maximale prennent l'état de leurs voisines.":
+        "Stretches of this state (usually unscored) up to the maximum duration take the state of their neighbours.",
+    "Boucher les trous": "Fill gaps", "Ne pas combler à travers le non scoré": "Do not bridge across unscored",
+    "Écart maximal": "Maximum gap",
+    "Deux épisodes de cet état séparés d'au plus l'écart maximal sont réunis : l'écart prend cet état.":
+        "Two episodes of this state separated by at most the maximum gap are joined: the gap takes this state.",
+    "Épisodes proches": "Close episodes", "Ne pas propager le non scoré": "Do not spread unscored",
+    "Durée maximale de l'épisode retiré": "Maximum duration of a removed episode",
+    "Les épisodes de cet état d'au plus cette durée prennent l'état de leurs voisins.":
+        "Episodes of this state up to this duration take the state of their neighbours.",
+    "Épisodes courts": "Short episodes", "époque(s) modifiée(s)": "epoch(s) changed",
+    "Piste verrouillée.": "Locked track.", "Aperçu": "Preview", "État concerné": "State",
+    "Modèle chargé : fenêtre spectrale, arbres, normalisation, éveil calme et lissage de l'activité sont ceux de son apprentissage (pour les changer : entraîner un nouveau modèle).":
+        "Loaded model: spectral window, trees, normalisation, quiet wake and activity smoothing are those of its training (to change them: train a new model).",
+    "Piste d'activité et lissage : seulement avec la normalisation « Piste d'activité » ou l'éveil calme « 3 états + piste d'activité ».":
+        "Activity track and smoothing: only with the \"Activity track\" normalisation or the \"3 states + activity track\" quiet wake.",
+    "Lissage de l'activité : seulement avec la normalisation « Piste d'activité ».":
+        "Activity smoothing: only with the \"Activity track\" normalisation.",
+    "Époque AW / QW et mouvement minimal : seulement avec l'éveil calme « 3 états + piste d'activité ».":
+        "AW / QW epoch and minimum movement: only with the \"3 states + activity track\" quiet wake.",
+    # taux (fréquence cardiaque, respiratoire)
+    "Taux": "Rate", "Taux de franchissement de seuil…": "Threshold crossing rate…",
+    "Intervalle entre pics…": "Inter-peak interval…",
+    "Taux de franchissement de seuil": "Threshold crossing rate", "Intervalle entre pics": "Inter-peak interval",
+    "Seuil, dans l'unité du signal (ex. 2e-4 pour 200 µV)": "Threshold, in the signal unit (e.g. 2e-4 for 200 µV)",
+    "Auto (vue)": "Auto (view)",
+    "Seuil = médiane + k écarts robustes du signal visible (− k pour « au-dessous »)":
+        "Threshold = median + k robust SDs of the visible signal (− k for “below”)",
+    "Montant (passage au-dessus)": "Rising (crossing above)", "Descendant (passage au-dessous)": "Falling (crossing below)",
+    "Pics positifs (au-dessus du seuil)": "Positive peaks (above threshold)",
+    "Pics négatifs (au-dessous du seuil)": "Negative peaks (below threshold)",
+    "Sens": "Direction", "Seuil": "Threshold", "par minute (bpm)": "per minute (bpm)", "intervalle (s)": "interval (s)",
+    "Un seul passage compté dans cette durée (le bruit autour du seuil ne compte pas plusieurs fois le même battement)":
+        "Only one crossing counted within this time (noise around the threshold does not count the same beat twice)",
+    "Les passages sont comptés sur cette fenêtre glissante": "Crossings are counted over this sliding window",
+    "Période réfractaire": "Refractory period", "Hystérésis": "Hysteresis",
+    "hystérésis = un écart robuste": "hysteresis = one robust SD",
+    "Un passage ne compte que si le signal est d'abord revenu à plus de cette distance de l'autre côté du seuil (0 = aucune)":
+        "A crossing counts only if the signal first went back beyond this distance on the other side of the threshold (0 = none)", "Fenêtre de comptage": "Counting window",
+    "Taux = nombre de passages du seuil dans la fenêtre glissante, ramené à la minute (ou à la seconde). Résultat lisse, mais en retard d'une demi-fenêtre sur les changements brusques.":
+        "Rate = number of threshold crossings in the sliding window, per minute (or per second). Smooth result, but it lags abrupt changes by half a window.",
+    "Deux pics plus proches : seul le plus grand est gardé": "Two closer peaks: only the larger one is kept",
+    "Intervalle plus long : pas de valeur (pic manqué, artefact)": "Longer interval: no value (missed peak, artefact)",
+    "Écart minimal entre pics": "Minimum distance between peaks", "Intervalle maximal": "Maximum interval",
+    "Entre deux pics successifs, la voie vaut leur intervalle, ou la fréquence instantanée 1 / intervalle (battement par battement). Filtrer le signal avant (Chaîne de prétraitement) rend la détection plus sûre.":
+        "Between two successive peaks, the channel holds their interval, or the instantaneous rate 1 / interval (beat by beat). Filtering the signal first (Preprocessing chain) makes detection more reliable.",
     # banque de filtres
     "Filtre": "Filter", "Filtres": "Filters", "Filtres…": "Filters…", "Banque de filtres": "Filter bank",
     "Chaîne de prétraitement…": "Preprocessing chain…", "Chaîne de prétraitement": "Preprocessing chain",
@@ -510,6 +574,29 @@ EN = {
     "Génération annulée.": "Generation cancelled.", "fichier(s) créé(s) dans": "file(s) created in",
     # propriétés des pistes d'événements
     "Propriétés de la piste": "Track properties", "Propriétés…": "Properties…", "propriétés…": "properties…",
+    "Sous-grille Y des voies": "Channel Y sub-grid", "Sous-grille Y du navigateur": "Navigator Y sub-grid",
+    "Sous-grille Y (temps-fréquence, courbes)": "Y sub-grid (time-frequency, curves)",
+    "Traits horizontaux aux valeurs rondes de chaque voie (temps-fréquence : fréquences), avec leurs valeurs s'il y a la place":
+        "Horizontal lines at round values of each channel (time-frequency: frequencies), with their values when there is room",
+    "Unité de la voie…": "Channel unit…", "Unité de la voie": "Channel unit",
+    "Unité physique (vide : aucune) :": "Physical unit (empty: none):",
+    "Voies calculées : leur unité suit celle des voies sources": "Computed channels: their unit follows their source channels",
+    "Ancien .exp (v1) : convertissez-le d'abord (Fichier ▸ Informations).":
+        "Old .exp (v1): convert it first (File ▸ Information).",
+    "Défaut de l'unité": "Unit default", "Préfixe par unité": "Prefix per unit",
+    "Préfixe d'affichage par défaut de chaque unité. Une voie peut avoir le sien : clic droit ▸ Unité. °C, %, ° … s'affichent sans préfixe ; une voie sans unité, le nombre seul.":
+        "Default display prefix of each unit. A channel can have its own: right-click ▸ Unit. °C, %, ° … are shown without prefix; a channel without unit, the bare number.",
+    "Importer des signaux": "Import signals", "Importer des vidéos…": "Import videos…",
+    "Panneaux": "Panels", "Édition des hypnogrammes…": "Hypnogram editing…",
+    "Liste des traitements": "Processing list", "Liste des traitements…": "Processing list…",
+    "Appliquer les changements à": "Apply the changes to",
+    "Enregistrer…": "Save…", "Charger…": "Load…",
+    "Couleur…": "Colour…", "Hauteur dans le bandeau": "Height in the strip", "Commune": "Common",
+    "Autre…": "Other…", "Hauteur (px)": "Height (px)",
+    "Clic droit : affichage sur les signaux, hauteur dans le bandeau":
+        "Right-click: display over the signals, height in the strip",
+    "Affichage de chaque piste (ombrage / bandeau, couleur, hauteur) : clic droit sur la piste dans le panneau Voies.":
+        "Display of each track (shading / strip, colour, height): right-click the track in the Channels panel.",
     ".mat SlipAnalysis lu sur place (jamais réécrit)": "SlipAnalysis .mat read in place (never rewritten)",
     "fichier TSV SnooPy": "SnooPy TSV file", "Si modifiée, enregistrée dans": "If modified, saved to",
     "Affichage sur les signaux": "Display on the signals", "Libellé": "Label", "Couleur": "Colour",
@@ -1064,7 +1151,7 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Voies introuvables dans l'enregistrement ouvert": 'Channels not found in the open recording',
     'Unité de tension': 'Voltage unit',
     'Ombrage sur les signaux': 'Shading on the signals',
-    'Ombrage + bandeau': 'Shading + band',
+    'Ombrage + bandeau': 'Shading + strip',
     'Affichage des pistes sur les signaux': 'Track display on the signals',
     'Aucune piste : ouvrez un enregistrement.': 'No track: open a recording.',
     "Ombrage : couleur sur les signaux (événements : sur leur voie s'ils en ont une ; marqueurs : trait vertical). Bandeau : ligne colorée au-dessus des voies.": 'Shading: colour over the signals (events: on their channel if they have one; markers: vertical line). Band: coloured row above the channels.',
@@ -1457,10 +1544,8 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Aires empilées (% du total)': 'Stacked areas (% of total)',
     'Aires empilées (valeurs)': 'Stacked areas (values)',
     'Aucune bande de fréquence définie (Signals ▸ Définition des bandes)': 'No frequency band defined (Signals ▸ Frequency band definitions)',
-    "Phases d'inactivité (recommandé)": 'Inactivity periods (recommended)',
     'Normalisation': 'Normalisation',
     "Modèle": "Model",
-    "Référence de la normalisation de chaque mesure (médiane / écart interquartile) par enregistrement. Phases d'inactivité : immobilité repérée sur l'accéléromètre (sinon l'EMG), surtout du sommeil ; peu sensible aux artefacts de mouvement et à la part d'éveil actif. Tout l'enregistrement : versions précédentes.": 'Reference of the normalisation of each measure (median / interquartile range) per recording. Inactivity periods: immobility found from the accelerometer (otherwise the EMG), mostly sleep; little affected by movement artefacts and by the amount of active wake. Whole recording: previous versions.',
     # gestionnaire de plugins (Outils > Plugins)
     "Plugins": "Plugins", "Plugins…": "Plugins…", "Plugin": "Plugin", "Actif": "Enabled",
     "Version": "Version", "Identifiant": "Identifier", "Ajoute": "Adds",
@@ -1474,9 +1559,30 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "aucune classe dérivée de snoopy.plugin.Plugin": "no class derived from snoopy.plugin.Plugin",
     "identifiant déjà utilisé par un autre plugin": "identifier already used by another plugin",
     "écrit pour l'API": "written for API", "nécessite le(s) plugin(s)": "requires the plugin(s)", "Mettre SnooPy à jour.": "Update SnooPy.",
+    # scorage automatique : normalisation et éveil calme par la piste d'activité
+    "Phases d'inactivité (automatique)": "Inactivity periods (automatic)",
+    "Piste d'activité": "Activity track", "Lissage de l'activité": "Activity smoothing",
+    "Appris (4 états)": "Learnt (4 states)", "3 états + piste d'activité": "3 states + activity track",
+    "Éveil calme (QW)": "Quiet wake (QW)", "Époque AW / QW": "AW / QW epoch",
+    "Mouvement minimal (AW)": "Minimum movement (AW)",
+    "QW = 3 états + piste d'activité": "QW = 3 states + activity track",
+    "normalisation": "normalisation", "lissage": "smoothing",
+    "Référence de la normalisation de chaque mesure (médiane / écart interquartile) par enregistrement. Phases d'inactivité (automatique) : immobilité repérée sur l'accéléromètre (sinon l'EMG). Piste d'activité : secondes sans mouvement d'après la piste d'événements (Outils ▸ Détection de l'activité), lissée. Tout l'enregistrement : versions précédentes. Fixé à l'apprentissage du modèle.":
+        "Reference of the normalisation of each measure (median / interquartile range) per recording. Inactivity periods (automatic): immobility found from the accelerometer (otherwise the EMG). Activity track: seconds without movement according to the event track (Tools ▸ Activity detection), smoothed. Whole recording: previous versions. Fixed when the model is trained.",
+    "Nom de la piste d'événements de mouvement de chaque enregistrement (Outils ▸ Détection de l'activité) : normalisation « Piste d'activité » et éveil calme « 3 états + piste d'activité ».":
+        "Name of the movement event track of each recording (Tools ▸ Activity detection): \"Activity track\" normalisation and \"3 states + activity track\" quiet wake.",
+    "Lissage de la piste d'activité pour la normalisation : une seconde est inactive s'il n'y a aucun mouvement à moins de cette durée.":
+        "Smoothing of the activity track for the normalisation: a second is inactive if there is no movement closer than this duration.",
+    "Appris : l'éveil calme (QW) est un état appris comme les autres. 3 états + piste d'activité : le modèle apprend éveil / SWS / PS (QW compté comme éveil), puis chaque époque d'éveil est AW si la piste d'activité y compte au moins la durée choisie de mouvement, QW sinon. Fixé à l'apprentissage du modèle.":
+        "Learnt: quiet wake (QW) is a state learnt like the others. 3 states + activity track: the model learns wake / SWS / PS (QW counted as wake), then each wake epoch is AW if the activity track holds at least the chosen duration of movement in it, QW otherwise. Fixed when the model is trained.",
+    "Époque de la règle AW / QW (grille des hypnogrammes, ancrée à minuit).":
+        "Epoch of the AW / QW rule (hypnogram grid, anchored at midnight).",
+    "Mouvement minimal dans l'époque pour un éveil actif (AW).": "Minimum movement in the epoch for active wake (AW).",
     "Tous": "All", "Rechercher…": "Search…", "Traitement de voie": "Channel processing",
     "Outil": "Tool", "Menu": "Menu", "Panneau": "Panel", "Lecteur": "Reader", "Import": "Import", "Export": "Export",
     # descriptions des plugins fournis (Outils > Plugins)
+    "Détecte chaque mouvement (accéléromètre, EMG) en continu : piste d'événements « Activity » (« Movement ») ; un seuil par piste.":
+        "Detects every movement (accelerometer, EMG) continuously: \"Activity\" event track (\"Movement\"); one threshold per track.",
     "Détecte les fenêtres d'EEG artefactées et les marque dans une nouvelle piste d'événements.":
         'Detects artefacted EEG windows and marks them in a new event track.',
     "Scorage automatique des états (forêt aléatoire + HMM) appris sur des enregistrements déjà scorés ; nouvelle piste d'hypnogramme et son hypnodensité.":
@@ -1487,8 +1593,8 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
         'Imports GPS tracks (CSV) and shows them on a map synchronised with the signals.',
     'Calibre accéléromètre, magnétomètre et gyroscope ; crée des voies calibrées (dérivées) sans modifier les données.':
         'Calibrates accelerometer, magnetometer and gyroscope; creates calibrated (derived) channels without modifying the data.',
-    "Détecte les micro-éveils et micro-mouvements pendant le sommeil, appris sur chaque enregistrement d'après son hypnogramme.":
-        'Detects micro-arousals and micro-movements during sleep, learnt on each recording from its hypnogram.',
+    "Détecte les micro-éveils pendant le sommeil, appris sur chaque enregistrement d'après son hypnogramme.":
+        'Detects micro-arousals during sleep, learnt on each recording from its hypnogram.',
     "Crée un enregistrement .exp à partir des .bin Phynitty et de leur configuration ; ajoute des .bin à un .exp existant (suite d'un groupe ou autre enregistreur).":
         'Creates a .exp recording from Phynitty .bin files and their configuration; adds .bin files to an existing .exp (continuation of a group or another logger).',
     'Quantifie les états de vigilance (durées, épisodes, transitions, latences, cosinor) de plusieurs sujets et groupes ; export CSV / Excel.':

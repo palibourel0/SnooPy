@@ -21,6 +21,7 @@ Chaque fichier a un seul rôle :
 | `.pysleep` | analyse partagée (montage, prétraitements, groupes, ordre des pistes) | changement d'affichage, fermeture |
 | `%LOCALAPPDATA%\PySleep\views\*.local.json` | état du poste : fenêtre, panneaux, position, curseur | fermeture |
 | `%LOCALAPPDATA%\PySleep\cache\` | pyramides multi-échelles (recalculables) | à la première ouverture |
+| `*.pslayout` (où l'on veut) | layout réutilisable (JSON) : `lanes` (ordre, visibles, filtres / traitements, échelle Y, hauteur, mode), `groups`, `clip`, `video`, `nav_rows`, `nav_heights`, `nav_hidden_tracks`, `trace_hidden_tracks`, `track_display` (`shade` / `band` / `both` par nom de piste), `track_heights` (px dans le bandeau, par nom de piste) ; pistes absentes ignorées ; layouts anciens sans ces clés : navigateur et pistes inchangés | *Enregistrer le layout sous…* (Ctrl+Shift+L) |
 
 > **Nom historique.** Le logiciel s'appelait PySleep avant SnooPy (2026-12-02). Les
 > identifiants de format gardent l'ancien nom pour que les fichiers existants restent lisibles
@@ -148,6 +149,10 @@ Les champs des `# state` (code, libellé, touche, couleur, description, catégor
   (`file  tstart  n`, chemin relatif au `.epochs.tsv`). Chaque binaire (`.H`) contient une
   valeur toutes les `1/rate` s et commence au premier multiple de l'époque sur une grille
   ancrée à minuit : les grilles de tous les fichiers et de tous les jours coïncident.
+  Un `.H` créé par SnooPy (un par `.bin`) s'appelle `<nom de la piste>_<heure de sa
+  première époque>.H`, au format des `.bin` (ex. `Hypnogram_2026-01-01_00-00-00-000.H`) ;
+  un nom déjà pris reçoit `_v2`, `_v3`… (jamais d'écrasement). Les anciens noms
+  (`<enregistrement>_<piste>_001.H`…) restent lisibles : le `.epochs.tsv` les référence.
 * **Hypnodensité** (option, scorage automatique) : deux lignes de plus dans l'en-tête d'un
   `.epochs.tsv`, `# density` (fichier, chemin relatif au `.epochs.tsv`, ex.
   `Rat1_autoscored_Automatic_hypnogram_density.bin`) et `# density_codes` (codes des états,

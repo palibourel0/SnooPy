@@ -137,3 +137,52 @@ def test_inactivity_normalisation():
     assert abs(np.median(Xi[~active, 0])) < 0.1     # référence = le repos
     assert abs(np.median(Xa[~active, 0])) > 0.2     # tout l'enregistrement : décalé par l'éveil
     assert J.norm_of({}) == "all" and J.norm_of(J.DEFAULT_RULES) == "inactive"
+
+
+def test_quiet_wake_from_activity_track():
+    """3 états appris (QW fusionné avec AW), puis l'éveil séparé par la piste d'activité :
+    ici seconde par seconde (défaut : époque de 5 s, ≥ 1 s de mouvement) (mouvement -> AW, sinon QW) ; normalisation sur les
+    secondes inactives de la piste."""
+    from snoopy.plugins.autoscore import scorer as A
+    rng = np.random.default_rng(1)
+    seq = [0, 1, 0, 2, 2, 3, 1, 0, 2, 3] * 6                            # blocs de 60 s
+    y = np.repeat(seq, 60)
+    names = ["eeg", "emg_rms"]
+    X = rng.normal(size=(len(y), 2)) * 0.3
+    X[:, 0] += np.select([y <= 1, y == 2, y == 3], [0.0, 3.0, 1.5])     # EEG : éveil / SWS / PS
+    X[:, 1] += np.where(y == 3, -2.0, 0.0)
+    active_s = np.where(y == 0, 1.0, 0.0)                               # mouvement : AW seulement
+    blip = (y == 1) & (np.arange(len(y)) % 60 == 30)
+    active_s[blip] = 0.5                                                # mouvement bref dans du QW
+    ref = {"active_s": active_s, "offset": 0.0, "inactive": active_s == 0}
+    st = [(s.code, s.label, s.key, s.color) for s in STATES]
+    rules = dict(J.DEFAULT_RULES, n_trees=30, qw="activity", qw_epoch_s=1.0, qw_active_s=0.1)   # règle à la seconde
+    m = J.Model(["AW", "QW", "SWS", "PS"], st, 0, rules, names, has_acc=False).fit([X], [y])
+    assert 1 not in m.scorer.rf.classes_                                # QW non appris
+    pred, conf, post = m.predict(X, full=True, ref=ref)
+    assert (pred == y).mean() > 0.95
+    assert np.all(pred[blip] == 0) and np.all(pred[np.roll(blip, 1)] == 1)   # à la seconde : AW sur ce mouvement seulement
+    assert np.allclose(post.sum(1), 1, atol=1e-5) and np.allclose(post[np.arange(len(y)), pred], conf)
+    with pytest.raises(ValueError):
+        m.predict(X)                                                    # piste d'activité nécessaire
+    # règle par époque : 1 s de mouvement dans l'époque -> toute l'époque d'éveil en AW
+    path = np.zeros(15, int)
+    act = np.zeros(15)
+    act[7] = 1.0                                                        # époque [5, 10) active
+    p2, _ = A.split_wake_activity(path, np.tile([1.0, 0, 0, 0], (15, 1)), act, 0, 1, 5.0, 1.0, 0.0)
+    assert list(p2) == [1] * 5 + [0] * 5 + [1] * 5
+    p3, _ = A.split_wake_activity(path, np.tile([1.0, 0, 0, 0], (15, 1)), act, 0, 1, 5.0, 1.0, 2.0)
+    assert list(p3[2:7]) == [1] * 5 and list(p3[7:12]) == [0] * 5          # grille décalée (minuit) : [7, 12) active
+    # normalisation sur les secondes inactives de la piste
+    F = rng.normal(size=(3600, 9))
+    nm = ["eeg_1.5Hz", "move", "emg_rms", "theta_delta", "aper_slope", "emg_twitch", "eeg_2.5Hz", "eeg_7.5Hz",
+          "eeg_12.5Hz"]
+    ina = np.ones(3600, bool)
+    ina[:1200] = False
+    F[:1200, 0] += 5.0
+    Z = A.finish_features(F, nm, norm="activity", ref=ina)[0]
+    assert abs(np.median(Z[1200:, 0])) < 0.1
+    with pytest.raises(ValueError):
+        J.Model(["AW", "SWS", "PS"], st, 0, rules, names, has_acc=False).fit([X], [np.minimum(y, 2)])
+    assert J.qw_of({}) == "learnt" and not J.needs_activity(J.DEFAULT_RULES)
+    assert J.needs_activity({"norm": "activity"}) and J.needs_activity({"qw": "activity"})

@@ -65,17 +65,12 @@ class SettingsDialog(QDialog):
         self.details = QCheckBox(tr("Afficher fréquence et plage dans la liste des voies"))
         self.details.setChecked(s.value("show_details", False, type=bool))
         # --- Affichage
-        self.amp = QComboBox()
-        for k, lbl in (("auto", "Automatique (µV / mV / V selon l'amplitude)"), ("µ", "µV"), ("m", "mV"), ("", "V")):
-            self.amp.addItem(tr(lbl), k)
-        self.amp.setCurrentIndex(max(0, self.amp.findData(s.value("amp_unit", "µ"))))
+        self.amp = self._unit_defaults_widget()
         self.label_px = QSpinBox(minimum=36, maximum=200, value=int(s.value("lane_label_px", 80, type=int)),
                                  suffix=" px")
         self.label_px.setToolTip(tr("Les noms plus longs sont abrégés à la fin"))
         self.rscale = QCheckBox(tr("Échelle Y à droite des tracés"))
         self.rscale.setChecked(s.value("right_scale", True, type=bool))
-        self.gl = QCheckBox(tr("Accélération OpenGL (expérimental)"))
-        self.gl.setChecked(s.value("opengl", False, type=bool))
         # --- Scorage
         st, bpx, _a = score_style()
         self.sstyle = QComboBox()
@@ -120,8 +115,8 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(page([("Langue (au prochain démarrage)", self.lang),
                                 ("Thème (au prochain démarrage)", self.theme),
                                 ("Lecture", self.play_mode), ("", self.details)]), tr("Général"))
-        self.tabs.addTab(page([("Unité de tension", self.amp), ("Largeur max. des noms de voies", self.label_px),
-                               ("", self.rscale), ("", self.gl)]), tr("Affichage"))
+        self.tabs.addTab(page([("Préfixe par unité", self.amp), ("Largeur max. des noms de voies", self.label_px),
+                               ("", self.rscale)]), tr("Affichage"))
         sp = page([])
         self._track_rows(sp.layout())
         self.tabs.addTab(sp, tr("Scorage"))
@@ -138,38 +133,42 @@ class SettingsDialog(QDialog):
         lay.addWidget(self.tabs)
         lay.addWidget(bb)
 
-    def _track_rows(self, form):
-        """Onglet Scorage : 1) affichage de CHAQUE piste (hypnogrammes, événements, marqueurs)
-        sur les signaux : ombrage / bandeau / les deux ; 2) apparence commune à toutes les
-        pistes : hauteur du bandeau, intensité de l'ombrage."""
-        from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton
-        from .scoring import DISPLAY_CHOICES
-        self._ev_combos = []
+    def _unit_defaults_widget(self):
+        """Préfixe d'affichage par défaut de chaque unité (V, g, T, et celles des voies de
+        l'enregistrement ouvert) ; une voie peut avoir le sien (clic droit ▸ Unité)."""
+        from PySide6.QtWidgets import QGridLayout
+        from .display import PREFIX_CHOICES, default_prefix, prefixable, unit_base
+        units = ["V", "g", "T"]
         ctx = getattr(self.parent(), "ctx", None)
-        self._ctx = ctx
         rec = getattr(ctx, "rec", None)
-        tracks = list(rec.tracks) if rec is not None else []
-        kinds = {"Epoch": tr("hypnogramme"), "Event": tr("événements"), "Marker": tr("marqueurs")}
-        form.addRow(QLabel(f"<b>{tr('Affichage des pistes sur les signaux')}</b>"))
-        if not tracks:
-            lab = QLabel(tr("Aucune piste : ouvrez un enregistrement."))
-            lab.setStyleSheet(css("color:#7f88b5;"))
-            form.addRow(lab)
-        for t in tracks:
+        for c in (rec.channels if rec is not None else []):
+            b = unit_base(c.unit)[0]
+            if prefixable(b) and b not in units:
+                units.append(b)
+        w = QWidget()
+        g = QGridLayout(w)
+        g.setContentsMargins(0, 0, 0, 0)
+        self._unit_combos = []
+        for i, u in enumerate(units):
             cb = QComboBox()
-            for key, lbl in DISPLAY_CHOICES:
-                cb.addItem(tr(lbl), key)
-            cb.setCurrentIndex(max(0, cb.findData(ctx.scoring.display_of(t))))
-            h = QHBoxLayout()
-            h.addWidget(cb, 1)
-            if t.kind == "Event":
-                b = QPushButton(tr("Propriétés…"))
-                b.clicked.connect(lambda _=False, t=t: ctx.scoring.edit_event_track(t, self))
-                h.addWidget(b)
-            form.addRow(f"{t.name}  ({kinds.get(t.kind, t.kind)})", h)
-            self._ev_combos.append((t, cb))
-        note = QLabel(tr("Ombrage : couleur sur les signaux (événements : sur leur voie s'ils en ont une ; "
-                         "marqueurs : trait vertical). Bandeau : ligne colorée au-dessus des voies."))
+            for k in PREFIX_CHOICES:
+                cb.addItem(tr("Automatique") if k == "auto" else k + u, k)
+            cb.setCurrentIndex(max(0, cb.findData(default_prefix(u))))
+            g.addWidget(QLabel(u), i // 3, 2 * (i % 3))
+            g.addWidget(cb, i // 3, 2 * (i % 3) + 1)
+            self._unit_combos.append((u, cb))
+        w.setToolTip(tr("Préfixe d'affichage par défaut de chaque unité. Une voie peut avoir le sien : "
+                        "clic droit ▸ Unité. °C, %, ° … s'affichent sans préfixe ; une voie sans unité, "
+                        "le nombre seul."))
+        return w
+
+    def _track_rows(self, form):
+        """Onglet Scorage : apparence commune à toutes les pistes (hauteur du bandeau, intensité
+        de l'ombrage). L'affichage de CHAQUE piste (ombrage / bandeau, couleur, hauteur) : clic
+        droit sur la piste dans le panneau Voies."""
+        from PySide6.QtWidgets import QLabel
+        note = QLabel(tr("Affichage de chaque piste (ombrage / bandeau, couleur, hauteur) : clic droit sur "
+                         "la piste dans le panneau Voies."))
         note.setWordWrap(True)
         note.setStyleSheet(css("color:#7f88b5;"))
         form.addRow(note)
@@ -199,11 +198,10 @@ class SettingsDialog(QDialog):
         s.setValue("show_details", self.details.isChecked())
         s.setValue("play_mode", self.play_mode.currentData())
         s.setValue("right_scale", self.rscale.isChecked())
-        s.setValue("opengl", self.gl.isChecked())
-        s.setValue("amp_unit", self.amp.currentData())
+        from .display import set_unit_default
+        for u, cb in self._unit_combos:
+            set_unit_default(u, cb.currentData())
         s.setValue("lane_label_px", self.label_px.value())
-        from .display import set_amp_prefix
-        set_amp_prefix(self.amp.currentData())
         s.setValue("score/style", self.sstyle.currentData())
         s.setValue("score/band_px", self.band_px.value())
         s.setValue("score/shade_pct", self.shade.value())
@@ -215,9 +213,6 @@ class SettingsDialog(QDialog):
         s.setValue("nav/hyp_steps", h in ("both", "steps"))
         s.setValue("nav/files", self.nav_files.isChecked())
         s.setValue("nav/videos", self.nav_videos.isChecked())
-        for t, cb in getattr(self, "_ev_combos", []):           # affichage de chaque piste
-            if cb.currentData() != self._ctx.scoring.display_of(t):
-                self._ctx.scoring.set_display(t, cb.currentData())
         return self.lang.currentData() != self._lang0
 
 

@@ -60,8 +60,12 @@ def test_angles_and_layout_fallback(tmp_path):
     xyz = [{"op": "ch", "key": f"G/Acc{a}"} for a in "XYZ"]
     roll = f.channel({"op": "roll", "args": xyz})
     pitch = f.channel({"op": "pitch", "args": xyz})
-    assert roll.unit == "deg" and abs(np.median(roll.read(0, 1000)) - 30) < 0.5
+    assert roll.unit == "°" and abs(np.median(roll.read(0, 1000)) - 30) < 0.5
     assert abs(np.median(pitch.read(0, 1000))) < 0.5
+    # VeDBA : posture constante -> accélération dynamique nulle (gravité retirée)
+    from snoopy.gui.process import vedba_spec
+    v = f.channel(vedba_spec(xyz)).read(FS * 10, FS * 20)
+    assert np.all(np.isfinite(v)) and np.max(v) < 0.01
     # autre jeu de données : groupe nommé autrement -> retrouvé par le nom
     assert f.channel({"op": "ch", "key": "256 Hz/eeg"}).name == "EEG"
 

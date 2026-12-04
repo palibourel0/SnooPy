@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
 
 from . import job as J
 from snoopy.gui.i18n import tr
+from snoopy.gui.theme import css
 
 PERIODS = (("phases", "N h au milieu du jour + N h au milieu de la nuit"),
            ("first", "les N premières heures scorées"),
@@ -435,8 +436,10 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         new = self.r_new.isChecked()
         self.train_box.setEnabled(new)
         self.b_train.setEnabled(new)
-        for wdg in (self.win, self.trees, self.norm):
+        for wdg in (self.win, self.trees, self.norm, self.qw):      # fixés par le modèle chargé
             wdg.setEnabled(new)
+        if hasattr(self, "rules_hint"):
+            self._activity_enabled()
 
     def _fill_train(self):
         t = self.t_train
@@ -561,15 +564,55 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.trees.setValue(int(r["n_trees"]))
         f.addRow(tr("Arbres (forêt aléatoire)"), self.trees)
         self.norm = QComboBox()
-        for k, lab in (("inactive", "Phases d'inactivité (recommandé)"), ("all", "Tout l'enregistrement")):
+        for k, lab in (("inactive", "Phases d'inactivité (automatique)"), ("activity", "Piste d'activité"),
+                       ("all", "Tout l'enregistrement")):
             self.norm.addItem(tr(lab), k)
         self.norm.setCurrentIndex(max(0, self.norm.findData(r.get("norm", "inactive"))))
         self.norm.setToolTip(tr("Référence de la normalisation de chaque mesure (médiane / écart interquartile) "
-                                "par enregistrement. Phases d'inactivité : immobilité repérée sur "
-                                "l'accéléromètre (sinon l'EMG), surtout du sommeil ; peu sensible aux "
-                                "artefacts de mouvement et à la part d'éveil actif. Tout l'enregistrement : "
-                                "versions précédentes."))
+                                "par enregistrement. Phases d'inactivité (automatique) : immobilité repérée sur "
+                                "l'accéléromètre (sinon l'EMG). Piste d'activité : secondes sans mouvement d'après "
+                                "la piste d'événements (Outils ▸ Détection de l'activité), lissée. Tout "
+                                "l'enregistrement : versions précédentes. Fixé à l'apprentissage du modèle."))
         f.addRow(tr("Normalisation"), self.norm)
+        self.act_track = QLineEdit(str(r.get("activity_track", J.DEFAULT_RULES["activity_track"])))
+        self.act_track.setToolTip(tr("Nom de la piste d'événements de mouvement de chaque enregistrement "
+                                     "(Outils ▸ Détection de l'activité) : normalisation « Piste d'activité » "
+                                     "et éveil calme « 3 états + piste d'activité »."))
+        f.addRow(tr("Piste d'activité"), self.act_track)
+        self.act_smooth = QDoubleSpinBox()
+        self.act_smooth.setRange(0.0, 300.0)
+        self.act_smooth.setDecimals(1)
+        self.act_smooth.setSuffix(" s")
+        self.act_smooth.setValue(float(r.get("activity_smooth_s", J.DEFAULT_RULES["activity_smooth_s"])))
+        self.act_smooth.setToolTip(tr("Lissage de la piste d'activité pour la normalisation : une seconde est "
+                                      "inactive s'il n'y a aucun mouvement à moins de cette durée."))
+        f.addRow(tr("Lissage de l'activité"), self.act_smooth)
+        self.qw = QComboBox()
+        for k, lab in (("learnt", "Appris (4 états)"), ("activity", "3 états + piste d'activité")):
+            self.qw.addItem(tr(lab), k)
+        self.qw.setCurrentIndex(max(0, self.qw.findData(J.qw_of(r))))
+        self.qw.setToolTip(tr("Appris : l'éveil calme (QW) est un état appris comme les autres. 3 états + piste "
+                              "d'activité : le modèle apprend éveil / SWS / PS (QW compté comme éveil), puis "
+                              "chaque époque d'éveil est AW si la piste d'activité y compte au moins la durée "
+                              "choisie de mouvement, QW sinon. Fixé à l'apprentissage du modèle."))
+        f.addRow(tr("Éveil calme (QW)"), self.qw)
+        self.qw_epoch = QDoubleSpinBox()
+        self.qw_epoch.setRange(1.0, 60.0)
+        self.qw_epoch.setDecimals(1)
+        self.qw_epoch.setSuffix(" s")
+        self.qw_epoch.setValue(float(r.get("qw_epoch_s", J.DEFAULT_RULES["qw_epoch_s"])))
+        self.qw_epoch.setToolTip(tr("Époque de la règle AW / QW (grille des hypnogrammes, ancrée à minuit)."))
+        f.addRow(tr("Époque AW / QW"), self.qw_epoch)
+        self.qw_active = QDoubleSpinBox()
+        self.qw_active.setRange(0.1, 60.0)
+        self.qw_active.setDecimals(1)
+        self.qw_active.setSuffix(" s")
+        self.qw_active.setValue(float(r.get("qw_active_s", J.DEFAULT_RULES["qw_active_s"])))
+        self.qw_active.setToolTip(tr("Mouvement minimal dans l'époque pour un éveil actif (AW)."))
+        f.addRow(tr("Mouvement minimal (AW)"), self.qw_active)
+        self.norm.currentIndexChanged.connect(self._activity_enabled)
+        self.qw.currentIndexChanged.connect(self._activity_enabled)
+        self._activity_enabled()
         self.strength = QDoubleSpinBox()
         self.strength.setRange(0.0, 1.0)
         self.strength.setSingleStep(0.05)
@@ -582,6 +625,11 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         b = QPushButton(tr("Valeurs par défaut"))
         b.clicked.connect(self._default_rules)
         f.addRow("", b)
+        self.rules_hint = QLabel()
+        self.rules_hint.setWordWrap(True)
+        self.rules_hint.setStyleSheet(css("color:#7f88b5;"))
+        f.addRow("", self.rules_hint)
+        self._activity_enabled()
         return w
 
     def _default_rules(self):
@@ -590,6 +638,40 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.trees.setValue(d["n_trees"])
         self.strength.setValue(d["strength"])
         self.norm.setCurrentIndex(max(0, self.norm.findData(d["norm"])))
+        self.qw.setCurrentIndex(max(0, self.qw.findData(d["qw"])))
+        self._set_activity_rules(d)
+
+    def _set_activity_rules(self, r):
+        d = J.DEFAULT_RULES
+        self.act_track.setText(str(r.get("activity_track", d["activity_track"])))
+        self.act_smooth.setValue(float(r.get("activity_smooth_s", d["activity_smooth_s"])))
+        self.qw_epoch.setValue(float(r.get("qw_epoch_s", d["qw_epoch_s"])))
+        self.qw_active.setValue(float(r.get("qw_active_s", d["qw_active_s"])))
+
+    def _activity_enabled(self, *_):
+        """Champs sans effet avec les choix actuels, ou fixés par le modèle chargé : désactivés
+        (grisés), et la raison est écrite sous les règles."""
+        a, q = self.norm.currentData() == "activity", self.qw.currentData() == "activity"
+        new = self.r_new.isChecked() if hasattr(self, "r_new") else True
+        self.act_track.setEnabled(a or q)
+        self.act_smooth.setEnabled(a and new)
+        self.qw_epoch.setEnabled(q)
+        self.qw_active.setEnabled(q)
+        why = []
+        if not new:
+            why.append(tr("Modèle chargé : fenêtre spectrale, arbres, normalisation, éveil calme et lissage de "
+                          "l'activité sont ceux de son apprentissage (pour les changer : entraîner un nouveau "
+                          "modèle)."))
+        if not (a or q):
+            why.append(tr("Piste d'activité et lissage : seulement avec la normalisation « Piste d'activité » ou "
+                          "l'éveil calme « 3 états + piste d'activité »."))
+        elif not a:
+            why.append(tr("Lissage de l'activité : seulement avec la normalisation « Piste d'activité »."))
+        if not q:
+            why.append(tr("Époque AW / QW et mouvement minimal : seulement avec l'éveil calme « 3 états + piste "
+                          "d'activité »."))
+        if hasattr(self, "rules_hint"):
+            self.rules_hint.setText("\n".join("• " + w for w in why))
 
     def _classes(self):
         if self.r_load.isChecked() and self.model is not None:
@@ -598,7 +680,10 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
 
     def _read_rules(self):
         r = {"win": self.win.value(), "n_trees": self.trees.value(), "strength": self.strength.value(),
-             "norm": self.norm.currentData()}
+             "norm": self.norm.currentData(), "qw": self.qw.currentData(),
+             "activity_track": self.act_track.text().strip() or J.DEFAULT_RULES["activity_track"],
+             "activity_smooth_s": self.act_smooth.value(), "qw_epoch_s": self.qw_epoch.value(),
+             "qw_active_s": self.qw_active.value()}
         self.rules = r
         self.st.setValue("autoscore/rules", json.dumps(r))
         return r
@@ -621,6 +706,11 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         txt = (f"{tr('Modèle')} : {', '.join(m.classes)} | {tr('appris sur')} {i.get('hours', 0):.1f} h, "
                f"{i.get('n_files', 0)} {tr('enregistrement(s)')} | {tr('accéléromètre')} : "
                f"{tr('oui') if m.has_acc else tr('non')} | {tr('fenêtre')} {m.rules['win']:g} s")
+        if J.norm_of(m.rules) == "activity":
+            txt += f" | {tr('normalisation')} : {m.rules.get('activity_track', 'Activity')} " \
+                   f"({tr('lissage')} {float(m.rules.get('activity_smooth_s', 10)):g} s)"
+        if J.qw_of(m.rules) == "activity":
+            txt += f" | {tr("QW = 3 états + piste d'activité")}"
         if i.get("kappa") is not None:
             txt += f" | kappa {i['kappa']:.3f}"
         if i.get("path"):
@@ -646,6 +736,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.trees.setValue(r["n_trees"])
         self.strength.setValue(r["strength"])
         self.norm.setCurrentIndex(max(0, self.norm.findData(J.norm_of(r))))
+        self.qw.setCurrentIndex(max(0, self.qw.findData(J.qw_of(r))))
+        self._set_activity_rules(r)
         self.r_load.setChecked(True)
         self.rules.update(r)
         self._fill_states()
@@ -662,7 +754,10 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         if not p.lower().endswith(J.MODEL_EXT):
             p += J.MODEL_EXT
         self.model.rules = self._read_rules() | {"win": self.model.rules["win"], "n_trees": self.model.rules["n_trees"],
-                                                 "norm": J.norm_of(self.model.rules)}
+                                                 "norm": J.norm_of(self.model.rules),
+                                                 "qw": J.qw_of(self.model.rules),
+                                                 "activity_smooth_s": self.model.rules.get("activity_smooth_s",
+                                                                                           J.DEFAULT_RULES["activity_smooth_s"])}
         self.model.save(p)
         self.st.setValue("autoscore/model_dir", os.path.dirname(p))
         self.model.info["path"] = p
@@ -696,10 +791,14 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                 QMessageBox.information(self, self.windowTitle(), tr("Ajoutez des enregistrements à scorer."))
                 self.tabs.setCurrentIndex(1)
                 return
+            eff = rules if train else (dict(self.model.rules) | {k: v for k, v in rules.items() if k not in J.FIXED_RULES})
             for p in self.score_paths:
                 e = self.entries[p]
+                act = self._activity_ref(e, eff)
+                if act is False:
+                    return
                 jobs.append((p, J.ChannelMap(list(e.cmap.eeg), e.cmap.emg, list(e.cmap.acc)), e.is_open,
-                             e.ref if self.copy_ref.isChecked() else None))
+                             e.ref if self.copy_ref.isChecked() else None, act))
         out = dict(mode=self.out.currentData(), name=self.track_name.text().strip() or J.TRACK_NAME,
                    density=self.conf.isChecked())
         model = self.model
@@ -711,14 +810,14 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             if spec is not None:
                 m = self._train(w, spec, rules, cache)
             if m is not None and not train:
-                m.rules.update({k: v for k, v in rules.items() if k not in ("win", "n_trees", "norm")})
+                m.rules.update({k: v for k, v in rules.items() if k not in J.FIXED_RULES})
             results = []
-            for i, (p, cmap, is_open, ref) in enumerate(jobs):
+            for i, (p, cmap, is_open, ref, act) in enumerate(jobs):
                 X, names = self._features(w, p, cmap, m.rules["win"], cache, m.has_acc, i, len(jobs),
-                                          norm=J.norm_of(m.rules))
+                                          norm=J.norm_of(m.rules), act=act)
                 if list(names) != list(m.names):
                     raise ValueError(f"{os.path.basename(p)} : descripteurs incompatibles avec le modèle")
-                pred, _conf, post = m.predict(X, full=True)
+                pred, _conf, post = m.predict(X, full=True, ref=act)
                 post = post if out["density"] else None
                 share = ", ".join(f"{c} {np.mean(pred == k):.0%}" for k, c in enumerate(m.classes))
                 if is_open and out["mode"] == "tracks":
@@ -753,7 +852,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         return (tuple(self.train_paths), tuple(self.entries[p].ref for p in self.train_paths),
                 tuple(self.entries[p].cmap.key() for p in self.train_paths), self.period.currentData(),
                 self.hours.value(), tuple(_checked(self.cls_list)), self.win.value(), self.trees.value(),
-                self.norm.currentData())
+                self.norm.currentData(), self.qw.currentData(), self.act_track.text().strip(), self.act_smooth.value())
 
     def _train_spec(self, rules):
         """Étiquettes (lues ici, dans le fil de l'interface : la piste de l'enregistrement ouvert
@@ -792,15 +891,32 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             return None
         if dropped:
             self._say(tr("États absents de la période apprise (non appris)") + " : " + ", ".join(dropped))
+        acts = {}
+        for p, *_ in items:
+            acts[p] = self._activity_ref(self.entries[p], rules)
+            if acts[p] is False:
+                return None
         first = self.entries[self.train_paths[0]].ref_track()
         states = [(s.code, s.label, s.key, s.color) for s in first.states]
         return {"items": items, "classes": classes, "states": states, "default": first.default,
-                "key": self._train_key()}
+                "key": self._train_key(), "acts": acts}
 
-    def _features(self, w, path, cmap, win, cache, use_acc, i=0, n=1, norm="inactive"):
+    def _activity_ref(self, e, rules):
+        """Piste d'activité de l'enregistrement (lue ici : la piste de l'enregistrement ouvert peut
+        ne pas être enregistrée) -> job.reference, None si les règles ne s'en servent pas, False
+        (message affiché) si elle manque."""
+        try:
+            return J.reference(e.rec, rules, e.n_sec)
+        except ValueError as ex:
+            QMessageBox.information(self, self.windowTitle(), f"{e.name} : {ex}")
+            return False
+
+    def _features(self, w, path, cmap, win, cache, use_acc, i=0, n=1, norm="inactive", act=None):
         from . import scorer as A
         from snoopy.io.exp import load_exp
-        key = (path, cmap.key() if use_acc else cmap.key()[:2], float(win), norm)
+        inact = act["inactive"] if (norm == "activity" and act is not None) else None
+        key = (path, cmap.key() if use_acc else cmap.key()[:2], float(win), norm,
+               None if inact is None else hash(inact.tobytes()))
         if key in cache:
             return cache[key]                       # (X, noms)
         rec = load_exp(path)                        # copie à part : lecture dans ce fil
@@ -809,7 +925,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             raise ValueError(f"{os.path.basename(path)} : " + tr("voies de l'accéléromètre non choisies"))
         w.log.emit(f"{tr('Descripteurs')} : {os.path.basename(path)} ({rec.duration / 3600:.1f} h)…")
         X, names = A.features(rec, win=win, chans=(eeg, emg, acc if use_acc else None), cancel=w.cancel, norm=norm,
-                              progress=lambda f: w.progress.emit((i + f) / max(n, 1)))
+                              ref=inact, progress=lambda f: w.progress.emit((i + f) / max(n, 1)))
         cache[key] = (X, names)
         return X, names
 
@@ -822,11 +938,11 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         names = None
         for i, (p, cm, y, m) in enumerate(items):
             X, names = self._features(w, p, cm, rules["win"], cache, use_acc, i, len(items),
-                                      norm=rules.get("norm", "inactive"))
+                                      norm=rules.get("norm", "inactive"), act=spec["acts"].get(p))
             n = min(len(X), len(y))
             Xs.append(X[:n])
             ys.append(np.where(m[:n], y[:n], -1))
-            tests.append((p, X[:n], np.where(~m[:n], y[:n], -1)))
+            tests.append((p, X[:n], np.where(~m[:n], y[:n], -1), spec["acts"].get(p)))
         cnt = {c: int(sum(np.count_nonzero(yy == k) for yy in ys)) for k, c in enumerate(classes)}
         tot = sum(cnt.values())
         if tot == 0:
@@ -841,9 +957,9 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         w.log.emit(f"{tr('Forêt aléatoire')} : {tr('précision hors échantillon')} {model.scorer.rf.oob_score_:.3f}")
         # concordance sur les heures scorées non apprises
         yt, pt = [], []
-        for p, X, y in tests:
+        for p, X, y, act in tests:
             if np.any(y >= 0):
-                pred, _c = model.predict(X)
+                pred, _c = model.predict(X, ref=act)
                 yt.append(y)
                 pt.append(pred)
                 rep = J.kappa_report(y, pred, classes)

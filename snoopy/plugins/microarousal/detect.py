@@ -20,10 +20,10 @@ Principe :
     lissée sur 0,5 s) ; segments séparés de moins de `merge_s` fusionnés ; durée entre
     `min_s` et `max_s` (définition) ; un segment collé à un épisode d'éveil (transition vers
     l'éveil) n'est pas un micro-éveil ;
-  * types (noms écrits dans les fichiers : anglais, sans abréviation) : « Micro-arousal »
-    (éveil cortical, avec ou sans mouvement : noté en commentaire) et « Micro-movement »
-    (signature motrice : EMG / mouvement), détectés INDÉPENDAMMENT : un mouvement pendant un
-    micro-éveil est aussi un micromouvement ; chacun sa durée minimale ;
+  * type (nom écrit dans les fichiers : anglais, sans abréviation) : « Micro-arousal »
+    (éveil cortical, avec ou sans mouvement : noté en commentaire). Les micromouvements ne
+    sont plus détectés ici : outil Détection de l'activité (piste « Activity », événements
+    « Movement ») ;
   * option « sommeil stable avant » (critère AASM humain : 10 s ; 0 par défaut chez le rat) :
     sommeil ininterrompu, sans autre micro-éveil, pendant ce temps avant chaque micro-éveil ;
   * états où l'EEG ressemble à l'éveil (PS) : classifieur « éveil contre cet état » ; on peut
@@ -48,11 +48,10 @@ FINE = [(a, a + 2) for a in range(1, 45, 2)]   # spectre détaillé : bandes de 
 LOCAL_S = 60.0                                # niveau du sommeil environnant : médiane des ±30 s
 
 TRACK_NAME = "Micro-arousals"
-TYPES = [(1, "Micro-arousal", "", "#f7768e"), (2, "Micro-movement", "", "#7dcfff")]
-MA, MICRO = 1, 2
+TYPES = [(1, "Micro-arousal", "", "#f7768e")]
+MA, MICRO = 1, 2                    # MICRO : anciennes pistes (micromouvements : outil Activité)
 
-DEFAULTS = {"min_s": 1.0, "micro_min_s": 0.5, "max_s": 15.0, "merge_s": 0.5, "micro": True,
-            "sleep_before_s": 0.0}
+DEFAULTS = {"min_s": 1.0, "max_s": 15.0, "merge_s": 0.5, "sleep_before_s": 0.0}
 
 
 # ---------------------------------------------------------------------------
@@ -287,14 +286,13 @@ def context_states(codes, domain, sleep_codes):
 
 
 def detect(F, names, codes, sleep_codes, wake_codes, active_codes, step=STEP, min_s=1.0, max_s=15.0,
-           merge_s=0.5, micro=True, motor_required=(), sleep_before_s=0.0, micro_min_s=0.5, n_trees=150,
-           log=None):
+           merge_s=0.5, motor_required=(), sleep_before_s=0.0, n_trees=150, log=None):
     """F, names : mesures de frame_features ; codes : états de l'hypnogramme par pas.
     Un classifieur cortical PAR état de sommeil (éveil contre cet état). Dans les états de
     `motor_required` (ex. PS : EEG proche de l'éveil), un micro-éveil exige aussi la signature
     motrice. sleep_before_s : sommeil ininterrompu (sans autre micro-éveil) exigé avant.
-    Micromouvements : signature motrice seule, indépendamment des micro-éveils (durée
-    minimale micro_min_s ; même durée maximale, même fusion).
+    La signature motrice sert seulement au commentaire « with movement » et aux états de
+    `motor_required` (micromouvements : outil Détection de l'activité).
     -> (événements [(début s, fin s, type, p max, avec mouvement)], infos)."""
     say = log or (lambda _m: None)
     sleep = np.isin(codes, list(sleep_codes))
@@ -343,9 +341,6 @@ def detect(F, names, codes, sleep_codes, wake_codes, active_codes, step=STEP, mi
             continue                                   # pas assez de sommeil stable avant
         ev.append((a * step, b * step, MA, float(pc[a:b].max()), motor))
         last_end = b
-    if micro and pm is not None:                  # indépendants des micro-éveils
-        for a, b in segments(pm, dom, wake_block, step, micro_min_s, max_s, merge_s):
-            ev.append((a * step, b * step, MICRO, float(pm[a:b].max()), True))
     ev.sort()
     info["p_cortical"], info["p_motor"], info["context"] = pc, pm, ctx
     return ev, info

@@ -63,6 +63,7 @@ class Scoring(QObject):
         self.undo_stack = []
         self.locked = set()              # noms des pistes verrouillées (mémorisé avec la vue)
         self.styles = {}                 # affichage des hypnogrammes / marqueurs, par piste (mémorisé avec la vue)
+        self.heights = {}                # hauteur (px) de la ligne d'une piste dans le bandeau (mémorisé avec la vue)
         ctx.recordingOpened.connect(self._on_open)
 
     @property
@@ -73,6 +74,7 @@ class Scoring(QObject):
         self.undo_stack.clear()
         self.locked = set()                         # rétabli ensuite depuis la vue mémorisée
         self.styles = {}                            # idem
+        self.heights = {}                           # idem
         self.actives = []
         self.open_events = {}
         self.pending = None
@@ -668,6 +670,80 @@ class Scoring(QObject):
         self.ctx.tracksChanged.emit()
         self.changed.emit()
 
+    BAND_HEIGHTS = (1, 2, 4, 7, 12, 20)
+
+    def height_of(self, track):
+        """Hauteur (px) de la ligne de la piste dans le bandeau ; None : hauteur commune
+        (Options ▸ Scorage). Événements : hauteur de chaque ligne de type."""
+        h = self.heights.get(track.name)
+        return int(h) if h else None
+
+    def set_height(self, track, px):
+        """px : None (hauteur commune) ou 1 à 60."""
+        px = None if not px else max(1, min(60, int(px)))
+        if self.height_of(track) == px:
+            return
+        if px is None:
+            self.heights.pop(track.name, None)
+        else:
+            self.heights[track.name] = px
+        self.ctx.tracksChanged.emit()
+        self.changed.emit()
+
+    def set_state_color(self, track, code, color):
+        """Couleur d'un état / type d'événement (enregistrée avec la piste)."""
+        st = next((x for x in track.states if x.code == code), None)
+        if st is None or st.color == color:
+            return
+        st.color = color
+        if self.ctx.rec is not None:
+            self.ctx.rec._tracks_meta_changed = True
+        self.ctx.tracksChanged.emit()
+        self.activeChanged.emit()
+        self.changed.emit()
+
+    def fill_track_display_menu(self, m: QMenu, track, parent=None):
+        """Clic droit sur une piste (panneau Voies) : affichage sur les signaux, hauteur dans le
+        bandeau, propriétés (les couleurs sont celles des états : Définitions des événements /
+        Propriétés)."""
+        from PySide6.QtGui import QActionGroup
+        from PySide6.QtWidgets import QInputDialog
+        m.addSection(tr("Affichage sur les signaux"))
+        g = QActionGroup(m)
+        for key, lab in DISPLAY_CHOICES:
+            a = m.addAction(tr(lab), lambda k=key: self.set_display(track, k))
+            a.setCheckable(True)
+            a.setChecked(self.display_of(track) == key)
+            g.addAction(a)
+
+        from .dialogs import score_style
+        hm = m.addMenu(tr("Hauteur dans le bandeau"))
+        cur = self.height_of(track)
+        hg = QActionGroup(hm)
+        a = hm.addAction(f"{tr('Commune')} ({score_style()[1]} px)", lambda: self.set_height(track, None))
+        a.setCheckable(True)
+        a.setChecked(cur is None)
+        hg.addAction(a)
+        for v in self.BAND_HEIGHTS:
+            a = hm.addAction(f"{v} px", lambda v=v: self.set_height(track, v))
+            a.setCheckable(True)
+            a.setChecked(cur == v)
+            hg.addAction(a)
+
+        def other():
+            v, ok = QInputDialog.getInt(parent, tr("Hauteur dans le bandeau"), tr("Hauteur (px)"),
+                                        cur or score_style()[1], 1, 60)
+            if ok:
+                self.set_height(track, v)
+        a = hm.addAction(tr("Autre…") + (f" ({cur} px)" if cur and cur not in self.BAND_HEIGHTS else ""), other)
+        a.setCheckable(True)
+        a.setChecked(bool(cur) and cur not in self.BAND_HEIGHTS)
+        hg.addAction(a)
+        if isinstance(track, EventTrack):
+            m.addSeparator()
+            m.addAction(tr("Propriétés…"), lambda: self.edit_event_track(track, parent))
+        return m
+
     def shift_track(self, track, parent=None):
         """Décale tous les temps d'une piste d'événements / de marqueurs (offset faux)."""
         if not isinstance(track, (EventTrack, MarkerTrack)):
@@ -941,7 +1017,8 @@ class ScoringOverlay(pg.GraphicsObject):
         w = t1 - t0
         top, bottom = 0.5, self.view.geo[-1][2]
         from .dialogs import show_density
-        style = tuple(self.sc.display_of(t) for t in ctx.rec.tracks) + (show_density(),)   # (cache)
+        style = (tuple(self.sc.display_of(t) for t in ctx.rec.tracks) + (show_density(),)
+                 + tuple(sorted(self.sc.heights.items())))                          # (cache)
         k = self._key
         if (k is not None and k[0] <= t0 and k[1] >= t1 and abs(k[2] - w) < 0.3 * w
                 and k[3:] == (top, bottom, style, band_u, shade_a)):

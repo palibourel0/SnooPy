@@ -15,11 +15,13 @@ from snoopy.plugins import BUILTIN  # noqa: E402
 EXPECTED = {
     "quantif": ([(Menu.ANALYSIS, "Quantification des états…", None)], ["stats", "plots", "window"]),
     "statespectrum": ([(Menu.ANALYSIS, "Spectres par état…", "recording")], ["compute", "dialog"]),
+    "scorecompare": ([(Menu.ANALYSIS, "Comparer des scorages…", "recording")], ["compare", "dialog"]),
     "autoscore": ([(Menu.TOOLS, "Scorage automatique…", None)], ["scorer", "job", "dialog"]),
     "microarousal": ([(Menu.TOOLS, "Détection des micro-éveils…", None)], ["detect", "dialog"]),
     "imucalib": ([(Menu.TOOLS, "Calibration IMU…", None)], ["calib", "dialog"]),
     "videogen": ([(Menu.TOOLS, "Générer une vidéo…", "recording")], ["render", "layout", "dialog"]),
     "artefacts": ([(Menu.TOOLS, "Détection d'artefacts…", "recording")], ["detect", "dialog"]),
+    "activity": ([(Menu.TOOLS, "Détection de l'activité…", "recording")], ["detect", "dialog"]),
     "gps": ([], ["dialog", "panel"]),
     "phynitty": ([(Menu.FILE_IMPORT, "Importer (Phynitty : .bin + .cfg)…", None),
                   (Menu.FILE_IMPORT, "Ajouter des fichiers .bin à un .exp…", None)],
@@ -96,9 +98,11 @@ DIALOGS = {
                  ("append_dialog", lambda m, ctx: m.AppendBinDialog("", "", None))],
     "videogen": [("dialog", lambda m, ctx: m.VideoGenDialog(ctx, None))],
     "artefacts": [("dialog", lambda m, ctx: m.ArtefactDialog(ctx, None))],
+    "activity": [("dialog", lambda m, ctx: m.ActivityDialog(ctx, None))],
     "autoscore": [("dialog", lambda m, ctx: m.AutoScoreDialog(ctx, None))],
     "quantif": [("window", lambda m, ctx: _no_rec(ctx, lambda: m.QuantWindow(ctx, None)))],
     "microarousal": [("dialog", lambda m, ctx: m.MicroArousalDialog(ctx, None))],
+    "scorecompare": [("dialog", lambda m, ctx: m.ScoreCompareDialog(ctx, None))],
 }
 
 
@@ -153,8 +157,8 @@ def test_builtin_dialogs(ctx, pid):
 
 
 KINDS = {"phynitty": ["import"], "gps": ["menu", "panel"], "videogen": ["tool"],
-         "artefacts": ["tool"], "autoscore": ["tool"], "microarousal": ["tool"], "imucalib": ["tool"],
-         "quantif": ["analysis"], "statespectrum": ["analysis"], "boris": ["import"],
+         "artefacts": ["tool"], "activity": ["tool"], "autoscore": ["tool"], "microarousal": ["tool"], "imucalib": ["tool"],
+         "quantif": ["analysis"], "statespectrum": ["analysis"], "scorecompare": ["analysis"], "boris": ["import"],
          "sleepworks": ["import"], "yousleep": ["import"]}
 
 
@@ -168,7 +172,7 @@ def test_plugin_dialog_filter(manager):
     visible = lambda: [i.id for r, i in enumerate(manager.infos) if not d.table.isRowHidden(r)]  # noqa: E731
     assert len(visible()) == len(KINDS)
     d.kind_box.setCurrentIndex(d.kind_box.findData("analysis"))
-    assert sorted(visible()) == ["quantif", "statespectrum"]
+    assert sorted(visible()) == ["quantif", "scorecompare", "statespectrum"]
     d.kind_box.setCurrentIndex(0)
     d.search.setText("gps")
     assert visible() == ["gps"]

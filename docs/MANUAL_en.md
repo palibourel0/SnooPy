@@ -274,6 +274,45 @@ power, spectra, power spectrum).
 first one clicked = A), **overlay on the same axis**, norm √(Σx²) (e.g. accelerometer X Y
 Z), mean, sum. The result is a new channel; the original channel stays.
 
+#### Accelerometer: elevation, bank, VeDBA
+Select the **3 channels X, Y, Z** of an accelerometer (click them in that order), right-click
+▸ **Angles / activity (X, Y, Z)**: *Elevation (pitch)*, *Bank (roll)*, *VeDBA*, or *All
+three*. Each computation creates a new channel (the data do not change). Calibrated
+"… cal" channels (§ 10.6) can be used as X, Y, Z.
+
+The angles are computed on the **raw** signals (no filter): they are only correct when the
+accelerometer measures gravity alone (animal still or moving slowly). During a movement,
+dynamic acceleration adds up and the angle is meaningless.
+
+| Channel | Computation, at each sample | Range |
+|---|---|---|
+| Elevation (pitch) | atan2(−X, √(Y² + Z²)), in degrees: angle of the X axis with the horizontal | −90° to +90° |
+| Bank (roll) | atan2(Y, Z), in degrees: rotation about the X axis | −180° to +180° |
+| VeDBA | √(dX² + dY² + dZ²), with d = axis − its centred moving mean over 2 s | ≥ 0, in g |
+
+The sign of the angles depends on how the logger sits on the animal and on the sensor
+convention: check it on a known posture (animal flat: elevation and bank close to 0°).
+
+**VeDBA** (*vectorial dynamic body acceleration*): norm of the **dynamic** acceleration.
+The static component (gravity, posture) is removed axis by axis:
+
+    d(t) = A(t) − mean of A over [t − T/2, t + T/2]        T = 2 s
+    VeDBA(t) = √(dX² + dY² + dZ²)
+
+- **Rectangular, centred moving mean**: T × fs samples of equal weight (200 for 2 s at
+  100 Hz), as many before as after. No delay, but a sudden movement is spread by about
+  ±T/2. At the edges of the recording, the first and last values are repeated.
+- **Filter effect**: subtracting this mean is a soft high-pass. The −3 dB cut-off is near
+  0.76 / T (about 0.4 Hz for 2 s, 0.8 Hz for 1 s, 0.15 Hz for 5 s), with a slight overshoot
+  (up to about +22 %) near 1.43 / T (0.7 Hz for 2 s). Gravity and posture changes disappear; a shorter T
+  keeps only faster movements.
+- **Activity detection** (Tools ▸ Activity detection): same computation, with an
+  adjustable T (*VeDBA: moving mean*, 2 s by default, 0.1 to 20 s), then the VeDBA is
+  **averaged over each 0.1 s step** before being compared with the threshold. Movements
+  closer than 0.3 s (adjustable) are merged. The event track therefore looks less "jumpy"
+  than the VeDBA channel, which shows every sample. The window shows the computation with
+  the chosen values.
+
 ### 6.3 Display groups
 A **display group** (EEG, EMG, Accelero…) gathers channels that share colour, display
 range and preprocessing chain: setting the group sets all its channels, and a channel

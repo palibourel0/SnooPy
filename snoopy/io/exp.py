@@ -891,17 +891,37 @@ def track_basename(rec: Recording, track_name: str) -> str:
     return f"{stem}_{safe}"
 
 
+def h_stamp(dt) -> str:
+    """Heure dans le nom d'un .H, au format des .bin : 2026-01-01_00-00-00-000."""
+    return dt.strftime("%Y-%m-%d_%H-%M-%S-") + f"{dt.microsecond // 1000:03d}"
+
+
+def h_file_name(track_name: str, span_start, epoch: float, folder: str, used=()) -> str:
+    """Chemin d'un nouveau .H : <nom de la piste>_<heure de sa PREMIÈRE ÉPOQUE>.H — premier
+    multiple de l'époque à partir du début du .bin (grille ancrée à minuit), donc le vrai
+    début du .H. Jamais un fichier existant ni déjà utilisé (sinon <nom>_v2_…, _v3_…)."""
+    from ..scoring.tracks import aligned_start
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in track_name)
+    stamp = h_stamp(aligned_start(span_start, epoch))
+    used = {os.path.normcase(u) for u in used}
+    prefix, k = safe, 2
+    while True:
+        p = os.path.join(folder, f"{prefix}_{stamp}.H")
+        if not os.path.exists(p) and os.path.normcase(p) not in used:
+            return p
+        prefix, k = f"{safe}_v{k}", k + 1
+
+
 def new_epoch_track(rec: Recording, name: str, states, epoch=30.0, rate=1.0, default=0,
                     per_file: bool = True) -> EpochTrack:
     """Nouvelle piste discrète. per_file=True : un fichier par .bin du premier
     groupe (comme SlipAnalysis), sinon un seul fichier pour tout l'enregistrement.
-    Chaque fichier débute au premier multiple de l'époque (grille ancrée à minuit)."""
+    Chaque fichier débute au premier multiple de l'époque (grille ancrée à minuit).
+    Fichiers .H : <nom de la piste>_<heure de la première époque>.H (ex.
+    Hypnogram_2026-01-01_00-00-00-000.H), voir h_file_name ; jamais d'écrasement."""
     tr = EpochTrack(name, states, epoch=epoch, rate=rate, default=default)
     exp_dir = os.path.join(os.path.dirname(rec.path), DIR_EVENTS)      # hypnogrammes aussi dans Events/
     base = track_basename(rec, name)
-    stem, k = base, 2
-    while any(os.path.exists(os.path.join(exp_dir, base + x)) for x in (".H", "_001.H")):
-        base, k = f"{stem}_v{k}", k + 1                               # ne jamais écraser un .H existant
     g = rec.groups[0]
     spans = []
     if per_file and len(g.segments) > 1:
@@ -910,9 +930,8 @@ def new_epoch_track(rec: Recording, name: str, states, epoch=30.0, rate=1.0, def
             spans.append((a, a + timedelta(seconds=s.n_samples / g.fs)))
     else:
         spans.append((rec.start, rec.start + timedelta(seconds=rec.duration)))
-    for k, (a, b) in enumerate(spans):
-        suffix = f"_{k + 1:03d}" if len(spans) > 1 else ""
-        tr.add_file_for_span(os.path.join(exp_dir, f"{base}{suffix}.H"), rec.start, a, b)
+    for a, b in spans:
+        tr.add_file_for_span(h_file_name(name, a, epoch, exp_dir, [f.path for f in tr.files]), rec.start, a, b)
     tr.path = unique_path(os.path.join(exp_dir, base + TRACK_EXT["Epoch"]))
     rec.tracks.append(tr)
     return tr

@@ -54,7 +54,7 @@ class Lane:
     user_named: bool = False        # nom choisi par l'utilisateur (non écrasé par les traitements)
     group: str | None = None        # groupe d'affichage
     cmap: str = "inferno"           # palette de la carte d'intensité
-    amp_unit: str | None = None     # voies en V : "µ" / "m" / "" / "auto" ; None = réglage global
+    amp_unit: str | None = None     # préfixe d'affichage : "auto" / "µ" / "m" / "" / "k" ; None = défaut de l'unité
     uid: int = field(default_factory=lambda: next(_ids))
 
     @property
@@ -192,6 +192,8 @@ def acquisition_range(channel) -> tuple[float, float] | None:
         if op == "imucal" and float(spec.get("p", {}).get("norm", 0) or 0) > 0:   # voie calibrée : ±1,5 × norme
             n = 1.5 * float(spec["p"]["norm"])
             return -n, n
+        if op in ("xrate", "ipi"):               # taux / intervalle : échelle automatique
+            return None
         if op == "instfreq":                     # fréquence instantanée : la bande du filtre (Hz)
             inner = spec["args"][0]
             p = inner.get("p", {}) if inner.get("op") == "filter" else {}
@@ -253,45 +255,89 @@ def scale_from_pyramid(channel, pyr) -> tuple[float, float] | None:
 _PREFIX = [(1e-6, "µ"), (1e-3, "m"), (1, ""), (1e3, "k")]
 
 
-def _load_amp_prefix():
+# --- unités et préfixes d'affichage -------------------------------------------------------
+# Chaque voie a une unité physique (dans le .exp ; voies calculées : déduite). Le PRÉFIXE
+# d'affichage (µ, m, aucun, k, auto) est un choix de vue : par voie (Lane.amp_unit), sinon le
+# défaut de son unité (Options ▸ Affichage). Unités sans préfixe (°C, %, °, dB, /min…) : la
+# valeur telle quelle ; voie sans unité : le nombre seul (jamais de préfixe deviné).
+PREFIXABLE = ("V", "g", "T", "A", "Pa", "N", "m", "s", "Hz", "W", "Ω", "S", "F", "Wb", "lx")
+PREFIX_FACTORS = {"µ": 1e-6, "m": 1e-3, "": 1.0, "k": 1e3}
+PREFIX_CHOICES = ("auto", "µ", "m", "", "k")
+DEFAULT_PREFIX = {"V": "µ", "T": "µ", "g": ""}       # sinon : automatique
+
+
+def unit_base(unit: str) -> tuple[str, bool]:
+    """(unité sans le carré, au carré ?) : « V² » -> (« V », True)."""
+    unit = unit or ""
+    return (unit[:-1], True) if unit.endswith("²") else (unit, False)
+
+
+def prefixable(unit: str) -> bool:
+    return unit_base(unit)[0] in PREFIXABLE
+
+
+def _load_unit_defaults() -> dict:
+    d = dict(DEFAULT_PREFIX)
     try:
         from PySide6.QtCore import QSettings
-        v = QSettings("SnooPy", "SnooPy").value("amp_unit", "µ")
-        return None if v in (None, "auto") else str(v)
+        s = QSettings("SnooPy", "SnooPy")
+        v = s.value("amp_unit", None)                   # ancien réglage « Unité de tension »
+        if v is not None:
+            d["V"] = str(v)
+        s.beginGroup("unit_prefix")
+        for k in s.childKeys():
+            if str(s.value(k)) in PREFIX_CHOICES:
+                d[k] = str(s.value(k))
+        s.endGroup()
     except Exception:       # noqa: BLE001
-        return "µ"
+        pass
+    return d
 
 
-AMP_PREFIX = _load_amp_prefix()      # None = automatique ; sinon préfixe imposé aux voies en V : "µ" (défaut), "m", ""
+UNIT_DEFAULTS = _load_unit_defaults()
+
+
+def default_prefix(unit: str) -> str:
+    """Préfixe par défaut d'une unité (Options ▸ Affichage) : "auto", "µ", "m", "" ou "k"."""
+    return UNIT_DEFAULTS.get(unit_base(unit)[0], "auto")
+
+
+def set_unit_default(unit: str, prefix: str, save: bool = True):
+    base = unit_base(unit)[0]
+    if prefix not in PREFIX_CHOICES or base not in PREFIXABLE:
+        return
+    UNIT_DEFAULTS[base] = prefix
+    if save:
+        from PySide6.QtCore import QSettings
+        s = QSettings("SnooPy", "SnooPy")
+        s.setValue(f"unit_prefix/{base}", prefix)
+        if base == "V":
+            s.setValue("amp_unit", prefix)          # (compatibilité : ancien réglage)
 
 
 def set_amp_prefix(p):
-    global AMP_PREFIX
-    AMP_PREFIX = None if p in (None, "auto") else p
+    """Ancien réglage « Unité de tension » : défaut des voies en V."""
+    set_unit_default("V", "auto" if p is None else p, save=False)
 
 
 def unit_prefix(v: float, unit: str, prefix=None) -> tuple[float, str]:
-    """(facteur, unité affichée) pour la grandeur v. Voies en V : préfixe de la voie
-    (prefix : "µ", "m", "", "auto") ou, à défaut, réglage global « Unité d'amplitude »
-    (µV par défaut) ; « auto » = µV / mV / V selon l'amplitude."""
-    pp = AMP_PREFIX if prefix is None else (None if prefix == "auto" else prefix)
-    if pp is not None and unit in ("V", "V²"):
-        f = {"µ": 1e-6, "m": 1e-3, "": 1.0}.get(pp, 1.0)
-        return (f * f if unit == "V²" else f), pp + unit
-    if unit in ("V", "A", "T"):
-        for f, p in reversed(_PREFIX):
-            if abs(v) >= f or f == 1e-6:
-                return f, p + unit
-    if unit in ("V²", "A²", "T²"):
-        for f, p in reversed(_PREFIX):
-            if abs(v) >= f * f or f == 1e-6:
-                return f * f, p + unit
-    if not unit and v and (abs(v) < 1e-2 or abs(v) >= 1e5):
-        # voie sans unité : préfixe SI sur le nombre (2.4e-4 -> 240 µ) pour rester court
-        for f, p in ((1e-9, "n"), (1e-6, "µ"), (1e-3, "m"), (1e3, "k"), (1e6, "M"), (1e9, "G")):
-            if f <= abs(v) < f * 1e3:
-                return f, p
-    return 1.0, unit
+    """(facteur, unité affichée) pour la grandeur v. prefix : choix de la voie ("auto", "µ",
+    "m", "", "k" ; None = défaut de l'unité). Unité au carré (V²) : facteur au carré.
+    Unité sans préfixe (°C, %…) ou voie sans unité : (1, unité)."""
+    unit = unit or ""
+    base, sq = unit_base(unit)
+    if base not in PREFIXABLE:
+        return 1.0, unit
+    pp = default_prefix(unit) if prefix is None else prefix
+    if pp not in PREFIX_FACTORS:                         # automatique : selon la grandeur
+        pp = "µ"
+        for p_ in ("k", "", "m", "µ"):
+            f_ = PREFIX_FACTORS[p_]
+            if abs(v) >= (f_ * f_ if sq else f_):
+                pp = p_
+                break
+    f = PREFIX_FACTORS[pp]
+    return (f * f if sq else f), pp + unit
 
 
 def fmt_amp(v: float, unit: str, ref: float | None = None, prefix=None) -> str:
@@ -312,3 +358,28 @@ def fmt_num(x: float) -> str:
         return f"{x:.3g}"
     m, e = f"{x:.1e}".split("e")                 # très petit / très grand : 2.4e-4
     return f"{m.rstrip('0').rstrip('.')}e{int(e)}"
+
+
+def nice_ticks(lo: float, hi: float, n: int = 4) -> list[float]:
+    """Valeurs « rondes » (1, 2, 2,5, 5 × 10^k) strictement entre lo et hi, environ n
+    intervalles : sous-grille Y des voies et du navigateur."""
+    import math
+    if not (math.isfinite(lo) and math.isfinite(hi)) or hi <= lo or n < 1:
+        return []
+    raw = (hi - lo) / n
+    k = 10 ** math.floor(math.log10(raw))
+    step = next(m * k for m in (1, 2, 2.5, 5, 10) if m * k >= raw * 0.999)
+    v = math.ceil(lo / step) * step
+    out = []
+    while v < hi - 1e-9 * step and len(out) < 50:
+        if v > lo + 1e-9 * step:
+            out.append(round(round(v / step) * step, max(0, 2 - math.floor(math.log10(step)))))
+        v += step
+    return out
+
+
+def ygrid_on(where: str) -> bool:
+    """Sous-grille Y : where = "trace" (voies) ou "nav" (navigateur) ; Affichage ▸ Sous-grille Y."""
+    from PySide6.QtCore import QSettings
+    key = "nav/ygrid" if where == "nav" else f"ygrid/{where}"     # navigateur : options du navigateur
+    return QSettings("SnooPy", "SnooPy").value(key, False, type=bool)

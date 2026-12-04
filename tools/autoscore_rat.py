@@ -127,7 +127,7 @@ for a in animals:
         by = {s.label.upper(): s.code for s in hyp.states}
         codes = M.frame_states(hyp, len(F))
         sl, wk, ac = ([by[c] for c in lst if c in by] for lst in (SLEEP, WAKE, ACTIVE))
-        ev, info = M.detect(F, fn, codes, sl, wk, ac, **{k: v for k, v in M.DEFAULTS.items() if k != "micro"})
+        ev, info = M.detect(F, fn, codes, sl, wk, ac, **M.DEFAULTS)
         st = M.summary(ev, info["context"], sl, labels={v: k for k, v in by.items()})
         trk = new_event_track(rec, M.TRACK_NAME, [State(*s) for s in M.TYPES])
         M.add_events(trk, ev)
@@ -186,9 +186,8 @@ L.append("- Evaluation: (1) *held-out hours*: the scored hours of each rat not u
 L.append("- Manual scoring has 5-s epochs, automatic scoring 1-s: comparison second by second; episode counts and "
          "durations differ partly because of this resolution.")
 L.append("- Micro-arousals: continuous detection (0.25-s steps), learned on each recording from its hypnogram; "
-         "event types Micro-arousal (cortical, with or without movement) and Micro-movement (motor signature, "
-         "detected independently of micro-arousals); minimum duration 1 s (micro-arousal) / 0.5 s "
-         "(micro-movement), maximum 15 s; no stable-sleep requirement before; searched with the automatic "
+         "event type Micro-arousal (cortical, with or without movement; movements come from the activity "
+         "detection, event type Movement); minimum duration 1 s, maximum 15 s; no stable-sleep requirement before; searched with the automatic "
          "hypnogram.")
 L.append("- Hypnodensity: probability of each state, second by second, in its own track (Automatic "
          "hypnodensity), next to the automatic hypnogram (most probable sequence).")
@@ -216,9 +215,9 @@ for a in animals:
             n_ma = v["n"][M.MA]
             rows.append([a, lab, state, f"{v['hours']:.1f}", str(n_ma), f"{v['rate'][M.MA]:.1f}",
                          f"{100 * v['ma_motor'] / n_ma:.0f}" if n_ma else "–", f"{v['median_s']:.2f}",
-                         f"{v['rate'][M.MICRO]:.1f}"])
-table(["rat", "hypnogram", "state", "hours", "micro-arousals", "per hour", "% with movement", "median duration (s)",
-       "micro-movements per hour"], rows)
+                         ])
+table(["rat", "hypnogram", "state", "hours", "micro-arousals", "per hour", "% with movement", "median duration (s)"],
+      rows)
 L.append("## Files")
 L.append("")
 for a in animals:

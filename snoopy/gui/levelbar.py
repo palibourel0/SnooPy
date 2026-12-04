@@ -55,6 +55,7 @@ class LevelBar:
         self.lines = ()
         self.labels = ()
         self.unit = ""
+        self.x0, self.sx = 0.0, 1.0       # place dans la colonne : x0 + sx × (position d'origine)
 
     # ------------------------------------------------------------------
     def clear(self):
@@ -98,13 +99,14 @@ class LevelBar:
         img = pg.ImageItem(axisOrder="row-major")
         img.setImage(np.linspace(*self.drange, 128)[:, None], autoLevels=False, levels=(lo, hi))
         img.setColorMap(cm)
-        img.setRect(QRectF(0.08, y0, 0.30, y1 - y0))
+        X = lambda x: self.x0 + self.sx * x                    # noqa: E731
+        img.setRect(QRectF(X(0.08), y0, self.sx * 0.30, y1 - y0))
         self.img = self._add(img, 1)
         pens = (pg.mkPen(ink("#c0caf5"), width=2), pg.mkPen(ink("#ff9e64"), width=3))
         lines = []
         for v in (lo, hi):
             ln = pg.InfiniteLine(pos=self.v2y(v), angle=0, movable=True, bounds=(y0, y1),
-                                 pen=pens[0], hoverPen=pens[1], span=(0.04, 0.42))   # trait court, sur la barre
+                                 pen=pens[0], hoverPen=pens[1], span=(X(0.04), X(0.42)))   # trait court, sur la barre
             ln.setCursor(Qt.SizeVerCursor)
             ln.sigPositionChanged.connect(self._moved)
             ln.sigPositionChangeFinished.connect(self._finished)
@@ -116,7 +118,7 @@ class LevelBar:
         for v, anchor in (((lo, (0, 0)), (hi, (0, 1))) if show else ()):
             t = pg.TextItem(_fmt(v), color=ink("#a9b1d6"), anchor=anchor)
             t.setFont(f)
-            t.setPos(0.40, self.v2y(v))
+            t.setPos(X(0.40), self.v2y(v))
             labels.append(self._add(t, 6))
         self.labels = tuple(labels)
 
@@ -135,7 +137,7 @@ class LevelBar:
         self.img.setLevels((lo, hi))
         for t, v in zip(self.labels, (lo, hi)):
             t.setText(_fmt(v))
-            t.setPos(0.40, self.v2y(v))
+            t.setPos(self.x0 + self.sx * 0.40, self.v2y(v))
         self.on_change(lo, hi)
 
     def _finished(self, *_):

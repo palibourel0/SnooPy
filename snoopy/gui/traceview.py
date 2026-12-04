@@ -301,6 +301,10 @@ class TraceView(pg.PlotWidget):
         self.sep_curve = FastCurve(pen=pg.mkPen((86, 95, 137, 70), width=1))
         self.sep_curve.setZValue(-20)
         self.addItem(self.sep_curve, ignoreBounds=True)
+        # sous-grille Y (Affichage ▸ Sous-grille Y des voies) : valeurs rondes de chaque voie
+        self.ygrid_curve = FastCurve(pen=pg.mkPen((122, 130, 170, 45), width=1, style=Qt.DashLine))
+        self.ygrid_curve.setZValue(-21)
+        self.addItem(self.ygrid_curve, ignoreBounds=True)
         self.setAntialiasing(False)
 
         self.curves: dict[int, FastCurve] = {}            # trace.uid -> courbe
@@ -498,10 +502,11 @@ class TraceView(pg.PlotWidget):
         ae = sc.active_epoch()                       # hypnogramme actif (ombrage, grille), sinon le 1er affiché
         ep = ae if ae is not None and ae in shown else next((t for t in shown if t.kind == "Epoch"), None)
         hyps = [t for t in shown if t.kind == "Epoch" and band(t)]      # tous ceux en bandeau
-        hyp_px = px * len(hyps)
-        # « Hauteur du bandeau » (Options ▸ Scorage) : pour toutes les pistes
+        # « Hauteur du bandeau » (Options ▸ Scorage) : hauteur commune ; clic droit sur une piste
+        # (panneau Voies) : hauteur propre à la piste (événements : chaque ligne de type)
         ev_px, mk_px = max(4, round(px * self.EV_ROW_PX / 12)), max(5, round(px * self.MK_ROW_PX / 12))
-        lay["px"] = {"hyp": px, "ev": ev_px, "mk": mk_px}
+        own = sc.height_of if hasattr(sc, "height_of") else (lambda t: None)
+        h_hyp = {id(t): own(t) or px for t in hyps}
         rows = []
         for t in shown:
             if t.kind == "Event" and band(t) and t.events:
@@ -509,27 +514,35 @@ class TraceView(pg.PlotWidget):
                 rows += [(t, s.code) for s in t.states if s.code in present]
                 rows += [(t, c) for c in sorted(present - {s.code for s in t.states})]
         mks = [t for t in shown if t.kind == "Marker" and getattr(t, "markers", None) and band(t)]
-        tot_px = hyp_px + len(rows) * ev_px + len(mks) * mk_px + (2 if rows or mks else 0)
+        h_ev = {id(t): own(t) or ev_px for t, _c in rows}
+        h_mk = {id(t): own(t) or mk_px for t in mks}
+        lay["px"] = {"hyp": px, "ev": min(h_ev.values(), default=ev_px), "mk": mk_px}
+        tot_px = (sum(h_hyp.values()) + sum(h_ev[id(t)] for t, _c in rows) + sum(h_mk.values())
+                  + (2 if rows or mks else 0))
         if tot_px == 0:
             return lay
         total = 0.5 - self.geo[-1][2]
         hpx = max(50.0, float(self.vb.height() or 400))
         u = total / max(10.0, hpx - tot_px)          # unités Y par pixel
         y = 0.5 + (2 * u if rows or mks else 0.0)
+        gap = lambda h: 1 if h > 2 else 0            # noqa: E731  (1 px entre deux lignes, sauf lignes très fines)
         for t in mks:                                # marqueurs : juste au-dessus des voies
-            lay["markers"].append((t, y, y + (mk_px - 1) * u))
-            y += mk_px * u
+            h = h_mk[id(t)]
+            lay["markers"].append((t, y, y + (h - gap(h)) * u))
+            y += h * u
         for t, c in rows:
-            lay["rows"].append((t, c, y, y + (ev_px - 1) * u))
-            y += ev_px * u
+            h = h_ev[id(t)]
+            lay["rows"].append((t, c, y, y + (h - gap(h)) * u))
+            y += h * u
         # une ligne par hypnogramme ; Y croît vers le HAUT : parcours inversé pour que le 1er de la
         # liste des pistes (menu Channel) soit en haut, comme dans la liste
         for t in reversed(hyps):
-            row = (y + 0.12 * px * u, y + 0.94 * px * u)
+            h = h_hyp[id(t)]
+            row = (y + 0.12 * h * u, y + 0.94 * h * u) if h > 3 else (y, y + h * u)
             lay["hyps"].append((t, *row))
             if t is ep:
                 lay["hyp"] = row
-            y += px * u
+            y += h * u
         lay["units"] = y - 0.5
         return lay
 
@@ -603,14 +616,33 @@ class TraceView(pg.PlotWidget):
         self.laxis.setTicks([[(y, fm.elidedText(t, m, width - 6)) for y, t, m in ticks], []])
         del sel
 
-        # échelle Y à droite : max en haut / min en bas (ou ±x si bande basse) ; Hz pour le TF
+        # échelle Y à droite : max en haut / min en bas (ou ±x si bande basse), et la valeur du
+        # centre pour une voie non centrée sur 0 assez haute ; Hz pour le TF
         total_h = (0.5 - geo[-1][2]) if geo else 1
         unit_px = self.vb.height() / max(total_h, 1e-9)
+        fmr = QFontMetrics(self.raxis.style.get("tickFont") or self.font())
         rt = []
+        from .display import nice_ticks, ygrid_on
+        grid = ygrid_on("trace")
+        gy = []                                         # sous-grille : y des lignes
+
+        def sub(lo_, hi_, c_, h_, fmt):
+            """Lignes de sous-grille de la voie (valeurs rondes entre lo_ et hi_) et leurs
+            étiquettes, s'il y a la place (loin des étiquettes du haut et du bas)."""
+            px_ = unit_px * h_
+            vals = nice_ticks(lo_, hi_, max(2, min(8, int(px_ / 28))))
+            lab_ok = px_ >= 3 * fmr.height() and len(vals) * (fmr.height() + 2) <= 0.8 * px_
+            for v in vals:
+                y = c_ + ((v - lo_) / (hi_ - lo_) - 0.5) * h_
+                gy.append(y)
+                if lab_ok and abs(y - (c_ + 0.5 * h_)) * unit_px > 1.6 * fmr.height() and                         abs(y - (c_ - 0.5 * h_)) * unit_px > 1.6 * fmr.height():
+                    rt.append((y, fmt(v)))
         for l, top, bot, c, h in geo:
             big = unit_px * h >= 34                     # assez haut pour deux étiquettes (max / min)
             if l.mode == "stackpct":
                 rt += [(top - 0.12 * h, "100 %"), (bot + 0.12 * h, "0 %")] if big else [(c, "0–100 %")]
+                if grid:
+                    sub(0.0, 100.0, c, h, lambda v: f"{v:g} %")
                 continue
             if l.mode == "tf":
                 p = l.tf or {}
@@ -623,26 +655,37 @@ class TraceView(pg.PlotWidget):
                 else:
                     rt += ([(top - 0.12 * h, f"{b:g} Hz"), (bot + 0.12 * h, f"{a:g} Hz")] if big
                            else [(c, f"{a:g}–{b:g} Hz")])
+                    if grid:
+                        sub(float(a), float(b), c, h, lambda v: f"{v:g}")
                 continue
             from .display import fmt_num, unit_prefix
             lo, hi = l.range
             u, ref, pf = l.unit, max(abs(lo), abs(hi)), l.amp_unit
             fct, uu = unit_prefix(ref, u, pf)
+            centred = abs(lo + hi) <= 1e-9 * max(ref, 1e-30)
             if big:                                     # unité seulement sur l'étiquette du haut
                 # aux bords exacts de la bande : là où le signal vaut hi / lo (k = 0,5 h / amplitude)
                 rt += [(c + 0.5 * h, fmt_amp(hi, u, ref, pf) + SCALE_TOP),
                        (c - 0.5 * h, fmt_num(lo / fct) + SCALE_BOTTOM)]
-            elif abs(lo + hi) <= 1e-9 * max(ref, 1e-30):
+                if grid and l.mode not in ("map",):
+                    sub(lo, hi, c, h, lambda v, f_=fct: fmt_num(v / f_))
+                elif not centred and unit_px * h >= 3 * fmr.height() + 4:      # place pour le centre
+                    rt.append((c, "– " + fmt_num((lo + hi) / 2 / fct)))
+            elif centred:
                 rt.append((c, "±" + fmt_amp(hi, u, ref, pf)))
             else:                                       # compact : unité écrite une seule fois
                 rt.append((c, f"{fmt_num(lo / fct)}…{fmt_num(hi / fct)} {uu}".strip()))
-        fmr = QFontMetrics(self.raxis.style.get("tickFont") or self.font())
         need = max((fmr.horizontalAdvance(t) for _y, t in rt), default=40) + 12
         self.raxis.setWidth(int(min(96, max(44, need))))   # sinon pyqtgraph masque les étiquettes trop larges
         self.raxis.setTicks([rt, []])
         if hasattr(self, "cbox"):
             self._update_cbars()
 
+        if self.ctx.rec is not None and gy:
+            d = self.ctx.rec.duration
+            self.ygrid_curve.set_fast(np.tile([-d, 2 * d], len(gy)), np.repeat(gy, 2), "pairs")
+        else:
+            self.ygrid_curve.set_fast(np.empty(0), np.empty(0), "pairs")
         # séparateurs entre bandes : UNE seule courbe statique (segments)
         if self.ctx.rec is not None and len(geo) > 1:
             d = self.ctx.rec.duration
@@ -947,10 +990,13 @@ class TraceView(pg.PlotWidget):
         self.ctx.channelsChanged.emit()
 
     def fit_range(self, lane):
-        """(min, max) robustes de la bande sur la fenêtre affichée."""
+        """(min − 5 %, max + 5 %) de la bande sur la fenêtre affichée (comme l'échelle automatique)."""
         self._refresh(force_fetch=True, draw=False)
-        base, amp = robust_scale(self._lane_values(lane))
-        return base - amp, base + amp
+        r = self.window_range(lane)
+        if r is None:
+            base, amp = robust_scale(self._lane_values(lane))
+            return base - amp, base + amp
+        return r
 
     def set_clip(self, on: bool):
         self.clip = on
@@ -964,6 +1010,38 @@ class TraceView(pg.PlotWidget):
         ys = [self.bufs[t.uid].y for t in lane.traces if t.uid in self.bufs]
         return np.concatenate(ys) if ys else np.empty(0, np.float32)
 
+    AUTO_PAD = 0.05                  # échelle automatique : marge de 5 % de (max − min) de chaque côté
+
+    def _window_values(self, lane):
+        """Valeurs de la voie dans la fenêtre AFFICHÉE seulement (les tampons débordent de
+        part et d'autre pour le défilement)."""
+        t0, t1 = self.ctx.t0, self.ctx.t1
+        if lane.mode in STACK_MODES:
+            x, cum = self._stack_values(lane)
+            if cum is None:
+                return np.empty(0, np.float32)
+            return cum[-1][(x >= t0) & (x <= t1)]
+        ys = []
+        for t in lane.traces:
+            b = self.bufs.get(t.uid)
+            if b is not None and len(b.x):
+                ys.append(b.y[(b.x >= t0) & (b.x <= t1)])
+        return np.concatenate(ys) if ys else np.empty(0, np.float32)
+
+    def window_range(self, lane):
+        """(min − 5 %, max + 5 %) de la voie sur la fenêtre affichée (5 % de max − min) ;
+        None sans valeur. Signal plat : ± 5 % de sa valeur (ou ± 1)."""
+        v = self._window_values(lane)
+        v = v[np.isfinite(v)]
+        if not v.size:
+            return None
+        lo, hi = float(v.min()), float(v.max())
+        d = hi - lo
+        if d <= 0:
+            d = abs(lo) or 1.0 / self.AUTO_PAD
+            return lo - self.AUTO_PAD * d, hi + self.AUTO_PAD * d
+        return lo - self.AUTO_PAD * d, hi + self.AUTO_PAD * d
+
     def _stack_scale(self, l):
         """Aires empilées : de 0 au total (99,5e percentile) ; 0–100 % en « stackpct »."""
         if l.mode == "stackpct":
@@ -974,7 +1052,8 @@ class TraceView(pg.PlotWidget):
         l.set_range(0.0, float(np.percentile(tot, 99.5)) if tot.size and np.percentile(tot, 99.5) > 0 else 1.0)
 
     def autoscale(self, lanes=None):
-        """Échelle robuste sur la fenêtre affichée (touche A : toutes les bandes)."""
+        """Échelle automatique sur la fenêtre affichée (touche A : toutes les bandes) : du min
+        − 5 % au max + 5 % de (max − min) ; aires empilées : de 0 au max + 5 % ; 0–100 % fixe."""
         self._refresh(force_fetch=True, draw=False)
         for l in (lanes if lanes is not None else self.visible()):
             if l.mode == "tf":
@@ -982,12 +1061,16 @@ class TraceView(pg.PlotWidget):
                     l.tf["clim"] = None
                     self.tf.pop(l.uid, None)
                 continue
-            if l.mode in STACK_MODES:
-                self._stack_scale(l)
+            if l.mode == "stackpct":
+                l.set_range(0.0, 100.0)
                 continue
-            l.base, l.amp = robust_scale(self._lane_values(l))
-            l.auto = False
-            l.gain = 1.0
+            r = self.window_range(l)
+            if r is None:
+                continue
+            lo, hi = r
+            if l.mode in STACK_MODES:
+                lo = 0.0
+            l.set_range(lo, hi)                     # (gain remis à 1, échelle définitive)
         self._ver += 1
         self.schedule()
         self.ctx.channelsChanged.emit()

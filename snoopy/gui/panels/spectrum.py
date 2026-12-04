@@ -42,6 +42,11 @@ class SpectrumPanel(Panel):
         self.plot = pg.PlotWidget()
         self.plot.setLabel("bottom", "Hz")
         self.plot.showGrid(x=True, y=True, alpha=0.15)
+        # échelle : automatique tant que l'utilisateur ne zoome pas ; son zoom est gardé quand la
+        # vue se déplace ; le bouton « A » (en bas à gauche) revient à l'échelle automatique
+        self._manual = False
+        self.plot.getViewBox().sigRangeChangedManually.connect(self._zoomed)
+        self.plot.getPlotItem().autoBtn.clicked.connect(self._auto_range)
         self.legend = self.plot.addLegend(offset=(-10, 10), labelTextColor=ink("#c0caf5"))
         self.curves = []                         # une courbe par voie
         self.regions = []
@@ -75,8 +80,8 @@ class SpectrumPanel(Panel):
 
         self._timer = QTimer(self, singleShot=True, interval=150)
         self._timer.timeout.connect(self.update_psd)
-        for sig in (self.source.currentIndexChanged, self.logy.toggled):
-            sig.connect(lambda *_: self._timer.start())
+        self.source.currentIndexChanged.connect(lambda *_: self._timer.start())
+        self.logy.toggled.connect(lambda *_: self._auto_range())     # log / linéaire : échelle refaite
         ctx.viewChanged.connect(lambda *_: self._timer.start())
         ctx.selectionChanged.connect(self._timer.start)
         ctx.channelsChanged.connect(self._fill_sources)
@@ -106,6 +111,13 @@ class SpectrumPanel(Panel):
     def _settings(self):
         from ..livedlg import SpectralDialog, run_dialog
         run_dialog(SpectralDialog(self.params, self._set_params, tr("Power spectrum"), "psd", self))
+
+    def _zoomed(self, *_):
+        self._manual = True
+
+    def _auto_range(self, *_):
+        self._manual = False
+        self.update_psd()
 
     def _toggle_table(self, on):
         self.table.setVisible(on)
@@ -183,8 +195,9 @@ class SpectrumPanel(Panel):
                 self.legend.addItem(self.curves[i], lane.name)
             if m.any():
                 xmax = max(xmax, float(f[m][-1]))
-        self.plot.setXRange(0, xmax, padding=0.01)
-        self.plot.enableAutoRange(axis="y")
+        if not self._manual:                         # zoom de l'utilisateur : gardé
+            self.plot.setXRange(0, xmax, padding=0.01)
+            self.plot.enableAutoRange(axis="y")
         units = {lane.traces[0].channel.unit or "u" for lane, *_r in res}
         self.plot.setLabel("left", f"{'/'.join(sorted(units))}²/Hz")
         names = ", ".join(lane.name for lane, *_r in res)

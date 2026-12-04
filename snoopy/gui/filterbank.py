@@ -189,11 +189,16 @@ class PresetDialog(QDialog):
 
 # ---------------------------------------------------------------------------
 class FilterChainDialog(QDialog):
-    """Banque de filtres (gauche) et chaîne appliquée aux voies sélectionnées (droite)."""
+    """Banque de filtres (gauche) et chaîne appliquée aux voies sélectionnées (droite).
+    `browse=True` (Signaux ▸ Liste des traitements) : liste de TOUTES les voies à gauche ;
+    choisir une voie montre / modifie sa chaîne."""
 
-    def __init__(self, ctx, lanes, parent=None):
+    def __init__(self, ctx, lanes, parent=None, browse=False):
         super().__init__(parent)
-        self.ctx, self.lanes = ctx, lanes
+        self.ctx, self.lanes, self.browse = ctx, lanes, browse
+        if browse and not lanes:
+            cands = self.browse_lanes()
+            self.lanes = lanes = cands[:1]
         names = ", ".join(l.name for l in lanes[:4]) + ("…" if len(lanes) > 4 else "")
         self.setWindowTitle(f"{tr('Chaîne de prétraitement')} — {names}")
         self.bank = get_bank()
@@ -203,9 +208,8 @@ class FilterChainDialog(QDialog):
         self.bank_list.itemDoubleClicked.connect(lambda _i: self._add())
         self.chain_list = QListWidget()
         self.chain_list.setDragDropMode(QAbstractItemView.InternalMove)
-        self.chain = [{"op": c["op"], **({"p": c["p"]} if "p" in c else {}),
-                      "name": process_label(c["op"], c.get("p", {}))}
-                      for c in process_chain(lanes[0].traces[0].spec)] if lanes else []
+        self.chain = self._chain_of(lanes[0]) if lanes else []
+        self._orig = self._ops(self.chain)
 
         b_new, b_edit, b_del = QPushButton(tr("Nouveau…")), QPushButton(tr("Modifier…")), QPushButton(tr("Supprimer"))
         b_exp, b_imp = QPushButton(tr("Exporter…")), QPushButton(tr("Importer…"))
@@ -240,16 +244,22 @@ class FilterChainDialog(QDialog):
         mid.addWidget(b_add)
         mid.addStretch()
         grid = QGridLayout()
-        grid.addWidget(g1, 0, 0)
-        grid.addLayout(mid, 0, 1)
-        grid.addWidget(g2, 0, 2)
+        c0 = 0
+        if browse:                                   # toutes les voies, avec leur chaîne
+            g0 = QGroupBox(tr("Voies"))
+            l0 = QVBoxLayout(g0)
+            self.lane_list = QListWidget()
+            l0.addWidget(self.lane_list)
+            self._fill_lanes()
+            self.lane_list.currentRowChanged.connect(self._pick_lane)
+            grid.addWidget(g0, 0, 0)
+            c0 = 1
+        grid.addWidget(g1, 0, c0)
+        grid.addLayout(mid, 0, c0 + 1)
+        grid.addWidget(g2, 0, c0 + 2)
         # à qui appliquer la chaîne : sélection, ou tout un groupe (comme la plage d'affichage)
-        from .dialogs import add_group_targets
         self.target = QComboBox()
-        if lanes:
-            self.target.addItem(tr("cette voie") if len(lanes) == 1
-                                else f"{tr('les voies sélectionnées')} ({len(lanes)})", "sel")
-            add_group_targets(self.target, ctx, lanes[0])
+        self._fill_target()
         trow = QHBoxLayout()
         trow.addWidget(QLabel(tr("Appliquer à")))
         trow.addWidget(self.target, 1)
@@ -264,13 +274,90 @@ class FilterChainDialog(QDialog):
         lay.addLayout(trow)
         lay.addWidget(hint)
         lay.addWidget(bb)
-        self.resize(720, 400)
+        self.resize(1000 if browse else 720, 420)
         self._fill_bank()
         self._fill_chain()
-        if not lanes:                      # édition de la banque seule
+        if browse:
+            self.setWindowTitle(tr("Liste des traitements"))
+            bb.accepted.disconnect()
+            bb.accepted.connect(lambda: (self._pending() is not False) and self.accept())
+            bb.rejected.disconnect()
+            bb.rejected.connect(lambda: (self._pending() is not False) and self.reject())
+            if self.lanes:
+                self.lane_list.setCurrentRow(self._browse.index(self.lanes[0]))
+        if not self.lanes:                 # édition de la banque seule
             for w in (g2, b_add, self.target):
                 w.setEnabled(False)
-            self.setWindowTitle(tr("Banque de prétraitements"))
+            if not browse:
+                self.setWindowTitle(tr("Banque de prétraitements"))
+
+    # --- voies (mode browse)
+    def browse_lanes(self):
+        """Voies auxquelles une chaîne s'applique : une seule trace, pas de temps-fréquence."""
+        return [l for l in self.ctx.lanes if len(l.traces) == 1 and l.mode != "tf"]
+
+    @staticmethod
+    def _chain_of(lane):
+        return [{"op": c["op"], **({"p": c["p"]} if "p" in c else {}),
+                 "name": process_label(c["op"], c.get("p", {}))}
+                for c in process_chain(lane.traces[0].spec)]
+
+    @staticmethod
+    def _ops(chain):
+        return [(c["op"], json.dumps(c.get("p", {}), sort_keys=True)) for c in chain]
+
+    def _fill_lanes(self):
+        self._browse = self.browse_lanes()
+        cur = self.lane_list.currentRow()
+        self.lane_list.blockSignals(True)
+        self.lane_list.clear()
+        for l in self._browse:
+            ch = self._chain_of(l)
+            txt = l.name + ("   —   " + " › ".join(item_label(c) for c in ch) if ch else "")
+            li = QListWidgetItem(txt)
+            if not l.visible:
+                li.setForeground(Qt.gray)
+            self.lane_list.addItem(li)
+        self.lane_list.setCurrentRow(cur)
+        self.lane_list.blockSignals(False)
+
+    def _fill_target(self):
+        from .dialogs import add_group_targets
+        self.target.clear()
+        if self.lanes:
+            self.target.addItem(tr("cette voie") if len(self.lanes) == 1
+                                else f"{tr('les voies sélectionnées')} ({len(self.lanes)})", "sel")
+            add_group_targets(self.target, self.ctx, self.lanes[0])
+
+    def _pending(self):
+        """Chaîne modifiée sans être appliquée : proposer de l'appliquer. False = annulé."""
+        from PySide6.QtWidgets import QMessageBox
+        self._sync_from_widget()
+        if not self.lanes or self._ops(self.chain) == self._orig:
+            return True
+        ans = QMessageBox.question(self, tr("Liste des traitements"),
+                                   f"{tr('Appliquer les changements à')} {self.lanes[0].name} ?",
+                                   QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
+        if ans == QMessageBox.Cancel:
+            return False
+        if ans == QMessageBox.Yes:
+            self.apply()
+        return True
+
+    def _pick_lane(self, row):
+        if not (0 <= row < len(self._browse)) or (self.lanes and self._browse[row] is self.lanes[0]):
+            return
+        if self._pending() is False:
+            self.lane_list.blockSignals(True)
+            self.lane_list.setCurrentRow(self._browse.index(self.lanes[0]))
+            self.lane_list.blockSignals(False)
+            return
+        lane = self._browse[row]
+        self.lanes = [lane]
+        self.chain = self._chain_of(lane)
+        self._orig = self._ops(self.chain)
+        self._fill_chain()
+        self._fill_target()
 
     # --- banque
     def _fill_bank(self):
@@ -376,3 +463,6 @@ class FilterChainDialog(QDialog):
         for l in self.target_lanes():
             _retarget(self.ctx, l, lambda s: apply_chain(base_spec(s), chain), keep_scale=True)   # plage gardée
         self.ctx.channelsChanged.emit()
+        self._orig = self._ops(self.chain)
+        if self.browse:
+            self._fill_lanes()

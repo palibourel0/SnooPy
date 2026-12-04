@@ -236,12 +236,26 @@ def edit_band(ctx, lanes, parent=None):
         run_dialog(BandLaneDialog(ctx, lanes, parent))
 
 
-def angles(ctx, lanes):
+VEDBA_WIN = 2.0       # s : moyenne glissante = composante statique (gravité, posture)
+
+
+def vedba_spec(xyz, win=VEDBA_WIN):
+    """VeDBA (vectorial dynamic body acceleration) : √Σ(Aᵢ − moyenne glissante de Aᵢ sur win s)²,
+    soit la norme des 3 axes sans leur composante statique (traitements existants : dcremove + norm)."""
+    return {"op": "norm", "args": [{"op": "dcremove", "args": [a], "p": {"win": float(win)}} for a in xyz]}
+
+
+def accel_lanes(ctx, lanes, ops=("pitch", "roll", "vedba")):
+    """Nouvelles voies depuis les 3 axes X, Y, Z (dans cet ordre) d'un accéléromètre :
+    « pitch » élévation, « roll » inclinaison latérale (bank), en degrés, calculées sur les
+    signaux BRUTS (aucun filtre : gravité + accélération dynamique) ; « vedba » (voir vedba_spec)."""
     xyz = [l.traces[0].spec for l in lanes[:3]]
     after = max(lanes[:3], key=ctx.lanes.index)
-    for op in ("pitch", "roll"):
-        new_lane_from(ctx, {"op": op, "args": xyz}, after,
-                      tr("Élévation (pitch)") if op == "pitch" else tr("Inclinaison latérale (roll / bank)"))
+    names = {"pitch": tr("Élévation (pitch)"), "roll": tr("Inclinaison latérale (roll / bank)"),
+             "vedba": f"VeDBA ({VEDBA_WIN:g} s)"}
+    for op in ops:
+        spec = vedba_spec(xyz) if op == "vedba" else {"op": op, "args": xyz}
+        after = new_lane_from(ctx, spec, after, names[op]) or after
 
 
 def set_mode(ctx, lanes, mode):
@@ -262,6 +276,83 @@ def set_amp_unit(ctx, lanes, k):
     for l in lanes:
         l.amp_unit = k
     ctx.channelsChanged.emit()
+
+
+def fill_unit_menu(um, ctx, lanes, parent=None):
+    """Clic droit ▸ Unité : unité physique des voies (écrite dans le .exp), puis préfixe
+    d'affichage (défaut de l'unité, automatique, µ, m, aucun, k) pour les unités qui en
+    acceptent un ; °C, %, ° … : sans préfixe."""
+    from .display import PREFIX_CHOICES, default_prefix, prefixable
+    units = {l.unit for l in lanes}
+    u = units.pop() if len(units) == 1 else None
+    raw = [l for l in lanes if len(l.traces) == 1 and l.traces[0].spec.get("op") == "ch"]
+    a = um.addAction(tr("Unité de la voie…") + (f"  ({u})" if u else ""),
+                     lambda: edit_channel_units(ctx, raw, parent))
+    a.setEnabled(bool(raw))
+    if len(raw) < len(lanes):
+        a.setToolTip(tr("Voies calculées : leur unité suit celle des voies sources"))
+    if not any(prefixable(l.unit) for l in lanes):
+        return
+    um.addSection(tr("Affichage"))
+    cur = {l.amp_unit for l in lanes}
+    cur = cur.pop() if len(cur) == 1 else "?"
+    shown = u if u is not None and prefixable(u) else "…"
+    labels = {"auto": tr("Automatique"), "": shown}
+    dflt = default_prefix(u) if u else None
+    a = um.addAction(tr("Défaut de l'unité") + (f" ({labels.get(dflt, dflt + shown)})" if dflt is not None else ""),
+                     lambda: set_amp_unit(ctx, lanes, None))
+    a.setCheckable(True)
+    a.setChecked(cur is None)
+    for k in PREFIX_CHOICES:
+        a = um.addAction(labels.get(k, k + shown), lambda k=k: set_amp_unit(ctx, lanes, k))
+        a.setCheckable(True)
+        a.setChecked(cur == k)
+
+
+UNIT_SUGGESTIONS = ("V", "g", "°C", "%", "°", "°/s", "T", "A", "Pa", "Hz", "s", "m", "dB", "bpm")
+
+
+def edit_channel_units(ctx, lanes, parent=None):
+    """Unité physique des voies brutes choisies : écrite dans le .exp (propriété des
+    données) ; les voies calculées qui en dépendent suivent."""
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+    rec = ctx.rec
+    chans = []
+    for l in lanes:
+        c = l.traces[0].channel
+        if c not in chans:
+            chans.append(c)
+    if rec is None or not chans:
+        return False
+    if rec.meta.get("version", 1) < 2:
+        QMessageBox.information(parent, tr("Unité de la voie"),
+                                tr("Ancien .exp (v1) : convertissez-le d'abord (Fichier ▸ Informations)."))
+        return False
+    cur = {c.unit for c in chans}
+    items = list(dict.fromkeys(([cur.pop()] if len(cur) == 1 else []) + list(UNIT_SUGGESTIONS)))
+    names = ", ".join(c.name for c in chans[:6]) + (" …" if len(chans) > 6 else "")
+    u, ok = QInputDialog.getItem(parent, tr("Unité de la voie"),
+                                 names + "\n" + tr("Unité physique (vide : aucune) :"), items, 0, True)
+    if not ok:
+        return False
+    u = u.strip()
+    if all(c.unit == u for c in chans):
+        return False
+    from ..io.exp import save_exp
+    old = {id(c): c.unit for c in chans}
+    for c in chans:
+        c.unit = u
+    try:
+        save_exp(rec, rec.path, save_tracks=False)
+    except Exception as e:                              # noqa: BLE001
+        for c in chans:
+            c.unit = old[id(c)]
+        QMessageBox.critical(parent, tr("Unité de la voie"), str(e))
+        return False
+    ctx.factory.refresh_units()
+    ctx.channelsChanged.emit()
+    ctx.status.emit(f"{tr('Unité')} « {u or '—'} » : {names}")
+    return True
 
 
 def set_height(ctx, lanes, h):
@@ -328,8 +419,9 @@ def fill_process_menu(m: QMenu, ctx, lanes, parent=None):
     m.addAction(tr("Spectrogramme…"), lambda: add_tf(ctx, lanes, parent))
     m.addAction(tr("Fréquence instantanée…"), lambda: instant_frequency(ctx, lanes, parent))
     win = parent.window() if parent is not None else None
-    if hasattr(win, "show_spectrum"):
-        m.addAction(tr("Power spectrum"), win.show_spectrum)
+    if hasattr(win, "show_spectrum"):                # panneau Power spectrum (voie sélectionnée)
+        m.addSeparator()
+        m.addAction(tr("Power spectrum"), lambda: (ctx.set_selected(list(lanes)), win.show_spectrum()))
     return m
 
 
@@ -365,10 +457,52 @@ def all_bands(ctx, lanes, smooth=1.0):
     return new
 
 
+def rate_lanes(ctx, lanes, op, parent=None):
+    """Taux ▸ : voie « franchissement de seuil » (op xrate) ou « intervalle entre pics » (ipi).
+    Sur des voies de ce type : leurs réglages ; sinon nouvelle voie (seuil par défaut d'après
+    la portion visible) avec ses réglages en direct."""
+    from .livedlg import RateDialog, is_rate_lane, rate_spec, run_dialog, view_threshold
+    if lanes and all(is_rate_lane(l, op) for l in lanes):
+        run_dialog(RateDialog(ctx, lanes, parent))
+        return []
+    new = []
+    for l in [l for l in lanes if l.mode != "tf" and not is_rate_lane(l)]:
+        base = l.traces[0].spec
+        thr, sd = view_threshold(ctx, base)
+        lane = new_lane_from(ctx, rate_spec(base, op, thr=thr, **({"hyst": sd} if op == "xrate" else {})), l,
+                             height=max(1.5, l.height))        # assez haute pour max / centre / min
+        if lane is not None:
+            new.append(lane)
+    if new:
+        ctx.channelsChanged.emit()
+        run_dialog(RateDialog(ctx, new, parent, created=True))
+    return new
+
+
+def fill_rate_menu(m: QMenu, ctx, lanes, parent=None):
+    """Taux ▸ (fréquence cardiaque, respiratoire... d'après les fluctuations du signal)."""
+    if not lanes:
+        return _none(m)
+    m.addAction(tr("Taux de franchissement de seuil…"), lambda: rate_lanes(ctx, lanes, "xrate", parent))
+    m.addAction(tr("Intervalle entre pics…"), lambda: rate_lanes(ctx, lanes, "ipi", parent))
+    return m
+
+
+def fill_accel_menu(sub: QMenu, ctx, lanes):
+    """Angles / activité ▸ (3 voies X, Y, Z d'un accéléromètre, dans cet ordre)."""
+    sub.addAction(tr("Élévation (pitch)"), lambda: accel_lanes(ctx, lanes, ("pitch",)))
+    sub.addAction(tr("Inclinaison latérale (roll / bank)"), lambda: accel_lanes(ctx, lanes, ("roll",)))
+    sub.addAction(tr("VeDBA (accélération dynamique, moyenne glissante 2 s)"),
+                  lambda: accel_lanes(ctx, lanes, ("vedba",)))
+    sub.addSeparator()
+    sub.addAction(tr("Les trois"), lambda: accel_lanes(ctx, lanes))
+    return sub
+
+
 def fill_combine_menu(c: QMenu, ctx, lanes):
-    """Combine ▸ (2 voies ou plus) : différences, superposition, norme, moyenne, somme,
-    angles accéléro (3 voies)."""
-    from .lanes import combine, overlay
+    """Combine ▸ (2 voies ou plus) : différences, norme, moyenne, somme (nouvelles voies
+    calculées ; la superposition, un choix d'affichage, est dans clic droit ▸ Affichage)."""
+    from .lanes import combine
     n = len(lanes)
     if n < 2:
         return c
@@ -376,13 +510,9 @@ def fill_combine_menu(c: QMenu, ctx, lanes):
         a, b = lanes[0].name, lanes[1].name
         c.addAction(f"{a} − {b}", lambda: combine(ctx, lanes, "diff"))
         c.addAction(f"{b} − {a}", lambda: combine(ctx, lanes[::-1], "diff"))
-    c.addAction(tr("Superposer sur un même axe"), lambda: overlay(ctx, lanes))
     c.addAction(tr("Norme  √(Σx²)"), lambda: combine(ctx, lanes, "norm"))
     c.addAction(tr("Moyenne"), lambda: combine(ctx, lanes, "mean"))
     c.addAction(tr("Somme"), lambda: combine(ctx, lanes, "sum"))
-    if n == 3:
-        c.addSeparator()
-        c.addAction(tr("Angles accéléro (pitch / roll) depuis X, Y, Z"), lambda: angles(ctx, lanes))
     return c
 
 
@@ -444,14 +574,7 @@ def fill_display_menu(m: QMenu, ctx, lanes, parent=None, view=None):
         a = m.addAction(tr(label), lambda mode=mode: set_mode(ctx, lanes, mode))
         a.setCheckable(True)
         a.setChecked(all(l.mode == mode for l in lanes))
-    if any(l.unit in ("V", "V²") for l in lanes):
-        um = m.addMenu(tr("Unité"))
-        cur = {l.amp_unit for l in lanes}
-        cur = cur.pop() if len(cur) == 1 else "?"
-        for k, lbl in ((None, "Réglage général"), ("auto", "Automatique"), ("µ", "µV"), ("m", "mV"), ("", "V")):
-            a = um.addAction(tr(lbl), lambda k=k: set_amp_unit(ctx, lanes, k))
-            a.setCheckable(True)
-            a.setChecked(cur == k)
+    fill_unit_menu(m.addMenu(tr("Unité")), ctx, lanes, parent)
     hm = m.addMenu(tr("Hauteur de la voie"))
     for h in (0.5, 1, 2, 3, 4, 6):
         a = hm.addAction(f"×{h:g}", lambda h=h: set_height(ctx, lanes, float(h)))

@@ -205,11 +205,7 @@ def level_factor(ctx, row, levels) -> tuple[float, str]:
     u = row_value_unit(ctx, row)
     lo, hi = levels
     if not u:
-        # voie sans unité déclarée (fréquent dans les .exp : <Unit/>) : préfixe du réglage
-        # « Unité d'amplitude » (µ par défaut), comme les voies de la vue principale
-        sq = row.measure == "fpower" and row.fp_out == "power"
-        f, p = unit_prefix(max(abs(lo), abs(hi)) or 1.0, "V²" if sq else "V")
-        return f, p.replace("V²", "²").replace("V", "")
+        return 1.0, ""                             # voie sans unité : le nombre seul (clic droit ▸ Unité)
     return unit_prefix(max(abs(lo), abs(hi)) or 1.0, u)
 
 
@@ -417,6 +413,9 @@ class RowRenderer:
             from .levelbar import LevelBar, data_range
             if self.lbar is None:
                 self.lbar = LevelBar(sv, self._lb_change, self._lb_done)
+            from .display import ygrid_on
+            shift = r.kind == "tf" and ygrid_on("nav")       # fréquences contre le tracé, couleurs à côté
+            self.lbar.x0, self.lbar.sx = (0.34, 0.62) if shift else (0.0, 1.0)
             if not self.lbar.dragging:
                 key = (id(self.tf), id(self.data), r.scale, float(r.alpha), r.kind)
                 if getattr(self, "_drkey", None) != key:
@@ -434,6 +433,7 @@ class RowRenderer:
                 t.setPos(0.40, (y0 + y1) / 2)
                 sv.addItem(t)
                 self.sitems.append(t)
+            self._grid_scale_labels()
             return
         else:
             ln = pg.PlotDataItem([0.12, 0.12], [y0 + 0.06 * h, y0 + 0.94 * h], pen=pg.mkPen(ink(r.color), width=2))
@@ -469,6 +469,7 @@ class RowRenderer:
             txt(f"{lo:.3g}", bot, (0, 0.85))
         else:
             txt(f"{lo:.3g}…{hi:.3g}", (y0 + y1) / 2, (0, 0.5))
+        self._grid_scale_labels()
 
     def apply_levels(self, lv):
         """Nouvelles limites (None = auto) : mise à jour immédiate."""
@@ -499,6 +500,7 @@ class RowRenderer:
         self._add(bg, -5)
         if r.kind == "tf":
             self._draw_tf(y0, y1)
+            self.draw_grid()
         elif self.data is not None and len(self.data[0]):
             x, lo, hi = self.data
             npx = self.nav._px()
@@ -541,6 +543,7 @@ class RowRenderer:
                     yy[0::2], yy[1::2] = mp(lo), mp(hi)
                     self._add(pg.PlotDataItem(xx, np.nan_to_num(yy, nan=y0), connect=np.isfinite(yy),
                                               pen=pg.mkPen(ink(r.color), width=1)), 2)
+                self.draw_grid()
             else:
                 v = lo if lo is hi else (lo + hi) / 2
                 img = pg.ImageItem(axisOrder="row-major")
@@ -613,6 +616,98 @@ class RowRenderer:
                     ln = pg.InfiniteLine(pos=fy(fb), angle=0,
                                          pen=pg.mkPen((125, 207, 255, 140), width=1, style=Qt.DashLine))
                     self._add(ln, 3)
+
+    def _ppu(self):
+        """Pixels par unité Y du navigateur (hauteur actuelle)."""
+        yr = self.nav.vb.viewRange()[1]
+        return self.nav.vb.height() / max(1e-9, yr[1] - yr[0])
+
+    def _yscale(self):
+        """(lo, hi, valeur -> y) de l'axe Y de la ligne : fréquences (TF) ou niveaux (courbe) ;
+        None si la ligne n'a pas d'axe Y."""
+        r, y0, y1 = self.row, getattr(self, "y0", None), getattr(self, "y1", None)
+        if y0 is None or y1 is None or y1 <= y0:
+            return None
+        if r.kind == "tf" and self.tf is not None and len(self.tf["f"]) > 1:
+            f = self.tf["f"]
+            lo, hi = float(f[0]), float(f[-1])
+            return lo, hi, lambda v: y0 + (v - lo) / max(1e-9, hi - lo) * (y1 - y0)
+        if r.kind == "curve" and self.data is not None:
+            lo, hi = self.levels()
+            if hi <= lo:
+                return None
+            return lo, hi, lambda v: y0 + 0.06 * (y1 - y0) + (v - lo) / (hi - lo) * 0.88 * (y1 - y0)
+        return None
+
+    def _grid_values(self):
+        from .display import nice_ticks, ygrid_on
+        sc = self._yscale()
+        if sc is None or not ygrid_on("nav"):
+            return []
+        lo, hi, fy = sc
+        px = (self.y1 - self.y0) * self._ppu()
+        return [(v, fy(v)) for v in nice_ticks(lo, hi, max(2, min(6, int(px / 22))))]
+
+    def draw_grid(self):
+        """Sous-grille Y (option du navigateur) : traits pointillés aux valeurs rondes."""
+        vals = self._grid_values()
+        if not vals:
+            return
+        d = max(1.0, self.nav.ctx.rec.duration)
+        ys = np.repeat([y for _v, y in vals], 2)
+        xs = np.tile([0.0, d], len(vals))
+        it = pg.PlotCurveItem(xs, ys, connect="pairs",
+                              pen=pg.mkPen((200, 205, 230, 60), width=1, style=Qt.DashLine))
+        self._add(it, 4)
+
+    def y_ticks(self):
+        """Échelle Y à gauche d'une ligne temps-fréquence : fréquence du haut et du bas (Hz),
+        et celles de la sous-grille s'il y a la place."""
+        from .display import ygrid_on
+        sc = self._yscale()
+        if sc is None or self.row.kind != "tf" or ygrid_on("nav"):
+            return []                               # sous-grille : échelle à droite
+        lo, hi, fy = sc
+        px = (self.y1 - self.y0) * self._ppu()
+        if px < 34:
+            return []
+        return [(self.y1 - 5 / max(self._ppu(), 1e-9), f"{hi:.3g} Hz"),
+                (self.y0 + 5 / max(self._ppu(), 1e-9), f"{lo:.3g}")]
+
+    def _grid_scale_labels(self):
+        """Sous-grille active : ses valeurs dans la colonne d'échelle, à DROITE (Hz pour le
+        temps-fréquence, valeurs de la courbe), loin des limites du haut et du bas."""
+        from PySide6.QtGui import QFont
+        vals = self._grid_values()
+        if not vals:
+            return
+        tf = self.row.kind == "tf"
+        if tf:                                      # TF : aussi le haut et le bas (Hz), contre le tracé
+            lo_, hi_, fy = self._yscale()
+            vals = [(lo_, fy(lo_)), *vals, (hi_, fy(hi_))]
+        sv = self.nav.svb
+        yr = sv.viewRange()[1]
+        ppu = sv.height() / max(1e-9, yr[1] - yr[0])
+        f = QFont()
+        f.setPointSizeF(7.0)
+        k, pu = (1.0, "") if self.row.kind == "tf" else level_factor(self.nav.ctx, self.row, self.levels())
+        x_tick, x_txt = ((0.0, 0.035), 0.04) if tf else ((0.12, 0.18), 0.21)   # TF : bord du tracé ; courbe : son axe
+        for i, (v, y) in enumerate(vals):
+            edge = tf and i in (0, len(vals) - 1)
+            if not edge and min(abs(y - self.y0), abs(y - self.y1)) * ppu < 12:
+                continue
+            tk = pg.PlotDataItem(list(x_tick), [y, y], pen=pg.mkPen((200, 205, 230, 120), width=1))
+            sv.addItem(tk)
+            self.sitems.append(tk)
+            s_ = f"{v:.3g}" if tf else f"{v / k:g}"
+            if tf and i == len(vals) - 1:
+                s_ += " Hz"
+            anchor = (0, 0.15) if tf and i == len(vals) - 1 else (0, 0.85) if edge else (0, 0.5)
+            t = pg.TextItem(s_, color=ink("#a9b1d6" if edge else "#7f88b5"), anchor=anchor)
+            t.setFont(f)
+            t.setPos(x_txt, y)
+            sv.addItem(t)
+            self.sitems.append(t)
 
     def label(self):
         r = self.row

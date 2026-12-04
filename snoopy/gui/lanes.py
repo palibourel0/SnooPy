@@ -143,7 +143,7 @@ def _has_twin(ctx, lane):
 def build_menu(ctx, lanes, parent=None, view=None) -> QMenu:
     """Menu des voies sélectionnées (clic droit, et menu « Channels » du haut)."""
     from .groups import fill_group_menu
-    from .process import fill_display_menu, fill_process_menu
+    from .process import fill_display_menu, fill_process_menu, fill_rate_menu
     m = QMenu(parent)
     n = len(lanes)
     if n == 0:
@@ -160,6 +160,8 @@ def build_menu(ctx, lanes, parent=None, view=None) -> QMenu:
         m.addAction(tr("Séparer les traces"), lambda: split(ctx, lanes[0]))
     m.addSeparator()
     d = fill_display_menu(m.addMenu(tr("Affichage")), ctx, lanes, parent, view)
+    if n >= 2:
+        d.addAction(tr("Superposer sur un même axe"), lambda: overlay(ctx, lanes))
     d.addSeparator()
     c = d.addMenu(_swatch(lanes[0].color), tr("Couleur"))
     fill_color_menu(c, ctx, lanes, parent)
@@ -174,10 +176,13 @@ def build_menu(ctx, lanes, parent=None, view=None) -> QMenu:
     m.addSeparator()
     from .filterbank import FilterChainDialog
     m.addAction(tr("Chaîne de prétraitement…"), lambda: FilterChainDialog(ctx, lanes, parent).exec())
-    from .process import fill_combine_menu
+    from .process import fill_accel_menu, fill_combine_menu
     if n >= 2:
         fill_combine_menu(m.addMenu(tr("Combiner")), ctx, lanes)
+    if n == 3:
+        fill_accel_menu(m.addMenu(tr("Angles / activité (X, Y, Z)")), ctx, lanes)
     fill_process_menu(m.addMenu(tr("Spectral")), ctx, lanes, parent)
+    fill_rate_menu(m.addMenu(tr("Taux")), ctx, lanes, parent)
     m.addSeparator()
     m.addAction(tr("Désélectionner") + "\tEsc", lambda: ctx.set_selected([]))
     return m
