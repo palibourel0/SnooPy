@@ -397,10 +397,11 @@ def ygrid_color(where: str) -> str:
     return v if v in ("auto", "black", "white") else "auto"
 
 
-def ygrid_pen(where: str):
-    """Stylo pointillé de la sous-grille Y : discret par défaut, noir ou blanc bien visibles."""
+def ygrid_pen(where: str, tf: bool = False):
+    """Stylo pointillé de la sous-grille Y : discret par défaut, noir ou blanc bien visibles.
+    Sur une image temps-fréquence (tf), le réglage discret serait invisible : blanc translucide."""
     import pyqtgraph as pg
     from PySide6.QtCore import Qt
     rgba = {"black": (0, 0, 0, 170), "white": (255, 255, 255, 170)}.get(
-        ygrid_color(where), (200, 205, 230, 60) if where == "nav" else (122, 130, 170, 45))
+        ygrid_color(where), (255, 255, 255, 120) if tf else (200, 205, 230, 60) if where == "nav" else (122, 130, 170, 45))
     return pg.mkPen(rgba, width=1, style=Qt.DashLine)

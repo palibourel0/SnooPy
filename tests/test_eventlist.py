@@ -176,3 +176,21 @@ def test_remove_items_one_undo_step(sc):
     sc.undo()
     assert len(art.events) == n_art and len(mk.markers) == n_mk
     assert [x.start for x in art.events] == sorted(x.start for x in art.events)
+
+
+def test_ctrl_key_scores_whole_window(sc):
+    """Ctrl+Maj + touche d'un état : toutes les époques de la fenêtre affichée, une étape d'annulation,
+    la vue ne bouge pas ; Ctrl+Maj + touche d'une piste d'événements : rien."""
+    hyp = sc.ctx.rec.tracks[0]
+    if len(hyp.values) == 0:
+        hyp.values = np.zeros(int(1000 / hyp.epoch * hyp.rate * hyp.epoch), dtype=np.int16)
+    sc.set_active(hyp) if hasattr(sc, "set_active") else setattr(sc, "active", hyp)
+    sc.auto_advance = True
+    e = hyp.epoch
+    sc.ctx.set_view(10 * e, 14 * e)
+    assert sc.press("2", window=True)
+    assert [hyp.value_at((k + 0.5) * e) for k in range(9, 15)] == [0, 2, 2, 2, 2, 0]
+    assert (sc.ctx.t0, sc.ctx.t1) == (10 * e, 14 * e)               # la vue ne bouge pas
+    sc.undo()
+    assert all(hyp.value_at((k + 0.5) * e) == 0 for k in range(10, 14))
+    assert not sc.press("a", window=True)                           # piste d'événements : ignoré
