@@ -819,13 +819,21 @@ class Scoring(QObject):
     def delete_track(self, track, parent=None):
         if track is None:
             return
-        r = QMessageBox.question(parent, tr("Retirer la piste"),
-                                 f"{tr('Retirer la piste')} « {track.name} » ?\n"
-                                 f"{tr('À l enregistrement, ses fichiers sont rangés dans Events/Deleted (récupérables).')}")
-        if r != QMessageBox.Yes:
+        box = QMessageBox(QMessageBox.Question, tr("Retirer la piste"),
+                          f"{tr('Retirer la piste')} « {track.name} » ?\n"
+                          f"{tr('À l enregistrement, ses fichiers sont rangés dans Events/Deleted (récupérables).')}",
+                          QMessageBox.Yes | QMessageBox.No, parent)
+        comp = density_companions(self.ctx.rec, track)
+        if comp:
+            box.setCheckBox(QCheckBox(tr("Retirer aussi son hypnodensité") + " : "
+                                      + ", ".join(f"« {t.name} »" for t in comp)))
+            box.checkBox().setChecked(True)
+        if box.exec() != QMessageBox.Yes:
             return
-        self.ctx.rec.tracks.remove(track)
-        self.ctx.rec._retired = getattr(self.ctx.rec, "_retired", []) + [track]
+        gone = [track] + (comp if comp and box.checkBox().isChecked() else [])
+        for t in gone:
+            self.ctx.rec.tracks.remove(t)
+        self.ctx.rec._retired = getattr(self.ctx.rec, "_retired", []) + gone
         self.ctx.rec._tracks_meta_changed = True
         self.ctx.tracksChanged.emit()
         self.set_active(next((t for t in self.tracks if t.kind == "Epoch"), self.tracks[0] if self.tracks else None))
@@ -922,6 +930,18 @@ class Scoring(QObject):
     def save_tracks(self):
         from ..io.exp import save_tracks
         return save_tracks(self.ctx.rec) if self.ctx.rec is not None else 0
+
+
+def density_companions(rec, track) -> list:
+    """Pistes d'hypnodensité créées avec l'hypnogramme `track` : « nom (hypnodensity) » (et
+    « Automatic hypnodensity » pour « Automatic hypnogram »), éventuellement suivi de « 2 », « 3 »…"""
+    import re
+    if getattr(track, "density", None) is not None:
+        return []
+    bases = [f"{track.name} (hypnodensity)"] + (["Automatic hypnodensity"] if track.name == "Automatic hypnogram" else [])
+    pat = re.compile("(?:" + "|".join(re.escape(b) for b in bases) + r")(?: \d+)?")
+    return [t for t in rec.tracks if t is not track and getattr(t, "density", None) is not None
+            and pat.fullmatch(t.name)]
 
 
 def toggle_active(scoring, track, on, parent=None) -> bool:

@@ -599,7 +599,8 @@ animals **second by second**.
      log-log line over 20–40 Hz); theta peak (6–9 Hz: height above the 2–15 Hz background,
      and frequency), theta / delta ratio; delta, theta and fast (20–45 Hz) power on the
      exact second.
-   - **EMG**: log power in five bands from 20 to 45 Hz, amplitude (RMS above 20 Hz),
+   - **EMG**: log power in five bands from 20 to 45 Hz, amplitude (RMS above 10 Hz;
+     20 Hz for models learnt before this setting),
      **twitch** index (ratio between the 95th percentile and the median of the amplitude
      over 250-ms slices), amplitude on the exact second, and **relative EMG**: its level
      minus its median over ±2.5 min (tone depends on posture; what matters is the change,
@@ -683,7 +684,7 @@ states, micro-arousals are counted as events.
    - **EEG** (mean of the chosen channels, log power): delta 1–4 Hz, theta 6–9 Hz, sigma
      10–15 Hz (spindles), beta 16–30 Hz, gamma 30–45 Hz, total power, detailed spectrum in
      2-Hz bands from 1 to 45 Hz, 1/f slope (20–45 Hz);
-   - **EMG**: amplitude (RMS above 20 Hz) over the 0.25 s;
+   - **EMG**: amplitude (RMS above 10 Hz) over the 0.25 s;
    - **movement**: norm of the accelerometer filtered above 1 Hz (without gravity, thus
      without posture) over the 0.25 s.
 
@@ -762,6 +763,146 @@ gyroscope (taken from the AccMagnCalibration tool of SlipAnalysis).
 recordings. **Apply to open recording** creates calibrated channels "… cal" (derived
 channels: the data files are not modified).
 
+### 10.7 Unsupervised scoring
+**Tools ▸ Unsupervised scoring…**: discovers the states **without manual scoring or
+thresholds**, from all useful channels (several EEG, EMG, accelerometer, magnetometer, pulse,
+temperature, position…). Works for rodents as well as humans or other species: no named
+frequency band (delta, theta…), no ratio and no species-specific duration is imposed;
+everything that depends on the species is a setting. Approach inspired by Nyx (BoccaraLab),
+rewritten and extended to multimodal measures.
+
+**The window**
+
+- **Channels**: the **role** of each channel: EEG, EMG, Acc X / Y / Z, Mag X / Y / Z, PPG
+  (pulse), Other (temperature, position, speed…), or "—" (ignored). The role is guessed from
+  the name and remembered. To give the same role to several channels (16 EEG): select them
+  (Shift / Ctrl + click), then pick the role on one of them.
+- **Settings**:
+  - *Preset* (Rodent, Human): suggested state names and **starting values** of the settings
+    below; each preset keeps its own values.
+  - *Window / step*: analysis duration and resolution of the result (2 s / 1 s rodent,
+    4 s / 2 s human).
+  - *Reduction*: **PCA** (default) or **UMAP** (if `umap-learn` is installed).
+  - *Clusters*: **fixed** number, or **automatic** (BIC criterion, up to a maximum).
+  - *HMM smoothing*, *Temporal context* and its durations (short / long), *State
+    continuity*, modality *Weights*, *EMG high-pass*, *Expected pulse*, *Pulse window*,
+    *UMAP: neighbors / min. distance*: see "How it works".
+  - *Resample all channels* (unchecked by default): see below.
+  - *Remove sustained activity from the clustering*: see below.
+- **Step-by-step computation**: **1 · Measures** (the longest), **2 · Reduction**,
+  **3 · Clustering**, or **Compute all**. Each step keeps its settings and is only redone
+  when they change: switching from PCA to UMAP does not recompute the measures; changing the
+  number of clusters only redoes step 3 (under a second). A line shows the state of each step
+  (✓, *to redo*, —).
+- **Cloud** (right): each point is a time step, placed on the first two dimensions of the
+  reduction; a click goes to that time in the signals. **Colors** menu: *Clusters*,
+  *Hypnogram: <track>* (state colour of an existing hypnogram, grey = not scored) or
+  *Variable: <measure>* (gradient from the 5th to the 95th percentile). After step 2, the
+  cloud is shown **before clustering**: colouring it by a hypnogram shows at once whether the
+  reduction separates the states.
+- **Plot next to the cloud**: the mean **EEG spectrum**, or the **distribution of a
+  measure** (tone, pulse, movement, posture, EEG power and SEF90…) as a **violin** (density),
+  **all points** (small, transparent, at most 1500 per group) and a **box** (quartiles,
+  whiskers 5th–95th percentile, thick line = median). Groups: *Clusters*, *States (merged)*
+  or the states of an existing hypnogram. Tone, movement and rotation use a log scale.
+- **Cluster table**: colour, number, % of time, mean episode, majority state of the hypnogram
+  chosen in *Colors* (e.g. "SWS 59 %, PS 41 %": a mixed cluster), and the **state** to
+  assign. A name is suggested; giving the **same name** to several clusters merges them into
+  one state.
+- **Create the track**: two **new** tracks, *Unsupervised hypnogram* and its hypnodensity;
+  state colours and keys are taken from an existing track with the same states. Nothing is
+  overwritten.
+- **Save… / Load…**: the result (cloud, clusters, names, settings, reduction) in a
+  `<recording>_unsupervised.npz` file (format: `docs/FORMAT.md`). After loading, the
+  clustering can be redone without recomputation; the measures themselves are not saved (too
+  large). Closing and reopening the window on the same recording also keeps its result.
+
+**How it works**
+
+1. **Signals, at their original rate.** Each channel is processed at **its own sampling
+   rate**; windows are placed on time (no drift for a non-integer rate, e.g. 1017.25 Hz).
+   Option *Resample all channels*: all brought to a common rate (anti-aliasing filter);
+   faster, but everything above half that rate is lost (notably the EMG).
+2. **One step = one window.** For each step (1 s rodent, 2 s human), the measures are
+   computed over a window (2 s / 4 s) centred on that step.
+3. **Measures of each step:**
+   - **EEG, each channel**: log power in **1-Hz bands from 0.5 to 45 Hz** (multitaper,
+     3 tapers); **1/f slope** (log-log line over 20–40 Hz); **spectral entropy**; **SEF90**
+     (frequency below which 90 % of the power lies); **Hjorth** (activity = variance,
+     mobility in Hz, complexity); **line length** and **zero crossings** per second;
+     **skewness** and **kurtosis**; **permutation entropy** (order 3, delay ≈ 1/128 s). No
+     named band and no ratio.
+   - **Between EEG channels** (up to 16): **coherence** of each pair in **one-octave** bands
+     (0.5–1, 1–2, 2–4, 4–8, 8–16, 16–32, 32–45 Hz). If the channels do not share the same
+     rate, the coherence (and only it) is computed after bringing them to the lowest one.
+   - **EMG**: **high-pass** filter (4th-order Butterworth, zero phase, **10 Hz** by default,
+     adjustable), then **tone = RMS** over the window; log power in **octaves** from the
+     high-pass up to half the rate (at most 1 kHz); **bursts** (twitches: 95th percentile /
+     median of the RMS over 250-ms slices).
+   - **Accelerometer** (X, Y, Z): gravity = 2-s moving average; **movement** = norm of the
+     rest (VeDBA): mean, variability, 90th percentile; **posture** = direction of gravity:
+     **elevation (pitch)** and **bank (roll)**, same formulas and sign as *Signals ▸
+     Accelerometer*.
+   - **Magnetometer** (X, Y, Z): rotation speed of the field (°/s): mean and variability.
+   - **PPG**: filtered in the *Expected pulse* range, over the *Pulse window* centred on the
+     step: **heart rate** (spectral peak, bpm), **regularity** (share of the power around
+     the peak), **amplitude**.
+   - **Other channels** (temperature, position…): **mean** and variability, at their
+     original rate (even very slow).
+4. **Normalisation**: each measure is centred on its median and divided by its interquartile
+   range (robust to artefacts); extreme values are bounded.
+5. **Balance of modalities**: the measures of each channel (block) are summarised by a PCA
+   (90 % of the variance, at most 12 components). Each **modality** (EEG, coherence, EMG,
+   movement, posture, rotation, pulse, other) weighs according to its **weight** (adjustable,
+   0 = ignored), whatever its number of channels: 16 EEG do not drown the EMG.
+6. **Continuity**: each component is weighted by its autocorrelation at the *State
+   continuity* lag (5 s by default): a measure that only varies randomly from one step to
+   the next (noise) weighs little, a measure that follows the states weighs fully. No
+   threshold; 0 = no weighting. Set it to about the shortest episode.
+7. **Temporal context** (option): the values of each step are joined by their **moving
+   averages** over ± the short and ± the long context (5 s and 30 s by default; 0 = none).
+   Each point "remembers" its neighbours: cleaner cloud, slow states (quiet wake,
+   drowsiness) better separated; in return, brief events (micro-arousals) are diluted. Not
+   to be confused with HMM smoothing (step 10), which acts after the clustering.
+8. **Reduction**:
+   - **PCA** (default): linear projection on 8 dimensions (for the clustering); the cloud
+     shows the first 2. Fast, reproducible, interpretable.
+   - **UMAP**: non-linear projection (8 dimensions for the clustering, 2 for the cloud),
+     learnt on at most 30,000 steps then applied to all; *neighbors* (local ↔ global
+     structure, 30) and *min. distance* (0 = tight groups). Often separates the states
+     better, but slower and its axes cannot be read directly: colouring the cloud by a
+     variable shows what each region carries.
+9. **Clustering**: **Gaussian mixture** (full covariances) on the reduction. Fixed number
+   of clusters, or chosen by **BIC** (smallest BIC between 2 and the maximum). BIC tends to
+   suggest more clusters than states: this is intended, they are merged by their names.
+10. **Hypnodensity**: for each step, probability of each cluster ∝ exp(−d²/2), *d* =
+    **Mahalanobis distance** to the cluster centre (takes its shape and spread into
+    account), normalised. **HMM smoothing** (option): transitions between clusters are
+    **counted on the recording itself** (none is forbidden), then the forward-backward
+    algorithm corrects isolated changes; 0 = no smoothing.
+11. **Suggested names**: clusters are numbered from the most "awake" to the least awake
+    (tone and movement). Names are suggested by **ranking** the clusters (never by a
+    threshold) on tone, movement, EEG power and SEF90: the most active = wake; lowest tone
+    with fast, low-amplitude EEG = PS / R; largest, slowest EEG = SWS / N3; etc. An extra
+    cluster gets the name of the nearest named cluster. **This is a suggestion**: check it
+    with the cloud, the distributions and, if possible, a manual hypnogram.
+12. **Sustained activity** (option): from a movement event track (*Tools ▸ Activity
+    detection*), each movement is widened (*Widen each movement by*), then periods of at
+    least *Active period of at least* become a separate state (AW by default), **removed
+    from the clustering**: the clusters only describe quiet periods. Durations only, no
+    threshold on a signal.
+
+**Tips**
+
+- Start with **PCA**, colour the cloud by a manual hypnogram if one exists, then try
+  **UMAP** (step 2 only).
+- A cluster whose majority state is shared ("SWS 50 %, PS 50 %"): increase the number of
+  clusters; two clusters of the same state: give them the same name.
+- Species with short states: reduce *Continuity* and the *Context*; very short episodes
+  wanted: uncheck the *Context* and keep a weak HMM smoothing.
+- With high-rate channels (EMG, ephys at 1–20 kHz), step 1 is long but only done once;
+  *Resample* speeds it up at the cost of the high frequencies.
+
 ## 11. Generating a video
 **Tools ▸ Generate video…** (equivalent of SlipAnalysis VideoGeneration):
 
@@ -791,7 +932,7 @@ computer; to take them along, export / import the presets (`.psfilters`, `.pssta
 
 ### Plugins
 Imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), tools (automatic scoring,
-micro-arousals, artefacts, IMU calibration, video generation) and analyses (states
+unsupervised scoring, micro-arousals, artefacts, IMU calibration, video generation) and analyses (states
 quantification, state spectra) are **plugins**: modules that add their entries to the
 *File*, *Signals*, *Scoring ▸ Import / Export*, *Analysis* and *Tools* menus, or a panel.
 **Tools ▸ Plugins…** lists them with their **type** (*Import*, *Export*, *Channel

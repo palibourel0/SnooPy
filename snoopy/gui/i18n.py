@@ -923,6 +923,7 @@ EN = {
     "Durée d'époque…": "Epoch length…", "Durée d’époque (s), multiple de": "Epoch length (s), multiple of",
     "La durée doit être un multiple de": "The length must be a multiple of",
     "Retirer la piste": "Remove track", "Retirer la piste…": "Remove track…",
+    "Retirer aussi son hypnodensité": "Also remove its hypnodensity",
     "Ses fichiers restent sur le disque.": "Its files stay on disk.",
     "Renommer, durée d'époque, retirer…": "Rename, epoch length, remove…",
     # aide

@@ -34,10 +34,17 @@ DEFAULT_RULES = {
     "qw": "learnt",        # éveil calme : appris (4 états) / "activity" : 3 états + piste d'activité
     "qw_epoch_s": 5.0,     # s : époque de la règle (comparaisons ISIKOU : 5 s)
     "qw_active_s": 1.0,    # s : mouvement minimal dans l'époque pour un éveil ACTIF
+    "emg_hp": 10.0,        # Hz : passe-haut de l'EMG (tonus musculaire)
 }
+EMG_HP_LEGACY = 20.0       # Hz : modèles appris avant le réglage (ils gardent leur passe-haut)
 QW_MODES = ("learnt", "activity")
 # fixées à l'apprentissage : un modèle chargé garde les siennes
-FIXED_RULES = ("win", "n_trees", "norm", "qw", "activity_smooth_s")
+FIXED_RULES = ("win", "n_trees", "norm", "qw", "activity_smooth_s", "emg_hp")
+
+
+def emg_hp_of(rules) -> float:
+    """Passe-haut EMG d'un modèle / de réglages (absent : modèle ancien, 20 Hz)."""
+    return float(rules.get("emg_hp", EMG_HP_LEGACY))
 
 
 def norm_of(rules) -> str:

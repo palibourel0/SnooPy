@@ -68,7 +68,8 @@ def _read_common(ch, s0_sec, s1_sec):
 
 # ---------------------------------------------------------------------------
 # descripteurs bruts (avant normalisation)
-def raw_features(rec, win=2.0, step=1.0, origin=0.0, block_h=1.0, progress=None, chans=None, cancel=None):
+def raw_features(rec, win=2.0, step=1.0, origin=0.0, block_h=1.0, progress=None, chans=None, cancel=None,
+                 emg_hp=10.0):
     """Descripteurs sur une fenêtre glissante : fenêtre de `win` s (résolution spectrale),
     une décision tous les `step` s (résolution du scorage, 1 s par défaut). La décision k
     est centrée sur la seconde [origin + k·step, origin + (k+1)·step).
@@ -87,7 +88,7 @@ def raw_features(rec, win=2.0, step=1.0, origin=0.0, block_h=1.0, progress=None,
     emg_bins = [(f >= a_) & (f < b_) for a_, b_ in EMG_BANDS]
     am = (f >= APER_RANGE[0]) & (f <= APER_RANGE[1])
     lf = np.log10(f[am])
-    sos_hp_emg = ss.butter(4, 20.0, "highpass", fs=FS_COMMON, output="sos")
+    sos_hp_emg = ss.butter(4, float(emg_hp), "highpass", fs=FS_COMMON, output="sos")   # tonus musculaire
     sos_lp_acc = ss.butter(2, 0.5, "lowpass", fs=FS_COMMON, output="sos")
     sos_hp_acc = ss.butter(2, 1.0, "highpass", fs=FS_COMMON, output="sos")
     per_block = max(1, int(block_h * 3600 // step))
@@ -281,9 +282,9 @@ def finish_features(F, names, step=1.0, emg_ref_s=300.0, ctx_s=15.0, norm="inact
     return np.nan_to_num(out).astype(np.float32), out_names
 
 
-def features(rec, win=2.0, step=1.0, origin=0.0, progress=None, chans=None, cancel=None, norm="inactive",
+def features(rec, win=2.0, step=1.0, origin=0.0, progress=None, chans=None, cancel=None, norm="inactive", emg_hp=10.0,
              ref=None):
-    F, names = raw_features(rec, win, step, origin, progress=progress, chans=chans, cancel=cancel)
+    F, names = raw_features(rec, win, step, origin, progress=progress, chans=chans, cancel=cancel, emg_hp=emg_hp)
     return finish_features(F, names, step, norm=norm, ref=ref)
 
 

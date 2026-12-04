@@ -165,6 +165,23 @@ Les champs des `# state` (code, libellé, touche, couleur, description, catégor
 Un fichier n'est jamais écrasé par une nouvelle piste (suffixe `_2`, `_v2`…). Une piste
 retirée part dans `Events/Deleted/` à l'enregistrement.
 
+## Résultat du scorage non supervisé (`*_unsupervised.npz`)
+
+Écrit seulement sur demande (bouton « Enregistrer… » de la fenêtre), dans un fichier nouveau
+(nom proposé : `<enregistrement>_unsupervised.npz`, suffixe `_2`… s'il existe). Archive NumPy
+compressée, sans objet Python (`allow_pickle=False`) :
+
+* `header` : texte JSON, `{version, step, origin, profile_keys, interp_keys, order_note, meta}` ;
+  `meta` = réglages (rôle de chaque voie par nom, préréglage, fenêtre, pas, méthode, nombre de
+  clusters, poids, activité soutenue, nom de la piste) et `names` (état choisi pour chaque cluster).
+* `labels` (n) cluster de chaque pas (`-1` activité soutenue, `-2` non classé) ; `proba` (n × k)
+  hypnodensité des clusters ; `Z2` (n × 2) nuage UMAP ; `active` (n) ; `bic_k`, `bic_v` ;
+  `profiles` (mesures × k) ; `interp` (mesures × n, mesures lisibles par pas) ; `spectra`
+  (k × bandes, option) ; `Z` (n × 8, float32) réduction utilisée pour le clustering et `mask` (n) pas
+  classés (option : refaire le clustering sans recalcul après chargement). Les mesures elles-mêmes
+  ne sont pas enregistrées (trop volumineuses). Le pas `i` couvre `[origin + i·step, origin + (i+1)·step)` (s depuis le
+  début de l'enregistrement).
+
 ## Imports et anciens fichiers
 
 * `.exp` v1 (SlipAnalysis) : lu, jamais modifié ; l'enregistrement propose un `.exp` v3 à côté.

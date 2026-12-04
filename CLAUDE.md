@@ -113,6 +113,46 @@ mettre à jour. Quand il le demande :
   distribution, écart-type de son flanc gauche) + sensibilité, ou seuil à la main sur la
   distribution affichée ; une piste par seuil ; UN seul type d'événement « Movement », veille ou
   sommeil (pas d'hypnogramme dans l'outil : l'utilisateur regarde ensuite où ils tombent).
+- **Scorage non supervisé** (plugin `snoopy/plugins/unsupervised/`, Outils ▸ Scorage non supervisé ;
+  décidé le 2026-12-04, inspiré de Nyx/BoccaraLab mais réécrit) : AUCUN seuil, aucun scorage manuel ;
+  polyvalent rongeur / humain (préréglages : fenêtre, pas, plage du pouls, noms d'états).
+  Voies par RÔLE choisi dans la fenêtre (deviné d'après le nom) : PLUSIEURS EEG (mesures par voie :
+  log-spectre 1 Hz, pente 1/f, entropie spectrale, SEF90, Hjorth, longueur de
+  ligne, passages à zéro, asymétrie, aplatissement, entropie de permutation ; cohérence par OCTAVE entre
+  paires, ≤ 16 voies ; AUCUN ratio ni bande nommée delta / thêta / sigma : propres à l'espèce, refusés
+  par l'utilisateur), EMG, accéléromètre (VeDBA, posture), magnétomètre (rotation), PPG (pouls,
+  régularité, amplitude), autres (température, position : moyenne, variabilité). Chaque MODALITÉ pèse
+  autant (poids réglables) ; z-score robuste ; ACP par bloc (90 %) ; composantes pondérées par leur
+  autocorrélation à 5 s (bruit atténué, critère non supervisé) ; contexte ±5 s / ±30 s ; UMAP (umap-learn,
+  dans environment.yml ; ACP seule en repli) ; mélange de gaussiennes, k par BIC ou fixé ; hypnodensité
+  = exp(−d²/2) normalisé, d = distance de MAHALANOBIS aux centroïdes ; lissage HMM optionnel
+  (transitions comptées sur l'enregistrement, aucune interdite). Option : activité SOUTENUE d'après une
+  piste d'activité choisie (mouvements élargis, périodes d'au moins N s : durées, pas de seuil) = état à
+  part (AW par défaut), retirée du clustering. Noms proposés par CLASSEMENT des profils, clusters en
+  trop = nom du plus proche ; l'utilisateur confirme / regroupe. Sortie : NOUVELLES pistes « Unsupervised
+  hypnogram » + hypnodensité, couleurs reprises des états existants de même nom. Noms proposés
+  d'après tonus, mouvement, puissance et SEF90 de l'EEG (rangs). Fenêtre gardée à la réouverture
+  (même enregistrement) ; résultat enregistrable / rechargeable (`*_unsupervised.npz`, voir FORMAT.md) ;
+  nuage coloré par cluster, par un hypnogramme existant (+ colonne état majoritaire) ou par une
+  variable lisible (projection des variables : UMAP n'a pas de « chargements » comme l'ACP) ; bilan
+  par cluster et par ÉTAT après regroupement (médianes : tonus, pouls, mouvement, posture, EEG…).
+  Graphe à droite du nuage : spectre EEG ou DISTRIBUTION d'une mesure (violon + boîte +
+  tous les points en nuage « sina », ≤ 1500 par groupe) par cluster, par état regroupé ou par état d'un
+  hypnogramme existant. Retirer un hypnogramme propose de retirer aussi son hypnodensité (case cochée).
+  Calcul PAR ÉTAPES (boutons 1 · Mesures, 2 · Réduction, 3 · Clustering, « Tout calculer ») : chaque
+  étape garde ses réglages et n'est refaite que s'ils changent (ACP ↔ UMAP ou k changé : mesures non
+  recalculées) ; la réduction s'affiche avant clustering (nuage gris ou coloré par hypnogramme /
+  variable). Mesures en mémoire seulement ; Z + masque dans le .npz (re-clustering après chargement).
+  AUCUNE échelle de temps imposée (plusieurs espèces) : contexte court / long, continuité (décalage de
+  l'autocorrélation), pouls attendu, fenêtre du pouls, voisins et distance min. d'UMAP réglables dans la
+  fenêtre ; job.PRESETS ne donne que des valeurs de départ ; chaque préréglage garde SES valeurs.
+  Réduction par défaut : ACP (UMAP en option, mémorisé). Voies traitées à LEUR fréquence (fenêtres
+  placées sur le temps) ; rééchantillonnage commun = option décochée. Passe-haut EMG 10 Hz PARTOUT
+  (non supervisé : réglable ; micro-éveils ; scorage automatique : `emg_hp` dans les règles du modèle,
+  les modèles appris avant gardent 20 Hz). Tableau des clusters réduit à la réassignation (pas de
+  valeurs) ; distributions en graphe. Manuel § 10.7.
+  Posture : mêmes angles, même signe et mêmes noms (élévation / pitch, inclinaison latérale / roll /
+  bank) que Signaux ▸ Accéléromètre (snoopy/core/derived.py).
 - **Édition des hypnogrammes** (CŒUR, pas un plugin : `snoopy/scoring/hypnoedit.py` +
   `snoopy/gui/hypnoedit.py`, sous-menu Scorage ▸ Édition des hypnogrammes) : réassigner /
   fusionner des états (nouvel état possible), boucher les trous (état non scoré, durée max,
