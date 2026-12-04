@@ -656,8 +656,8 @@ class RowRenderer:
         d = max(1.0, self.nav.ctx.rec.duration)
         ys = np.repeat([y for _v, y in vals], 2)
         xs = np.tile([0.0, d], len(vals))
-        it = pg.PlotCurveItem(xs, ys, connect="pairs",
-                              pen=pg.mkPen((200, 205, 230, 60), width=1, style=Qt.DashLine))
+        from .display import ygrid_pen
+        it = pg.PlotCurveItem(xs, ys, connect="pairs", pen=ygrid_pen("nav"))   # Options ▸ Navigateur
         self._add(it, 4)
 
     def y_ticks(self):

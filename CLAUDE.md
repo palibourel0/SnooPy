@@ -137,18 +137,18 @@ mettre à jour. Quand il le demande :
   choix de vue : par voie (`Lane.amp_unit` : auto / µ / m / aucun / k), sinon défaut de l'unité
   (Options ▸ Affichage ▸ Préfixe par unité : V µ, T µ, g aucun, autres auto). Unités sans préfixe
   (°C, %, °, dB, /min…) et voies SANS unité : valeur telle quelle (jamais de préfixe deviné).
-- **Menu Signaux = traitements seulement** (prétraitement, spectral, taux, combiner, angles).
-  Affichage : menu Vue (groupes d'affichage, sous-grilles Y, échelle auto) et clic droit ▸
-  Affichage (superposer…) ; Power spectrum : menu Analyse. Échelle automatique : fenêtre affichée,
+- **Affichage** : clic droit ▸ Affichage (superposer…), menu Vue (voir « Menus épurés »).
+  Échelle automatique : fenêtre affichée,
   min − 5 % / max + 5 % de l'étendue. Sous-grille Y (voies / navigateur, menu Vue) : valeurs
-  rondes ; navigateur : valeurs à droite, Hz du TF à gauche. Pas d'accélération OpenGL (retirée).
+  rondes ; navigateur : valeurs à droite, Hz du TF à gauche ; couleur discrète / noire / blanche
+  (Options ▸ Affichage et ▸ Navigateur). Pas d'accélération OpenGL (retirée).
 - **Menus épurés** (2026-12-04, contenu dicté par l'utilisateur) : Fichier = Ouvrir, Fermer, Importer
   des signaux ▸ (importeurs), Importer des vidéos, Récents, Informations, Layout ▸ (Enregistrer,
   Charger, Récents), Options, Quitter (conversion v1 : proposée à l'ouverture ; pas d'« Enregistrer
   l'affichage » : vue mémorisée à la fermeture). Vue = Panneaux ▸ (afficher / masquer), Clip,
   sous-grilles Y, Affichage du temps, Échelle automatique, Afficher toutes les voies, rien d'autre.
   Signaux = Liste des traitements (banque + chaîne de CHAQUE voie, voie choisie dans la liste :
-  `FilterChainDialog(browse=True)`), Définition des bandes, Gestionnaire des groupes d'affichage
+  `FilterChainDialog(browse=True)`), Définition des bandes, Gestionnaire de groupes
   (+ actions des plugins s'il y en a) ; les traitements d'une voie : clic droit sur la voie.
   Scorage = Pistes actives, Gestionnaire des pistes, Définitions des événements, Édition des
   hypnogrammes (UNE entrée : la fenêtre à onglets), Importer ▸, Exporter ▸, Liste des événements,

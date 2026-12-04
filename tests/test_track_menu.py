@@ -252,3 +252,27 @@ def _make_rec_v3(tmp_path):
         save_exp(rec, rec.path, save_tracks=False)
         rec = load_exp(rec.path)
     return rec
+
+
+def test_ygrid_color_setting():
+    """Couleur de la sous-grille Y (Options) : auto / noire / blanche, voies et navigateur."""
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from PySide6.QtCore import QSettings
+    from snoopy.gui.display import ygrid_color, ygrid_pen
+    st = QSettings("SnooPy", "SnooPy")
+    keys = ("ygrid/trace_color", "nav/ygrid_color")
+    saved = {k: st.value(k) for k in keys}
+    try:
+        for k in keys:
+            st.remove(k)
+        assert ygrid_color("trace") == "auto" and ygrid_color("nav") == "auto"
+        st.setValue("ygrid/trace_color", "white")
+        st.setValue("nav/ygrid_color", "black")
+        assert ygrid_pen("trace").color().getRgb()[:3] == (255, 255, 255)
+        assert ygrid_pen("nav").color().getRgb()[:3] == (0, 0, 0)
+        st.setValue("nav/ygrid_color", "rouge")
+        assert ygrid_color("nav") == "auto"
+    finally:
+        for k, v in saved.items():
+            st.remove(k) if v is None else st.setValue(k, v)

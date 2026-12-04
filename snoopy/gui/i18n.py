@@ -587,7 +587,10 @@ EN = {
     "Préfixe d'affichage par défaut de chaque unité. Une voie peut avoir le sien : clic droit ▸ Unité. °C, %, ° … s'affichent sans préfixe ; une voie sans unité, le nombre seul.":
         "Default display prefix of each unit. A channel can have its own: right-click ▸ Unit. °C, %, ° … are shown without prefix; a channel without unit, the bare number.",
     "Importer des signaux": "Import signals", "Importer des vidéos…": "Import videos…",
-    "Panneaux": "Panels", "Édition des hypnogrammes…": "Hypnogram editing…",
+    "Panneaux": "Panels", "Couleur de la sous-grille Y": "Y sub-grid color",
+    "Discrète (thème)": "Subtle (theme)", "Noire": "Black", "Blanche": "White",
+    "Noire ou blanche : visible sur les palettes vives du temps-fréquence (turbo…)":
+        "Black or white: visible on bright time-frequency colormaps (turbo…)", "Édition des hypnogrammes…": "Hypnogram editing…",
     "Liste des traitements": "Processing list", "Liste des traitements…": "Processing list…",
     "Appliquer les changements à": "Apply the changes to",
     "Enregistrer…": "Save…", "Charger…": "Load…",

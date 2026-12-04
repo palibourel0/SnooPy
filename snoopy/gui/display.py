@@ -383,3 +383,24 @@ def ygrid_on(where: str) -> bool:
     from PySide6.QtCore import QSettings
     key = "nav/ygrid" if where == "nav" else f"ygrid/{where}"     # navigateur : options du navigateur
     return QSettings("SnooPy", "SnooPy").value(key, False, type=bool)
+
+
+YGRID_COLORS = (("auto", "Discrète (thème)"), ("black", "Noire"), ("white", "Blanche"))
+
+
+def ygrid_color(where: str) -> str:
+    """Couleur de la sous-grille Y (Options ▸ Affichage / Navigateur) : auto, black, white.
+    Noir ou blanc : lisible sur les palettes vives (turbo…) du temps-fréquence."""
+    from PySide6.QtCore import QSettings
+    key = "nav/ygrid_color" if where == "nav" else f"ygrid/{where}_color"
+    v = QSettings("SnooPy", "SnooPy").value(key, "auto")
+    return v if v in ("auto", "black", "white") else "auto"
+
+
+def ygrid_pen(where: str):
+    """Stylo pointillé de la sous-grille Y : discret par défaut, noir ou blanc bien visibles."""
+    import pyqtgraph as pg
+    from PySide6.QtCore import Qt
+    rgba = {"black": (0, 0, 0, 170), "white": (255, 255, 255, 170)}.get(
+        ygrid_color(where), (200, 205, 230, 60) if where == "nav" else (122, 130, 170, 45))
+    return pg.mkPen(rgba, width=1, style=Qt.DashLine)
