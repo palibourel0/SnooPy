@@ -28,7 +28,7 @@ from .timeaxis import fmt_clock, fmt_day, fmt_day_range, fmt_duration
 from .traceview import TraceView
 from .theme import css, ink
 
-SHORTCUTS = """Molette : défiler · Ctrl+molette : zoom temporel · Maj+molette : amplitude
+SHORTCUTS = """Molette : défiler · Alt+molette : fenêtre suivante / précédente · Ctrl+molette : zoom temporel · Maj+molette : amplitude
 ← / → : époque précédente / suivante · Ctrl+← / → : fenêtre précédente / suivante · Maj+← / → : petit pas
 + / − : durée de fenêtre · ↑ / ↓ : amplitude ×2 / ÷2
 PgUp / PgDn : fichier précédent / suivant · Début / Fin
