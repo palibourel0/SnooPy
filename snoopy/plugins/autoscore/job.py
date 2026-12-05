@@ -53,7 +53,7 @@ def norm_of(rules) -> str:
 def qw_of(rules) -> str:
     """Éveil calme d'un modèle :
     « split » (défaut) : les 4 états appris, puis chaque seconde prédite AW ou QW devient AW si l'animal
-    bouge pendant cette seconde (piste d'activité), QW sinon : À LA SECONDE, aucune époque (décidé le
+    bouge pendant TOUTE cette seconde (mouvement : VeDBA > 0,05 g, ≥ 1 s), QW sinon : À LA SECONDE, aucune époque (décidé le
     2026-12-05 : la règle « ≥ 1 s de mouvement dans l'époque de 5 s » est la convention du scorage manuel
     par époques, appliquée seulement pour la comparaison, voir to_epochs) ; le PS reste appris à part du QW ;
     « learnt » : QW appris comme les autres états, rien de plus ;

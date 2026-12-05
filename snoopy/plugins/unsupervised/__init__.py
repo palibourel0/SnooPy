@@ -28,6 +28,12 @@ class UnsupervisedPlugin(Plugin):
         "Normalisation": "Normalisation", "Notch EEG": "EEG notch", "aucun": "none",
         "Lissage de l'activité": "Activity smoothing", "Pouls attendu (bpm)": "Expected pulse (bpm)",
         "Fréquence commune": "Common rate",
+        "Poids des modalités": "Modality weights", "Mouvement": "Movement", "Pouls": "Pulse",
+        "Autres": "Other", "Poids :": "Weights:",
+        "Poids de chaque modalité dans la réduction (ACP / UMAP) : variance totale de ses mesures ; 0 = ignorée. Posture 0 par défaut : sur les rats, elle coupe le sommeil en îlots (un par position de sommeil) et le sommeil paradoxal n'est plus séparé.":
+            "Weight of each modality in the reduction (PCA / UMAP): total variance of its measures; 0 = "
+            "ignored. Posture 0 by default: in rats it cuts sleep into islands (one per sleeping position) "
+            "and paradoxical sleep is no longer separated.",
         "Noms d'états proposés et plage de pouls de départ (gardée par préréglage)":
             "Suggested state names and starting pulse range (kept per preset)",
         "Lissage temporel (HMM, transitions comptées sur l'enregistrement) ; 0 = aucun. Même réglage que le "

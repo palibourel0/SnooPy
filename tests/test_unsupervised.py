@@ -265,3 +265,23 @@ def test_daily_inactivity_normalisation():
     z1, _ = V.normalize(short, blocks, ref[:8000], step)
     z2, _ = V.normalize(short, blocks, ref[:8000], step, window_s=V.DAY_S)
     assert np.allclose(z1["EEG E"], z2["EEG E"])
+
+
+def test_modality_weights():
+    """Poids des modalités : variance totale = poids ; 0 = modalité ignorée ; posture 0 par défaut."""
+    from snoopy.plugins.unsupervised import model as M
+    rng = np.random.default_rng(3)
+    n = 2000
+    Fz = {"E": rng.normal(size=(n, 4)), "P": rng.normal(size=(n, 2))}
+    blocks = [("E", "eeg", ["a", "b", "c", "d"]), ("P", "posture", ["pitch", "roll"])]
+    mask = np.ones(n, bool)
+    kw = dict(context=False, persist_s=0)
+    assert M.DEFAULT_WEIGHTS["posture"] == 0.0
+    X0 = M.prepare(Fz, blocks, mask, **kw)                                  # défaut : posture ignorée
+    X1 = M.prepare(Fz, blocks, mask, weights={"eeg": 1, "posture": 1}, **kw)
+    X2 = M.prepare(Fz, blocks, mask, weights={"eeg": 2, "posture": 1}, **kw)
+    assert X1.shape[1] == X0.shape[1] + 2
+    assert abs(X0.var(axis=0).sum() - 1.0) < 0.02 and abs(X1.var(axis=0).sum() - 2.0) < 0.05
+    assert abs(X2.var(axis=0).sum() - 3.0) < 0.05
+    with pytest.raises(ValueError):
+        M.prepare(Fz, blocks, mask, weights={"eeg": 0, "posture": 0}, **kw)

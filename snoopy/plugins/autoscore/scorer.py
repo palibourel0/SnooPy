@@ -57,9 +57,11 @@ def _read_common(ch, s0_sec, s1_sec):
     return x[:n] if len(x) >= n else np.pad(x, (0, n - len(x)), mode="edge")
 
 
-def split_wake_activity(path, post, active_s, aw, qw, epoch_s=1.0, min_active_s=1e-6, offset_s=0.0):
+def split_wake_activity(path, post, active_s, aw, qw, epoch_s=1.0, min_active_s=1.0, offset_s=0.0):
     """Éveil séparé par la piste d'activité. Par défaut (scorage) À LA SECONDE : une seconde d'éveil
-    (AW ou QW) devient AW s'il y a du mouvement pendant cette seconde, QW sinon. epoch_s > 1 : par
+    (AW ou QW) devient AW si l'animal bouge pendant TOUTE cette seconde (mouvement = VeDBA > 0,05 g
+    pendant au moins 1 s), QW sinon (décidé le 2026-12-05 par l'utilisateur ; 5 rats : kappa 0,857,
+    QW 0,67, contre 0,853 / 0,59 avec « le moindre mouvement »). epoch_s > 1 : par
     époque (bords à offset_s + k·epoch_s), AW si l'époque contient au moins `min_active_s` s de
     mouvement (essais seulement). active_s : temps de mouvement (s) de chaque seconde.
     Hypnodensité : P(éveil) va entièrement à AW ou à QW selon l'époque. -> (path, post)."""
@@ -72,7 +74,7 @@ def split_wake_activity(path, post, active_s, aw, qw, epoch_s=1.0, min_active_s=
     k = np.floor((np.arange(n) + 0.5 - offset_s) / epoch_s).astype(np.int64)
     k -= k.min() if n else 0
     tot = np.bincount(k, weights=act)
-    active_ep = tot[k] >= min_active_s - 1e-9
+    active_ep = tot[k] >= min_active_s * (1 - 1e-6)
     w = (path == aw) | (path == qw)
     path[w] = np.where(active_ep[w], aw, qw)
     wake = post[:, aw] + post[:, qw]

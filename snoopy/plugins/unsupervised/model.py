@@ -14,6 +14,10 @@ import numpy as np
 from snoopy.core import vigilance as V
 
 MODALITIES = ("eeg", "emg", "movement", "posture", "pulse", "other")
+# poids de chaque modalité (variance totale) ; posture 0 par défaut : décidé le 2026-12-05 (5 rats ISIKOU) :
+# avec la posture, le sommeil se coupe en îlots par position de sommeil et AUCUN cluster n'est du PS
+# (sensibilité 0) ; sans elle (UMAP), PS 0,73–0,92 et kappa +0,08 à +0,15
+DEFAULT_WEIGHTS = {"eeg": 1.0, "emg": 1.0, "movement": 1.0, "posture": 0.0, "pulse": 1.0, "other": 1.0}
 CONTEXT_S = V.CTX_S                     # s : moyennes glissantes (contexte temporel), communes au supervisé
 UMAP_NEIGHBORS, UMAP_MIN_DIST = 30, 0.0
 
@@ -66,10 +70,13 @@ def persistence(Y, step=1.0, lag_s=PERSIST_S):
     return np.clip(r, 0.0, 1.0)
 
 
-def prepare(Fz, blocks, mask, context=True, step=1.0, var_keep=0.9, max_comp=12, persist_s=PERSIST_S):
+def prepare(Fz, blocks, mask, context=True, step=1.0, var_keep=0.9, max_comp=12, persist_s=PERSIST_S,
+            weights=None):
     """Matrice (n, D) prête pour la réduction, à partir des mesures NORMALISÉES (vigilance.normalize).
-    Chaque MODALITÉ pèse autant (variance totale 1) ; au sein d'une modalité, chaque bloc (voie) pèse
-    autant. mask : pas utilisés pour estimer les ACP (tous les pas sont transformés)."""
+    Chaque MODALITÉ a pour variance totale son poids (weights, défaut : 1, sauf DEFAULT_WEIGHTS si
+    weights est None ; 0 = modalité ignorée) ; au sein d'une modalité, chaque bloc (voie) pèse autant.
+    mask : pas utilisés pour estimer les ACP (tous les pas sont transformés)."""
+    wts = dict(DEFAULT_WEIGHTS if weights is None else weights)
     from sklearn.decomposition import PCA
     per_mod = {}
     for _name, mod, _names in blocks:
@@ -79,6 +86,9 @@ def prepare(Fz, blocks, mask, context=True, step=1.0, var_keep=0.9, max_comp=12,
     idx = np.where(mask)[0]
     fit_idx = idx if len(idx) <= 60000 else np.sort(rng.choice(idx, 60000, replace=False))
     for name, mod, _names in blocks:
+        wm = float(wts.get(mod, 1.0))
+        if wm <= 0:
+            continue
         Z = np.asarray(Fz[name], np.float64)
         keep = Z.std(axis=0) > 1e-9
         Z = Z[:, keep]
@@ -91,11 +101,11 @@ def prepare(Fz, blocks, mask, context=True, step=1.0, var_keep=0.9, max_comp=12,
         else:
             Y = Z - Z[fit_idx].mean(axis=0)
         tot = Y[fit_idx].var(axis=0).sum()
-        Y = Y * np.sqrt(1.0 / per_mod[mod] / max(tot, 1e-12))
+        Y = Y * np.sqrt(wm / per_mod[mod] / max(tot, 1e-12))
         Y = Y * persistence(Y, step, persist_s)[None, :]       # composantes sans continuité (bruit) atténuées
         cols.append(Y)
     if not cols:
-        raise ValueError("aucune mesure utilisable")
+        raise ValueError("aucune mesure utilisable (poids des modalités tous nuls ?)")
     X = np.hstack(cols)
     spans = CONTEXT_S if context is True else tuple(s for s in (context or ()) if s and s > 0)
     if spans:                                    # context : True (défaut), False / None, ou (±s, ±s…)
@@ -303,7 +313,7 @@ def suggest_names(res, preset):
 
 
 def reduce_stage(F, blocks, n, step, active=None, norm="inactive", ref=None, context=True, method="pca",
-                 progress=None, cancel=None):
+                 progress=None, cancel=None, weights=None):
     """Étape 2 : normalisation (chaîne commune), préparation, réduction (ACP / UMAP).
     norm : référence de la normalisation (vigilance.NORM_MODES) ; ref : pas inactifs d'après la piste
     d'activité (norm = « activity »). -> dict(mask, active, Z, Z2, method)."""
@@ -316,7 +326,7 @@ def reduce_stage(F, blocks, n, step, active=None, norm="inactive", ref=None, con
         raise ValueError("trop peu de secondes à classer")
     rows = V.reference_rows(F, blocks, n, norm, ref, step, within=mask)
     Fz, desc = V.normalize(F, blocks, rows, step, window_s=V.norm_window(norm))
-    X = prepare(Fz, desc, mask, context, step)
+    X = prepare(Fz, desc, mask, context, step, weights=weights)
     if progress:
         progress(0.15)
     Z, Z2 = embed(X, mask, method, progress=(lambda x: progress(0.15 + 0.85 * x)) if progress else None,
@@ -349,11 +359,13 @@ def cluster_stage(red, interp, step, origin, k=None, k_range=(2, 10), strength=V
 
 
 def run(F, blocks, interp, n, step, origin, active=None, norm="inactive", ref=None, context=True, method="pca",
-        k=None, k_range=(2, 10), strength=V.HMM_STRENGTH, eeg_spectra=None, progress=None, cancel=None):
+        k=None, k_range=(2, 10), strength=V.HMM_STRENGTH, eeg_spectra=None, progress=None, cancel=None,
+        weights=None):
     """Chaîne complète (étapes 2 et 3) -> Result. active : masque d'activité soutenue (retirée du
     clustering)."""
     red = reduce_stage(F, blocks, n, step, active, norm, ref, context, method,
-                       progress=(lambda x: progress(0.85 * x)) if progress else None, cancel=cancel)
+                       progress=(lambda x: progress(0.85 * x)) if progress else None, cancel=cancel,
+                       weights=weights)
     res = cluster_stage(red, interp, step, origin, k, k_range, strength, eeg_spectra)
     if progress:
         progress(1.0)

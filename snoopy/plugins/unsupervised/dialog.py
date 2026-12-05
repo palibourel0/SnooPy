@@ -122,6 +122,17 @@ class UnsupervisedDialog(QDialog):
                                     "0 = aucun. Même réglage que le scorage automatique."))
         self.context = QCheckBox(tr("Contexte temporel (moyennes glissantes sur ±5 s et ±30 s)"),
                                  checked=st.value("context", True, type=bool))
+        import json as _json
+        try:
+            saved_w = _json.loads(st.value("weights", "") or "{}")
+        except ValueError:
+            saved_w = {}
+        self.weights = {}
+        for mod in M.MODALITIES:
+            sb = QDoubleSpinBox(minimum=0.0, maximum=5.0, decimals=1, singleStep=0.5,
+                                value=float(saved_w.get(mod, M.DEFAULT_WEIGHTS[mod])))
+            sb.setToolTip(tr("Poids de chaque modalité dans la réduction (ACP / UMAP) : variance totale de ses mesures ; 0 = ignorée. Posture 0 par défaut : sur les rats, elle coupe le sommeil en îlots (un par position de sommeil) et le sommeil paradoxal n'est plus séparé."))
+            self.weights[mod] = sb
         self.norm = QComboBox()
         for k, lbl in NORM_LABELS:
             self.norm.addItem(tr(lbl), k)
@@ -172,6 +183,13 @@ class UnsupervisedDialog(QDialog):
         f.addRow(tr("Clusters"), _hbox(QLabel(tr("fixe")), self.k, QLabel(tr("auto")), self.kmax))
         f.addRow(tr("Lissage HMM"), self.strength)
         f.addRow(self.context)
+        wg = QWidget()
+        wgl = QGridLayout(wg)
+        wgl.setContentsMargins(0, 0, 0, 0)
+        for i, mod in enumerate(M.MODALITIES):
+            wgl.addWidget(QLabel(tr(("EEG", "EMG", "Mouvement", "Posture", "Pouls", "Autres")[i])), i // 3, 2 * (i % 3))
+            wgl.addWidget(self.weights[mod], i // 3, 2 * (i % 3) + 1)
+        f.addRow(tr("Poids des modalités"), wg)
         f.addRow(tr("Notch EEG"), self.notch)
         f.addRow(tr("Pouls attendu (bpm)"), _hbox(self.pulse_min, QLabel("–"), self.pulse_max))
         f.addRow(self.resample)
@@ -303,7 +321,7 @@ class UnsupervisedDialog(QDialog):
         for w in [self.preset, self.method, self.act_track, self.norm, self.notch] + self.role_cb:
             w.currentIndexChanged.connect(self._update_status)
         for w in [self.k, self.kmax, self.strength, self.act_smooth, self.act_min, self.pulse_min, self.pulse_max,
-                  self.resample_hz]:
+                  self.resample_hz] + list(self.weights.values()):
             w.valueChanged.connect(self._update_status)
         for w in (self.auto_k, self.context, self.use_act, self.resample):
             w.toggled.connect(self._update_status)
@@ -360,7 +378,7 @@ class UnsupervisedDialog(QDialog):
                     preset=self.preset.currentData(), win=V.WIN, step=V.STEP,
                     method=self.method.currentData(), auto_k=self.auto_k.isChecked(), k=self.k.value(),
                     kmax=self.kmax.value(), strength=self.strength.value(), context=self.context.isChecked(),
-                    norm=self.norm.currentData(), notch=self.notch.currentData(),
+                    norm=self.norm.currentData(), notch=self.notch.currentData(), weights=self._weights(),
                     pulse=[self.pulse_min.value(), self.pulse_max.value()],
                     use_act=self.use_act.isChecked(), act_track=self.act_track.currentData() or "",
                     act_smooth=self.act_smooth.value(), act_min=self.act_min.value(),
@@ -381,6 +399,8 @@ class UnsupervisedDialog(QDialog):
         if m.get("pulse"):
             self.pulse_min.setValue(float(m["pulse"][0]))
             self.pulse_max.setValue(float(m["pulse"][1]))
+        for mod, sb in self.weights.items():
+            sb.setValue(float(m.get("weights", {}).get(mod, 1.0 if "weights" not in m else 0.0)))
         for key, cb in (("norm", self.norm), ("notch", self.notch)):
             i = cb.findData(m.get(key))
             if i >= 0 and cb.model().item(i).isEnabled():
@@ -424,6 +444,8 @@ class UnsupervisedDialog(QDialog):
         st.setValue("strength2", self.strength.value())       # (nouveau défaut commun : 0,1)
         st.setValue("context", self.context.isChecked())
         st.setValue("norm", self.norm.currentData())
+        import json as _json
+        st.setValue("weights", _json.dumps(self._weights()))
         st.setValue("notch", self.notch.currentData())
         st.setValue("use_act", self.use_act.isChecked())
         st.setValue("act_track", self.act_track.currentData() or "")
@@ -455,6 +477,9 @@ class UnsupervisedDialog(QDialog):
         ev = self._act_events()
         return None if ev is None else (ev, self.act_smooth.value())
 
+    def _weights(self):
+        return {mod: round(sb.value(), 3) for mod, sb in self.weights.items()}
+
     def _sigs(self):
         """Réglages dont dépend chaque étape (une étape est à refaire si les siens ont changé)."""
         meas = (tuple((c.name, r) for c, r in self._assign()),
@@ -466,7 +491,8 @@ class UnsupervisedDialog(QDialog):
         norm = self.norm.currentData()
         if norm == "activity":
             norm = (norm, self.act_track.currentData(), self.act_smooth.value())
-        red = meas + (act, norm, self.context.isChecked(), self.method.currentData())
+        red = meas + (act, norm, self.context.isChecked(), self.method.currentData(),
+                      tuple(sorted(self._weights().items())))
         clu = red + (self.auto_k.isChecked(), self.k.value() if not self.auto_k.isChecked() else self.kmax.value(),
                      round(self.strength.value(), 3))
         return {"meas": meas, "red": red, "clu": clu}
@@ -532,7 +558,7 @@ class UnsupervisedDialog(QDialog):
                    notch=self.notch.currentData(),
                    resample=self.resample_hz.value() if self.resample.isChecked() else None)
         rkw = dict(activity=activity, norm=self.norm.currentData(), norm_activity=self._norm_activity(),
-                   context=self.context.isChecked(), method=self.method.currentData())
+                   context=self.context.isChecked(), method=self.method.currentData(), weights=self._weights())
         ckw = dict(k=None if self.auto_k.isChecked() else self.k.value(), k_range=(2, self.kmax.value()),
                    strength=self.strength.value())
         meas, red, base = self.meas, self.red, self.res

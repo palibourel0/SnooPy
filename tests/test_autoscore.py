@@ -165,7 +165,9 @@ def test_quiet_wake_from_activity_track():
     X[:, 1] += np.where(y == 3, -2.0, 0.0)
     active_s = np.where(y == 0, 1.0, 0.0)                               # mouvement : AW seulement
     blip = (y == 1) & (np.arange(len(y)) % 60 == 30)
-    active_s[blip] = 0.5                                                # mouvement bref dans du QW
+    active_s[blip] = 1.0                                                # 1 s de mouvement dans du QW -> AW
+    half = np.roll(blip, 3)
+    active_s[half] = 0.5                                                # ½ s de mouvement -> reste QW
     ref = {"active_s": active_s, "offset": 0.0, "inactive": active_s == 0}
     st = [(s.code, s.label, s.key, s.color) for s in STATES]
     rules = dict(J.DEFAULT_RULES, n_trees=30, qw="activity")   # règle à la seconde
@@ -174,6 +176,7 @@ def test_quiet_wake_from_activity_track():
     pred, conf, post = m.predict(X, full=True, ref=ref)
     assert (pred == y).mean() > 0.95
     assert np.all(pred[blip] == 0) and np.all(pred[np.roll(blip, 1)] == 1)   # à la seconde : AW sur ce mouvement seulement
+    assert np.all(pred[half] == 1)                                      # seconde pas entièrement en mouvement : QW
     assert np.allclose(post.sum(1), 1, atol=1e-5) and np.allclose(post[np.arange(len(y)), pred], conf)
     with pytest.raises(ValueError):
         m.predict(X)                                                    # piste d'activité nécessaire
@@ -214,7 +217,7 @@ def test_split_wake_keeps_learnt_ps():
     sleep = (raw == 2) | (raw == 3)
     assert np.array_equal(pred[sleep], raw[sleep])                     # SWS / PS : inchangés
     wake = ~sleep
-    assert np.array_equal(pred[wake], np.where(active_s[wake] > 0, 0, 1))   # éveil : selon le mouvement
+    assert np.array_equal(pred[wake], np.where(active_s[wake] >= 1, 0, 1))  # éveil : selon le mouvement
     assert np.allclose(post.sum(1), 1, atol=1e-5)
     with pytest.raises(ValueError):
         m.predict(X)                                                    # piste d'activité nécessaire

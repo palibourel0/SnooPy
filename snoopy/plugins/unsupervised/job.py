@@ -102,7 +102,7 @@ def inactive_steps(events, n, step, origin, smooth_s=10.0):
 
 
 def reduce(meas, activity=None, norm="inactive", norm_activity=None, context=True, method="pca", progress=None,
-           cancel=None):
+           cancel=None, weights=None):
     """Étape 2 : normalisation + réduction (ACP / UMAP) sur les mesures déjà calculées.
     activity : activité soutenue retirée du clustering (voir activity_mask) ; norm_activity :
     (événements, lissage s) de la piste d'activité, référence de la normalisation « activity »."""
@@ -110,7 +110,7 @@ def reduce(meas, activity=None, norm="inactive", norm_activity=None, context=Tru
     if norm == "activity" and norm_activity is not None:
         ref = inactive_steps(norm_activity[0], meas["n"], meas["step"], meas["origin"], norm_activity[1])
     return M.reduce_stage(meas["F"], meas["blocks"], meas["n"], meas["step"], activity_mask(meas, activity),
-                          norm, ref, context, method, progress=progress, cancel=cancel)
+                          norm, ref, context, method, progress=progress, cancel=cancel, weights=weights)
 
 
 def cluster(meas_or_res, red, k=None, k_range=(2, 10), strength=V.HMM_STRENGTH):
@@ -126,12 +126,12 @@ def cluster(meas_or_res, red, k=None, k_range=(2, 10), strength=V.HMM_STRENGTH):
 
 def compute(rec, assign, preset="rodent", activity=None, norm="inactive", norm_activity=None, context=True,
             method="pca", k=None, k_range=(2, 10), strength=V.HMM_STRENGTH, origin=None, progress=None,
-            cancel=None):
+            cancel=None, weights=None):
     """Calcul complet (étapes 1 à 3). -> (Result, Extractor)."""
     def prog(a, b):
         return (lambda x: progress(a + (b - a) * x)) if progress else None
     meas = measure(rec, assign, preset, origin, prog(0.0, 0.6), cancel)
-    red = reduce(meas, activity, norm, norm_activity, context, method, prog(0.6, 0.95), cancel)
+    red = reduce(meas, activity, norm, norm_activity, context, method, prog(0.6, 0.95), cancel, weights)
     res = cluster(meas, red, k, k_range, strength)
     if progress:
         progress(1.0)

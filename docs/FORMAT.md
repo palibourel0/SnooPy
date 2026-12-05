@@ -174,8 +174,10 @@ compressée, sans objet Python (`allow_pickle=False`) :
 * `header` : texte JSON, `{version, step, origin, profile_keys, interp_keys, order_note, meta}` ;
   `meta` = réglages (rôle de chaque voie par nom, préréglage, fenêtre et pas (fixes : 2 s, 1 s),
   normalisation (`norm`), `notch`, `pulse`, rééchantillonnage, méthode, nombre de clusters, lissage,
-  contexte, activité soutenue, nom de la piste) et `names` (état choisi pour chaque cluster). Les
-  anciens fichiers (avec `weights`, `advanced`) se rechargent ; ces clés sont ignorées.
+  contexte, `weights` (poids de chaque modalité : `eeg`, `emg`, `movement`, `posture`, `pulse`,
+  `other` ; défaut 1, posture 0), activité soutenue, nom de la piste) et `names` (état choisi pour
+  chaque cluster). Un fichier sans `weights` se recharge avec tous les poids à 1 ; la clé ancienne
+  `advanced` est ignorée.
 * `labels` (n) cluster de chaque pas (`-1` activité soutenue, `-2` non classé) ; `proba` (n × k)
   hypnodensité des clusters ; `Z2` (n × 2) nuage UMAP ; `active` (n) ; `bic_k`, `bic_v` ;
   `profiles` (mesures × k) ; `interp` (mesures × n, mesures lisibles par pas) ; `spectra`
@@ -188,7 +190,9 @@ compressée, sans objet Python (`allow_pickle=False`) :
 
 Écrit seulement sur demande (« Enregistrer le modèle… »). Fichier pickle Python
 `{"version": 3, "model": job.Model}` : forêt aléatoire, transitions du HMM, états, règles
-(`norm`, `qw` : `split` (défaut) / `learnt` / `activity`, `pulse`, `notch`, `resample`, lissage…)
+(`norm` : `inactive` (défaut) / `inactive_daily` / `activity` / `all`, `qw` : `split` (défaut) /
+`learnt` / `activity` (décision AW / QW par seconde), `activity_source` : `compute` (VeDBA > 0,05 g,
+≥ 1 s, défaut) / `track` (piste `activity_track`), `pulse`, `notch`, `resample`, lissage…)
 et noms des descripteurs de la chaîne commune (`snoopy/core/vigilance.py`, nommés par rôle :
 `EEG1 …`, `EMG1 …`, `Movement`, `PPG1 …` ; toutes les mesures normalisées sur la référence `norm`,
 pas de cohérence EEG). Versions refusées au chargement (« entraîner un nouveau modèle ») :
