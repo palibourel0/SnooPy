@@ -106,7 +106,7 @@ for a in animals:
     EV[a], _info = D.detect(recs[a], D.ActivityParams(), thresholds=thr)
     n = len(X[a])
     REF[a] = {"inactive": D.inactive_seconds(EV[a], n, float(rules["activity_smooth_s"])),
-              "active_s": D.per_second(EV[a], n), "offset": J.grid_offset(recs[a], float(rules["qw_epoch_s"]))}
+              "active_s": D.per_second(EV[a], n)}
 
 
 # ---------------------------------------------------------------- 3-4. modèles, prédictions
@@ -127,8 +127,10 @@ for a in animals:
         PRED[a] = model_all.predict(X[a], full=True, ref=REF[a])
         HOW[a] = f"trained on rats {', '.join(SCORED)}"
     say(f"rat {a} : {HOW[a]}")
-METRICS = {a: J.scoring_metrics(Y[a], PRED[a][0], CLASSES) for a in animals if np.sum(Y[a] >= 0) >= 3600}   # ≥ 1 h scoré
-pooled = J.scoring_metrics(np.concatenate([Y[a] for a in SCORED]), np.concatenate([PRED[a][0] for a in SCORED]),
+# comparaison sur les époques du scorage manuel (époque d'éveil = AW si ≥ 1 s d'AW) : J.to_epochs
+EP = {a: J.to_epochs(PRED[a][0], CLASSES, *J.track_grid(man[a])) if man[a] is not None else PRED[a][0] for a in animals}
+METRICS = {a: J.scoring_metrics(Y[a], EP[a], CLASSES) for a in animals if np.sum(Y[a] >= 0) >= 3600}   # ≥ 1 h scoré
+pooled = J.scoring_metrics(np.concatenate([Y[a] for a in SCORED]), np.concatenate([EP[a] for a in SCORED]),
                            CLASSES)
 
 # ---------------------------------------------------------------- 5. fichiers
@@ -188,7 +190,7 @@ def table(head, rows):
 def block(m, title):
     L.append(f"### {title}")
     L.append("")
-    L.append(f"{m['hours']:.1f} h compared second by second. **Cohen's kappa {m['kappa']:.3f}**, accuracy "
+    L.append(f"{m['hours']:.1f} h compared on the manual epochs. **Cohen's kappa {m['kappa']:.3f}**, accuracy "
              f"{100 * m['accuracy']:.1f} %, balanced accuracy {100 * m['balanced_accuracy']:.1f} %.")
     L.append("")
     L.append("Confusion matrix, % of each manual state (rows: manual, columns: automatic):")
@@ -205,8 +207,9 @@ L += ["# Automatic scoring — all rats", "",
       f"{time.strftime('%Y-%m-%d %H:%M')} — SnooPy (`tools/autoscore_rat.py`), data `{ROOT}` (read only).", "",
       "Default settings of Tools ▸ Automatic scoring (see ALGORITHM.md). Each fully scored rat is scored by a "
       "model trained on the OTHER fully scored rats (transfer, new animal); the other rats by a model trained "
-      f"on all fully scored rats ({', '.join(SCORED)}). Manual 5-s epochs vs automatic 1-s: compared second by "
-      "second.", ""]
+      f"on all fully scored rats ({', '.join(SCORED)}). The automatic scoring is per second (wake second = AW if the animal moves during it); "
+      "for the comparison it is brought to the epochs of the manual scoring (majority state, wake counted as one "
+      "state; a wake epoch is AW if it holds at least 1 s of AW).", ""]
 L += ["## All fully scored rats (transfer, 24 h each)", ""]
 block(pooled, "Pooled")
 for a in animals:

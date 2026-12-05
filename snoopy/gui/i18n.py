@@ -1445,6 +1445,10 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
         "Spectrum window centred on each second. Short: brief episodes better seen; long: steadier spectrum.",
     "Arbres (forêt aléatoire)": "Trees (random forest)",
     "Lissage temporel": "Temporal smoothing",
+    "HMM : 0 = aucun lissage, 0,1 = léger (défaut), 1 = fort ; contexte de chaque seconde : ±5 s et ±30 s (fixe)":
+        "HMM: 0 = no smoothing, 0.1 = light (default), 1 = strong; context of each second: ±5 s and ±30 s (fixed)",
+    "Chaque seconde est d'abord jugée par la forêt aléatoire avec son contexte (moyennes glissantes de ses mesures sur ±5 s et ±30 s, fixe). Puis la continuité temporelle (HMM) choisit la suite d'états la plus probable, avec les transitions comptées sur le scorage de référence : 0 = chaque seconde indépendante ; 0,1 (défaut) = léger : un changement d'état demande environ 2 fois plus de probabilité au nouvel état ; 1 = fort : épisodes brefs effacés. Aucune transition n'est interdite.":
+        "Each second is first judged by the random forest with its context (moving means of its measures over ±5 s and ±30 s, fixed). Then temporal continuity (HMM) picks the most likely sequence of states, with the transitions counted on the reference scoring: 0 = each second independent; 0.1 (default) = light: a state change needs about twice as much probability for the new state; 1 = strong: brief episodes removed. No transition is forbidden.",
     "Continuité temporelle (HMM) : 0 = chaque seconde indépendante ; plus fort = moins de changements d'état, épisodes brefs effacés. Aucune transition n'est interdite.":
         "Temporal continuity (HMM): 0 = each second independent; stronger = fewer state changes, brief episodes "
         "removed. No transition is forbidden.",
@@ -1568,6 +1572,18 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     # scorage automatique : normalisation et éveil calme par la piste d'activité
     "Phases d'inactivité (automatique)": "Inactivity periods (automatic)",
     "Phases d'inactivité, par 24 h": "Inactivity periods, per 24 h",
+    "Calculé : VeDBA > 0,05 g, ≥ 1 s": "Computed: VeDBA > 0.05 g, ≥ 1 s",
+    "Piste de l'enregistrement :": "Recording's track:",
+    "Mouvement": "Movement",
+    "mouvement calculé (VeDBA > 0,05 g, ≥ 1 s)…": "movement computed (VeDBA > 0.05 g, ≥ 1 s)…",
+    "Nom de la piste d'événements de mouvement de chaque enregistrement (Outils ▸ Détection de l'activité).":
+        "Name of the movement event track of each recording (Tools ▸ Activity detection).",
+    "Mouvement et lissage : seulement avec la normalisation « Piste d'activité » ou un éveil calme selon le mouvement.":
+        "Movement and smoothing: only with the \"Activity track\" normalisation or a quiet wake by movement.",
+    "D'où vient le mouvement (éveil calme selon le mouvement, normalisation « Piste d'activité ») : calculé sur l'accéléromètre de chaque enregistrement avec les réglages par défaut de Outils ▸ Détection de l'activité (VeDBA > 0,05 g, mouvements d'au moins 1 s), sans rien préparer ; ou lu dans la piste d'événements nommée de chaque enregistrement (créée avec Outils ▸ Détection de l'activité, vos réglages).":
+        "Where the movement comes from (quiet wake by movement, \"Activity track\" normalisation): computed on the accelerometer of each recording with the default settings of Tools ▸ Activity detection (VeDBA > 0.05 g, movements of at least 1 s), nothing to prepare; or read from the named event track of each recording (made with Tools ▸ Activity detection, your settings).",
+    "Comparaison sur les époques du scorage manuel (époque d'éveil = AW si au moins 1 s d'AW).":
+        "Compared on the epochs of the manual scoring (wake epoch = AW if at least 1 s of AW).",
     "Appris, puis AW / QW selon le mouvement": "Learnt, then AW / QW by movement",
     "Appris (sans le mouvement)": "Learnt (without movement)",
     "Éveil appris en bloc, puis AW / QW selon le mouvement": "Wake learnt as one state, then AW / QW by movement",
@@ -1577,8 +1593,8 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
         "Expected pulse: only if a PPG channel is chosen for each training recording.",
     "Nom de la piste d'événements de mouvement de chaque enregistrement (Outils ▸ Détection de l'activité) : éveil calme selon le mouvement, et normalisation « Piste d'activité ».":
         "Name of the movement event track of each recording (Tools ▸ Activity detection): quiet wake by movement, and \"Activity track\" normalisation.",
-    "Comment l'éveil calme (QW) est séparé de l'éveil actif (AW). « Appris, puis AW / QW selon le mouvement » (défaut) : les 4 états (AW, QW, SWS, PS) sont appris sur le scorage de référence ; ensuite, dans chaque époque prédite éveil (AW ou QW), l'état devient AW si la piste d'activité y compte au moins le « Mouvement minimal », QW sinon ; SWS et PS ne changent pas. « Appris (sans le mouvement) » : les 4 états appris, rien d'autre. « Éveil appris en bloc, puis AW / QW selon le mouvement » : AW et QW appris comme un seul état « éveil », puis la même règle. Époque de la règle : celle de l'hypnogramme de référence (ex. 5 s). Fixé à l'apprentissage du modèle.":
-        "How quiet wake (QW) is separated from active wake (AW). \"Learnt, then AW / QW by movement\" (default): the 4 states (AW, QW, SWS, PS) are learnt from the reference scoring; then, in each epoch predicted as wake (AW or QW), the state becomes AW if the activity track holds at least the \"Minimum movement\" in it, QW otherwise; SWS and PS do not change. \"Learnt (without movement)\": the 4 states learnt, nothing else. \"Wake learnt as one state, then AW / QW by movement\": AW and QW learnt as a single \"wake\" state, then the same rule. Epoch of the rule: that of the reference hypnogram (e.g. 5 s). Fixed when the model is trained.",
+    "Comment l'éveil calme (QW) est séparé de l'éveil actif (AW). « Appris, puis AW / QW selon le mouvement » (défaut) : les 4 états (AW, QW, SWS, PS) sont appris sur le scorage de référence ; ensuite, chaque seconde prédite éveil (AW ou QW) devient AW si l'animal bouge pendant cette seconde (piste d'activité), QW sinon ; SWS et PS ne changent pas. « Appris (sans le mouvement) » : les 4 états appris, rien d'autre. « Éveil appris en bloc, puis AW / QW selon le mouvement » : AW et QW appris comme un seul état « éveil », puis la même règle. À la seconde, sans époque ; la comparaison au scorage manuel se fait sur ses époques. Fixé à l'apprentissage du modèle.":
+        "How quiet wake (QW) is separated from active wake (AW). \"Learnt, then AW / QW by movement\" (default): the 4 states (AW, QW, SWS, PS) are learnt from the reference scoring; then each second predicted as wake (AW or QW) becomes AW if the animal moves during that second (activity track), QW otherwise; SWS and PS do not change. \"Learnt (without movement)\": the 4 states learnt, nothing else. \"Wake learnt as one state, then AW / QW by movement\": AW and QW learnt as a single \"wake\" state, then the same rule. Per second, no epoch; the comparison with the manual scoring is made on its epochs. Fixed when the model is trained.",
     "Piste d'activité": "Activity track", "Lissage de l'activité": "Activity smoothing",
     "Appris (4 états)": "Learnt (4 states)", "3 états + piste d'activité": "3 states + activity track",
     "Éveil calme (QW)": "Quiet wake (QW)", "Époque AW / QW": "AW / QW epoch",

@@ -111,9 +111,15 @@ mettre à jour. Quand il le demande :
   **phases d'inactivité** (immobilité, mélange de 2 gaussiennes sur le mouvement) : transfert
   kappa 0,78 -> 0,85 ; « tout l'enregistrement » en option (modèles anciens). 4 états appris (essais : SWS léger/profond : pas mieux). **QW par défaut : « split »** (décidé le 2026-12-04) : les 4 états appris,
   puis chaque seconde prédite AW ou QW est séparée par la piste d'activité (époque de 5 s avec ≥ 1 s de
-  mouvement -> AW, sinon QW) ; le PS reste appris à part du QW. Époque de la règle = celle de
-  l'hypnogramme de référence, fixée à l'apprentissage (2026-12-05 : réglage « Époque AW / QW » retiré à
-  la demande de l'utilisateur) ; libellés « Appris, puis AW / QW selon le mouvement » / « Appris (sans le
+  mouvement -> AW, sinon QW) ; le PS reste appris à part du QW. **2026-12-05 (utilisateur) : règle À LA
+  SECONDE** (seconde d'éveil = AW si mouvement pendant cette seconde, QW sinon ; aucune époque : « ≥ 1 s
+  de mouvement dans l'époque de 5 s » est la convention de SON scorage manuel, utilisée SEULEMENT pour
+  comparer : `job.to_epochs` sur la grille de la piste de référence, dans le rapport d'apprentissage et
+  tools/autoscore_rat.py). Mesuré (5 rats, transfert, comparé sur les époques de 5 s) : à la seconde
+  kappa 0,853 (QW 0,59) / ancienne règle par époque 0,861 (0,65) / sans règle 0,838 (0,53) ; SWS / PS
+  identiques (0,90). Champs « Époque AW / QW » et « Mouvement minimal » retirés. Mouvement : réglage
+  `activity_source` « compute » (défaut : calculé VeDBA > 0,05 g, ≥ 1 s, dans le fil de calcul, rien à
+  préparer) ou « track » (piste nommée de l'enregistrement) ; libellés « Appris, puis AW / QW selon le mouvement » / « Appris (sans le
   mouvement) » / « Éveil appris en bloc, puis AW / QW selon le mouvement ». Fenêtre : champs sans effet
   grisés (piste / mouvement minimal / lissage / pouls sans voie PPG / fréquence commune). 5 rats ISIKOU, transfert, normalisation
   inactivité, sans cohérence : split kappa 0,856 (PS sens 0,90 / spé 0,99, QW 0,64 / 0,96) > 3 états +

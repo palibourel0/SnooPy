@@ -31,12 +31,11 @@ DEFAULT_RULES = {
     "strength": 0.1,       # lissage HMM (même défaut que le scorage non supervisé)
     "n_trees": 400,        # forêt aléatoire (fixe : non proposé dans la fenêtre)
     "norm": "inactive",    # référence de la normalisation : phases d'inactivité / tout ("all")
+    "activity_source": "compute",   # mouvement : "compute" calculé (VeDBA > 0,05 g, ≥ 1 s) / "track" lu dans la piste
     "activity_track": "Activity",   # piste d'événements de mouvement (outil Détection de l'activité)
     "activity_smooth_s": 10.0,      # s : lissage (chaque mouvement élargi d'autant de chaque côté)
     "qw": "split",         # éveil calme : "split" 4 états appris + éveil séparé par la piste d'activité /
                            # "learnt" 4 états appris / "activity" 3 états + piste d'activité
-    "qw_epoch_s": 5.0,     # s : époque de la règle = celle de l'hypnogramme de référence (fixée à l'apprentissage)
-    "qw_active_s": 1.0,    # s : mouvement minimal dans l'époque pour un éveil ACTIF
     "pulse": [200.0, 700.0],   # bpm : plage du pouls attendu (voie PPG)
     "notch": 0,            # Hz : notch secteur de l'EEG (0, 50, 60)
     "resample": None,      # Hz : None = chaque voie à sa fréquence
@@ -44,7 +43,7 @@ DEFAULT_RULES = {
 QW_MODES = ("split", "learnt", "activity")
 SPLIT_MODES = ("split", "activity")         # l'éveil prédit est séparé en AW / QW par la piste d'activité
 # fixées à l'apprentissage : un modèle chargé garde les siennes
-FIXED_RULES = ("n_trees", "norm", "qw", "qw_epoch_s", "activity_smooth_s", "pulse", "notch", "resample")
+FIXED_RULES = ("n_trees", "norm", "qw", "activity_smooth_s", "pulse", "notch", "resample")
 
 
 def norm_of(rules) -> str:
@@ -53,10 +52,10 @@ def norm_of(rules) -> str:
 
 def qw_of(rules) -> str:
     """Éveil calme d'un modèle :
-    « split » (défaut) : les 4 états appris, puis chaque seconde prédite AW ou QW est séparée par la piste
-    d'activité : époque (qw_epoch_s) avec au moins qw_active_s s de mouvement -> AW, sinon QW ; le PS reste
-    appris à part du QW (testé le 2026-12-04 sur 5 rats : kappa 0,856, PS 0,90, contre 0,852 / 0,84 en
-    « activity » et 0,835 / 0,90 en « learnt ») ;
+    « split » (défaut) : les 4 états appris, puis chaque seconde prédite AW ou QW devient AW si l'animal
+    bouge pendant cette seconde (piste d'activité), QW sinon : À LA SECONDE, aucune époque (décidé le
+    2026-12-05 : la règle « ≥ 1 s de mouvement dans l'époque de 5 s » est la convention du scorage manuel
+    par époques, appliquée seulement pour la comparaison, voir to_epochs) ; le PS reste appris à part du QW ;
     « learnt » : QW appris comme les autres états, rien de plus ;
     « activity » : modèle appris sur éveil / SWS / PS (QW fusionné avec AW), puis même séparation."""
     return rules.get("qw", "learnt")
@@ -85,16 +84,43 @@ def grid_offset(rec, epoch_s) -> float:
     return (-s) % float(epoch_s)
 
 
+def computed_activity(rec, progress=None, cancel=None):
+    """Mouvements [(début, fin)] calculés comme Outils ▸ Détection de l'activité avec ses réglages par
+    défaut : VeDBA de l'accéléromètre > 0,05 g, mouvements d'au moins 1 s. ValueError sans accéléromètre."""
+    from snoopy.core import vigilance as V
+    from snoopy.plugins.activity import detect as D
+    acc = D.find_channels(rec)[0]
+    if acc is None:
+        raise ValueError("pas d'accéléromètre pour calculer le mouvement : choisir une piste d'activité")
+    thr = {"acc": float(np.log10(D.DEFAULT_ACC_THRESHOLD_G / V.acc_to_g(acc[0].unit)))}
+    ev, _info = D.detect(rec, D.ActivityParams(), progress=progress, cancel=cancel, thresholds=thr)
+    return ev
+
+
+def reference_from_events(ev, rules, n):
+    from snoopy.plugins.activity.detect import inactive_seconds, per_second
+    return {"inactive": inactive_seconds(ev, n, float(rules.get("activity_smooth_s", 10.0))),
+            "active_s": per_second(ev, n)}
+
+
 def reference(rec, rules, n):
     """Ce que la piste d'activité donne au modèle, pour n secondes : {"inactive": secondes
-    inactives (normalisation), "active_s": temps de mouvement par seconde, "offset": grille}
-    ou None si le modèle ne s'en sert pas."""
+    inactives (normalisation), "active_s": temps de mouvement par seconde} ou None si le modèle ne
+    s'en sert pas. Mouvement calculé (activity_source « compute », défaut) : {"compute": n}, à résoudre
+    avec resolve_reference (calcul long : dans le fil de calcul)."""
     if not needs_activity(rules):
         return None
-    from snoopy.plugins.activity.detect import inactive_seconds, per_second
-    ev = activity_events(rec, rules.get("activity_track", "Activity"))
-    return {"inactive": inactive_seconds(ev, n, float(rules.get("activity_smooth_s", 10.0))),
-            "active_s": per_second(ev, n), "offset": grid_offset(rec, float(rules.get("qw_epoch_s", DEFAULT_RULES["qw_epoch_s"])))}
+    if rules.get("activity_source", DEFAULT_RULES["activity_source"]) == "compute":
+        return {"compute": int(n)}
+    return reference_from_events(activity_events(rec, rules.get("activity_track", "Activity")), rules, n)
+
+
+def resolve_reference(ref, path, rules, progress=None, cancel=None):
+    """Référence {"compute": n} -> mouvement calculé sur l'enregistrement `path` ; autre : inchangée."""
+    if not (isinstance(ref, dict) and "compute" in ref):
+        return ref
+    from snoopy.io.exp import load_exp
+    return reference_from_events(computed_activity(load_exp(path), progress, cancel), rules, ref["compute"])
 
 
 def wake_pair(classes):
@@ -283,8 +309,7 @@ class Model:
             raise ValueError("éveil calme par la piste d'activité : états AW / QW absents du modèle")
         if ref is None:
             raise ValueError("éveil calme par la piste d'activité : piste d'activité non fournie")
-        return A.split_wake_activity(path, post, ref["active_s"], *pair, epoch_s=float(self.rules.get("qw_epoch_s", DEFAULT_RULES["qw_epoch_s"])),
-                                     min_active_s=float(self.rules.get("qw_active_s", DEFAULT_RULES["qw_active_s"])), offset_s=ref["offset"])
+        return A.split_wake_activity(path, post, ref["active_s"], *pair)       # à la seconde
 
     def save(self, path):
         with open(path, "wb") as fh:
@@ -414,6 +439,41 @@ def _episodes(y, k):
     x = np.r_[False, y == k, False].astype(np.int8)
     d = np.diff(x)
     return np.where(d == -1)[0] - np.where(d == 1)[0]
+
+
+def track_grid(track):
+    """(durée d'époque, décalage des bords) d'une piste d'hypnogramme : bords à décalage + k·époque (s)."""
+    ep = 1.0 / float(track.rate)
+    return ep, float(track.origin) % ep
+
+
+def to_epochs(y, classes, epoch_s, offset_s=0.0, min_aw_s=1.0):
+    """Hypnogramme à la seconde (indices de classes, -1 = non scoré) ramené aux époques d'un scorage de
+    référence (epoch_s, bords à offset_s + k·epoch_s), POUR LA COMPARAISON seulement : chaque époque prend
+    l'état majoritaire, l'éveil (AW + QW) compté comme un seul état ; une époque d'éveil est AW si elle
+    contient au moins min_aw_s s d'AW, QW sinon (convention du scorage manuel par époques). -> même
+    longueur que y (valeur de l'époque répétée sur ses secondes)."""
+    y = np.asarray(y)
+    n = len(y)
+    if n == 0 or epoch_s <= 1.0:
+        return y.copy()
+    S = len(classes)
+    k = np.floor((np.arange(n) + 0.5 - offset_s) / epoch_s).astype(np.int64)
+    k -= k.min()
+    ok = y >= 0
+    cnt = np.zeros((k.max() + 1, S))
+    np.add.at(cnt, (k[ok], y[ok]), 1.0)
+    pair = wake_pair(classes)
+    grp = cnt.copy()
+    if pair is not None:
+        aw, qw = pair
+        grp[:, aw] += grp[:, qw]
+        grp[:, qw] = 0.0
+    lab = grp.argmax(axis=1)
+    if pair is not None:
+        lab = np.where(lab == aw, np.where(cnt[:, aw] >= min_aw_s - 1e-9, aw, qw), lab)
+    lab = np.where(cnt.sum(1) > 0, lab, -1)
+    return lab[k]
 
 
 def scoring_metrics(y_ref, y_test, classes, mask=None, step=1.0):
