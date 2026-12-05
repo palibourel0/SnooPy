@@ -1018,16 +1018,16 @@ def base_channel_names(ch) -> set:
 
 
 def lane_rows(geo) -> dict:
-    """Nom de voie -> [(bas, haut)] des bandes qui l'affichent (pour dessiner
-    un événement sur la voie où il a été détecté, même filtrée)."""
+    """(bas, haut) de chaque bande -> noms de voies qu'elle affiche (son nom + voies d'origine de ses
+    tracés), pour dessiner un événement sur la voie où il a été détecté, même filtrée. UNE entrée par
+    bande : un événement y est dessiné une seule fois, même si la bande vient de plusieurs voies
+    (roulis, norme : X, Y, Z) — sinon l'ombrage se superposait et paraissait plus clair."""
     out = {}
     for lane, top, bot, _c, _h in geo:
         names = {lane.name}
         for t in lane.traces:
             names |= base_channel_names(t.channel)
-        for n in names:
-            if n:
-                out.setdefault(n, []).append((bot, top))
+        out.setdefault((bot, top), set()).update(n for n in names if n)
     return out
 
 
@@ -1160,17 +1160,16 @@ class ScoringOverlay(pg.GraphicsObject):
                 if rows is None:
                     rows = lane_rows(self.view.geo)
                 a_sh = sh_act if on else max(8, sh_act // 2)
-                for name, spans in rows.items():
+                for (y0, y1), names in rows.items():   # une fois par bande
                     if many:                              # aperçu par état (sinon un état masque l'autre)
                         items = [(a, b, c) for c in slot for a, b, _c in
-                                 tr_.overview(lo, hi, 3000, channels=[name], codes=[c])]
+                                 tr_.overview(lo, hi, 3000, channels=sorted(names), codes=[c])]
                     else:
                         items = [(e.start, e.end, e.code) for e in tr_.in_window(lo, hi)
-                                 if not e.channel or name in e.channel.split(",")]
-                    for y0, y1 in spans:               # toute la hauteur de la voie (chevauchements :
-                        for a, b, code in items:       # les couleurs transparentes se superposent)
-                            p.setBrush(brush(code, a_sh))
-                            p.drawRect(QRectF(a, y0, b - a, y1 - y0))
+                                 if not e.channel or names & set(e.channel.split(","))]
+                    for a, b, code in items:           # toute la hauteur de la voie (événements qui se
+                        p.setBrush(brush(code, a_sh))  # chevauchent : les couleurs se superposent)
+                        p.drawRect(QRectF(a, y0, b - a, y1 - y0))
             if mode in ("band", "both"):
                 # au-dessus de la voie la plus haute, une ligne par type : pas de chevauchement
                 ys = {code: (y0, y1) for code, y0, y1 in band_rows.get(id(tr_), [])}

@@ -258,3 +258,17 @@ def test_export_import_pysleep_tracks_with_hypnogram(tmp_path):
     assert got["Marker"].markers[0].time == pytest.approx(600.0)
     rec3 = load_exp(save_exp(rec2) or rec2.path)                         # relu avec l'enregistrement
     assert any(t.kind == "Epoch" and t.value_at(100) == 2 for t in rec3.tracks)
+
+
+def test_lane_rows_one_entry_per_lane():
+    """Une voie calculée à partir de plusieurs voies (roulis, norme : X, Y, Z) reçoit l'ombrage d'un
+    événement UNE fois (avant : une fois par voie d'origine, ombrage superposé et plus clair)."""
+    from types import SimpleNamespace as N
+    from snoopy.gui.scoring import lane_rows
+    ch = lambda n: N(name=n, group=None)                                    # noqa: E731
+    roll = N(name="Bank (roll)", group=N(operands=[ch("AccX"), ch("AccY"), ch("AccZ")]))
+    geo = [(N(name="eeg", traces=[N(channel=ch("eeg"))]), 2.0, 1.0, None, None),
+           (N(name="Bank (roll)", traces=[N(channel=roll)]), 1.0, 0.0, None, None)]
+    rows = lane_rows(geo)
+    assert len(rows) == 2
+    assert rows[(0.0, 1.0)] == {"Bank (roll)", "AccX", "AccY", "AccZ"} and rows[(1.0, 2.0)] == {"eeg"}

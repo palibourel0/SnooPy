@@ -442,8 +442,10 @@ def _episodes(y, k):
 
 
 def track_grid(track):
-    """(durée d'époque, décalage des bords) d'une piste d'hypnogramme : bords à décalage + k·époque (s)."""
-    ep = 1.0 / float(track.rate)
+    """(durée d'époque, décalage des bords) d'une piste d'hypnogramme : bords à décalage + k·époque (s).
+    L'époque de SCORAGE (track.epoch, ex. 5 s) et non le pas de stockage (1/rate : un hypnogramme scoré
+    par 5 s est souvent stocké à 1 valeur par seconde)."""
+    ep = float(getattr(track, "epoch", 0) or 0) or 1.0 / float(track.rate)
     return ep, float(track.origin) % ep
 
 

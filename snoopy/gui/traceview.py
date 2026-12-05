@@ -171,7 +171,9 @@ class SignalViewBox(pg.ViewBox):
         d = ev.delta() / 120.0
         mods = ev.modifiers()
         pos = self.mapSceneToView(ev.scenePos())
-        if mods & Qt.ControlModifier:
+        if mods & Qt.AltModifier:                     # Alt+molette : une fenêtre entière par cran
+            self.wheelScroll.emit(-d)
+        elif mods & Qt.ControlModifier:
             self.wheelZoom.emit(0.8 ** d, pos.x())
         elif mods & Qt.ShiftModifier:
             self.wheelGain.emit(1.25 ** d, pos.y())

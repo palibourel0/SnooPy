@@ -207,7 +207,7 @@ L += ["# Automatic scoring — all rats", "",
       f"{time.strftime('%Y-%m-%d %H:%M')} — SnooPy (`tools/autoscore_rat.py`), data `{ROOT}` (read only).", "",
       "Default settings of Tools ▸ Automatic scoring (see ALGORITHM.md). Each fully scored rat is scored by a "
       "model trained on the OTHER fully scored rats (transfer, new animal); the other rats by a model trained "
-      f"on all fully scored rats ({', '.join(SCORED)}). The automatic scoring is per second (wake second = AW if the animal moves during it); "
+      f"on all fully scored rats ({', '.join(SCORED)}). The automatic scoring is per second (wake second = AW if the animal moves during the whole second); "
       "for the comparison it is brought to the epochs of the manual scoring (majority state, wake counted as one "
       "state; a wake epoch is AW if it holds at least 1 s of AW).", ""]
 L += ["## All fully scored rats (transfer, 24 h each)", ""]

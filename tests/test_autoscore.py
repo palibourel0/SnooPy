@@ -237,6 +237,7 @@ def test_to_epochs_for_comparison():
     assert list(J.to_epochs(y, cl, 5.0, offset_s=2.0)[:2]) == [1, 1]            # bords décalés : [0, 2) seul
     from types import SimpleNamespace
     assert J.track_grid(SimpleNamespace(rate=0.2, origin=7.0)) == (5.0, 2.0)
+    assert J.track_grid(SimpleNamespace(epoch=5.0, rate=1.0, origin=7.0)) == (5.0, 2.0)   # scoré par 5 s, stocké à 1 s
 
 
 def test_activity_source_compute_or_track():
