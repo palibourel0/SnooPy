@@ -7,6 +7,7 @@ un plugin extérieur fournit les siennes (Plugin.translations).
 """
 BUILTIN = [                  # ordre = ordre dans les menus
     "phynitty",          # Fichier ▸ Importer (Phynitty), Ajouter des fichiers .bin à un .exp
+    "tdr",               # Fichier ▸ Importer des signaux ▸ Ajouter des données TDR (profondeur, température)
     "gps",               # menu GPS, panneau carte
     "videogen",          # Outils ▸ Générer une vidéo
     "artefacts",         # Outils ▸ Détection d'artefacts
