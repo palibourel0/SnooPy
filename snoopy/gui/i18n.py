@@ -1528,6 +1528,32 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Enregistrement illisible": "Unreadable recording",
     "Fichier .exp introuvable": ".exp file not found",
     "Continuer ?": "Continue?",
+    # plugin TDR (profondeur, température)
+    "Ajouter des données TDR (profondeur, température) à un .exp…": "Add TDR data (depth, temperature) to an .exp…",
+    "Ajouter des données TDR à un .exp": "Add TDR data to an .exp",
+    "Données TDR ajoutées": "TDR data added",
+    "Fichier TDR (.csv)": "TDR file (.csv)",
+    "Colonne du CSV": "CSV column",
+    "Nom de la voie": "Channel name",
+    "Fichier introuvable": "File not found",
+    "Fuseau des heures du CSV": "Time zone of the CSV times",
+    "Fuseau des heures écrites dans le CSV (par défaut celui de l'enregistrement ; UTC 0 si l'enregistreur "
+    "était réglé en temps universel)":
+        "Time zone of the times written in the CSV (by default that of the recording; UTC 0 if the logger "
+        "was set to universal time)",
+    "Seulement pendant l'enregistrement": "Only during the recording",
+    "Ne garder que les mesures comprises entre le début et la fin de l'enregistrement (sinon tout le CSV : "
+    "l'enregistrement peut s'allonger)":
+        "Keep only the measurements between the start and the end of the recording (otherwise the whole CSV: "
+        "the recording may get longer)",
+    "Le CSV n'est pas modifié. Ses mesures sont écrites dans de nouveaux fichiers .bin (dossier Bin du .exp), "
+    "dans un nouveau groupe d'acquisition placé d'après l'heure du CSV. Une copie du .exp est gardée "
+    "(.before_append_….bak).":
+        "The CSV is not modified. Its measurements are written to new .bin files (Bin folder of the .exp), "
+        "in a new acquisition group placed according to the CSV times. A copy of the .exp is kept "
+        "(.before_append_….bak).",
+    "heure du CSV": "CSV time",
+    "mesures": "measurements",
     "fichier(s) .bin ajouté(s)": ".bin file(s) added",
     "fichier(s) d’hypnogramme ajouté(s)": "hypnogram file(s) added",
     "Ouvrir cet enregistrement ?": "Open this recording?",

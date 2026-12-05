@@ -113,6 +113,14 @@ deux fichiers d'un même groupe (ou d'une même caméra) qui se superposent.
 
 `bits` = 16, 24 ou 32 selon `AcquisitionType` (pour `float32` : `phys = (valeur − Offset) / Gain`).
 
+**Données TDR (profondeur, température) ajoutées depuis un CSV** (plugin `tdr`) : format du
+`.exp` inchangé. Le CSV n'est pas lu à l'ouverture : ses mesures sont écrites une fois dans de
+nouveaux `.bin` **float32** (une colonne par voie, Gain 1, Offset 0 : valeur = valeur physique),
+dossier `Bin/` du `.exp`, nommés `<nom du CSV>_<AAAA-MM-JJ_hh-mm-ss-mmm>.bin` (un par morceau
+régulier : un trou dans l'horodatage commence un nouveau fichier). Ils forment un groupe
+d'acquisition à part (« Time-depth recorder » par défaut), `TStart` = heure du CSV dans le fuseau
+choisi à l'import ; unités : profondeur `bar`, température `°C`.
+
 **Vidéos et fichier d'horodatage.** S'il existe un fichier d'horodatage (`<TimestampFile>`, ou
 `<vidéo>_Timers.txt` à côté de la vidéo), il fait foi : la vidéo commence à la **première date
 du fichier** et chaque image est affichée à sa propre heure. Sinon : `TStart` et la fréquence

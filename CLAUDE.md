@@ -256,6 +256,14 @@ mettre à jour. Quand il le demande :
   sinon celle de l'enregistrement. Les .bin ne sont jamais touchés ; copie
   `<nom>.exp.before_append_<date>.bak` avant réécriture ; hypnogrammes prolongés (.H vides)
   sur les plages non couvertes. Décalage entre enregistreurs : recalage du groupe.
+- **Import TDR** (plugin `snoopy/plugins/tdr/`, 2026-12-05 ; Fichier ▸ Importer des signaux ▸ Ajouter des
+  données TDR (profondeur, température) à un .exp) : CSV (ex. `W12_TD.csv` : `Date_Time,Temperature,Depth,
+  Depth_Filt`, 1 Hz) CONVERTI une fois en `.bin` float32 dans `Bin/` du .exp (format .exp inchangé, lecture
+  rapide en memmap ; le CSV n'est jamais touché), NOUVEAU groupe « Time-depth recorder » placé d'après
+  l'heure du CSV (fuseau au choix, celui de l'enregistrement par défaut) ; un .bin par morceau régulier ;
+  voies en anglais sans abréviation (« Depth filtered »), unités : profondeur en **bar** (correction de l'utilisateur, 2026-12-05 : pas en m), température °C ; option « Seulement pendant
+  l'enregistrement » ; ré-import du même CSV refusé ; même sauvegarde .bak et prolongation des
+  hypnogrammes que l'ajout de .bin (réutilise `phynitty/appendbin.py`, plugin requis).
 - **Calibration IMU** (plugin `snoopy/plugins/imucalib/calib.py`, Outils ▸ Calibration IMU) : jamais
   de modification des données ; la calibration (.pscalib) crée des voies dérivées « … cal »
   (spec `imucal`). Deux méthodes seulement (accéléromètre / magnétomètre), gains toujours
