@@ -24,11 +24,11 @@ class ActivityPlugin(Plugin):
         "Mesure du mouvement": "Movement measure",
         "Accéléromètre": "Accelerometer", "Accéléromètre et EMG": "Accelerometer and EMG",
         "Seuil appris (bruit de fond + sensibilité)": "Learnt threshold (noise floor + sensitivity)",
-        "Seuil fixé à la main (sur la distribution)": "Hand-set threshold (on the distribution)",
+        "Seuil fixé (défaut : VeDBA 0,05 g)": "Fixed threshold (default: VeDBA 0.05 g)",
         "Une piste par valeur : écarts-types au-dessus du bruit de fond du capteur (plus petit = plus sensible). Ex. « 2, 3, 5 ».":
             "One track per value: standard deviations above the sensor noise floor (smaller = more sensitive). E.g. \"2, 3, 5\".",
-        "Une piste par valeur : seuils dans l'unité de la mesure (VeDBA en g, EMG dans l'unité de la voie), comme sur l'axe de la distribution. Les traits se déplacent aussi à la souris. Ex. « 0,02 ; 0,05 ».":
-            "One track per value: thresholds in the unit of the measure (VeDBA in g, EMG in the channel unit), as on the distribution axis. The lines can also be dragged. E.g. \"0.02; 0.05\".",
+        "Une piste par valeur : seuils dans l'unité de la mesure (VeDBA en g, EMG dans l'unité de la voie), comme sur l'axe de la distribution. Les traits se déplacent aussi à la souris. Ex. « 0,02 ; 0,05 ». Défaut : 0,05 g avec une durée minimale de 1 s (choisi sur des rats : accord éveil actif / calme avec le scorage manuel bien meilleur qu'avec le seuil appris).":
+            "One track per value: thresholds in the unit of the measure (VeDBA in g, EMG in the channel unit), as on the distribution axis. The lines can also be dragged. E.g. \"0.02; 0.05\". Default: 0.05 g with a minimum duration of 1 s (chosen on rats: much better agreement of active / quiet wake with manual scoring than the learnt threshold).",
         "Nom de la piste": "Track name",
         "Nom de la nouvelle piste d'événements (plusieurs seuils : le seuil est ajouté au nom).":
             "Name of the new event track (several thresholds: the threshold is added to the name).",

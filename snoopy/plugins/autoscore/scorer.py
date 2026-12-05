@@ -98,7 +98,7 @@ def features(rec, chans, pulse=(200.0, 700.0), resample=None, notch=0, norm="ina
     blocks = ex.blocks()
     n = len(next(iter(F.values())))
     rows = V.reference_rows(F, blocks, n, norm, ref, V.STEP)
-    Fz, desc = V.normalize(F, blocks, rows, V.STEP)
+    Fz, desc = V.normalize(F, blocks, rows, V.STEP, window_s=V.norm_window(norm))
     return V.design_matrix(Fz, desc, V.STEP)
 
 

@@ -48,7 +48,7 @@ def test_model_fit_save_load(tmp_path):
     X = rng.normal(size=(len(y), len(names))) * 0.3
     X[:, 0] += y                                  # descripteur informatif
     X[:, 4:] = 0
-    rules = dict(J.DEFAULT_RULES, n_trees=30)
+    rules = dict(J.DEFAULT_RULES, n_trees=30, qw="learnt")       # sans piste d'activité
     m = J.Model(["AW", "QW", "SWS", "PS"], [(s.code, s.label, s.key, s.color) for s in STATES], 0, rules,
                 names, has_acc=True).fit([X], [y])
     pred, conf = m.predict(X)
@@ -142,11 +142,13 @@ def test_features_shared_pipeline(tmp_path):
     assert "EEG1 peak freq" in n1 and "EMG1 640-1000Hz" in n1 and not any("theta" in n for n in n1)
     assert any(n.startswith("ctx±30s EMG1 rms") for n in n1) and "EMG1 rms rel" in n1
     assert J.norm_of({}) == "inactive" and "emg_hp" not in J.DEFAULT_RULES and "win" not in J.DEFAULT_RULES
-    p = tmp_path / ("old" + J.MODEL_EXT)
-    with open(p, "wb") as fh:
-        pickle.dump({"version": 1, "model": None}, fh)
-    with pytest.raises(ValueError, match="anciennes mesures"):
-        J.Model.load(str(p))
+    assert "EEG coherence" not in n1 and not any(n.startswith("coh ") for n in n1)
+    for v in (1, 2):                                   # 2 : EMG / mouvement sur tout l'enregistrement
+        p = tmp_path / (f"old{v}" + J.MODEL_EXT)
+        with open(p, "wb") as fh:
+            pickle.dump({"version": v, "model": None}, fh)
+        with pytest.raises(ValueError, match="anciennes mesures"):
+            J.Model.load(str(p))
 
 
 def test_quiet_wake_from_activity_track():
@@ -184,5 +186,34 @@ def test_quiet_wake_from_activity_track():
     assert list(p3[2:7]) == [1] * 5 and list(p3[7:12]) == [0] * 5          # grille décalée (minuit) : [7, 12) active
     with pytest.raises(ValueError):
         J.Model(["AW", "SWS", "PS"], st, 0, rules, names, has_acc=False).fit([X], [np.minimum(y, 2)])
-    assert J.qw_of({}) == "learnt" and not J.needs_activity(J.DEFAULT_RULES)
+    assert J.qw_of({}) == "learnt" and not J.needs_activity({"qw": "learnt"})
+    assert J.qw_of(J.DEFAULT_RULES) == "split" and J.needs_activity(J.DEFAULT_RULES)
     assert J.needs_activity({"norm": "activity"}) and J.needs_activity({"qw": "activity"})
+
+
+def test_split_wake_keeps_learnt_ps():
+    """Défaut « split » : 4 états appris (PS appris à part du QW), puis seules les secondes prédites AW ou QW
+    sont séparées par la piste d'activité ; PS et SWS ne bougent pas."""
+    rng = np.random.default_rng(2)
+    seq = [0, 1, 0, 2, 2, 3, 1, 0, 2, 3] * 6
+    y = np.repeat(seq, 60)
+    X = rng.normal(size=(len(y), 2)) * 0.3
+    X[:, 0] += np.select([y == 0, y == 1, y == 2, y == 3], [0.0, 1.0, 3.0, 1.5])
+    X[:, 1] += np.where(y == 3, -2.0, 0.0)
+    active_s = np.where(y == 0, 1.0, 0.0)
+    active_s[(y == 1) & (np.arange(len(y)) % 60 == 30)] = 1.0          # mouvement dans du QW manuel -> AW
+    ref = {"active_s": active_s, "offset": 0.0, "inactive": active_s == 0}
+    st = [(s.code, s.label, s.key, s.color) for s in STATES]
+    rules = dict(J.DEFAULT_RULES, n_trees=30, qw_epoch_s=1.0, qw_active_s=0.5)
+    assert rules["qw"] == "split"
+    m = J.Model(["AW", "QW", "SWS", "PS"], st, 0, rules, ["eeg", "emg"], has_acc=False).fit([X], [y])
+    assert 1 in m.scorer.rf.classes_                                    # QW appris (contrairement à « activity »)
+    pred, conf, post = m.predict(X, full=True, ref=ref)
+    raw = m.scorer.predict(X, smooth=True)[0]
+    sleep = (raw == 2) | (raw == 3)
+    assert np.array_equal(pred[sleep], raw[sleep])                     # SWS / PS : inchangés
+    wake = ~sleep
+    assert np.array_equal(pred[wake], np.where(active_s[wake] > 0, 0, 1))   # éveil : selon le mouvement
+    assert np.allclose(post.sum(1), 1, atol=1e-5)
+    with pytest.raises(ValueError):
+        m.predict(X)                                                    # piste d'activité nécessaire

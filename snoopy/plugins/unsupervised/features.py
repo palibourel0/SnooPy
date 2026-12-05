@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from snoopy.core.vigilance import (COH_BANDS, EEG_F, EEG_MEASURES, MAX_COH, ROLES, Extractor,  # noqa: F401
+from snoopy.core.vigilance import (EEG_F, EEG_MEASURES, ROLES, Extractor,  # noqa: F401
                                    read_common, read_native)
 
 

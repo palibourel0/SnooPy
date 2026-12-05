@@ -48,6 +48,9 @@ class ActivityDialog(QDialog):
             saved = json.loads(self.st.value("activity/params", "{}") or "{}")
         except ValueError:
             saved = {}
+        if saved.get("defaults") != D.DEFAULTS_VERSION:      # nouveaux défauts : seuil fixe 0,05 g, 1 s
+            saved.update(manual=True, thresholds_unit=f"{D.DEFAULT_ACC_THRESHOLD_G:g}", min_s=D.DEFAULT_MIN_S,
+                         source="acc")
         p = D.ActivityParams.from_dict(saved)
         self.meas = None                                    # {"acc": log10, "emg": log10}
         acc, emg = D.find_channels(self.rec)
@@ -103,7 +106,7 @@ class ActivityDialog(QDialog):
         self.how.setTextFormat(Qt.RichText)
         f.addRow(self.how)                                  # toute la largeur
         self.r_auto = QRadioButton(tr("Seuil appris (bruit de fond + sensibilité)"))
-        self.r_man = QRadioButton(tr("Seuil fixé à la main (sur la distribution)"))
+        self.r_man = QRadioButton(tr("Seuil fixé (défaut : VeDBA 0,05 g)"))
         g = QButtonGroup(self)
         g.addButton(self.r_auto)
         g.addButton(self.r_man)
@@ -115,7 +118,9 @@ class ActivityDialog(QDialog):
         self.man = QLineEdit(saved.get("thresholds_unit", ""))      # (anciens réglages en log10 : ignorés)
         self.man.setToolTip(tr("Une piste par valeur : seuils dans l'unité de la mesure (VeDBA en g, EMG dans "
                                "l'unité de la voie), comme sur l'axe de la distribution. Les traits se "
-                               "déplacent aussi à la souris. Ex. « 0,02 ; 0,05 »."))
+                               "déplacent aussi à la souris. Ex. « 0,02 ; 0,05 ». Défaut : 0,05 g avec une durée "
+                               "minimale de 1 s (choisi sur des rats : accord éveil actif / calme avec le "
+                               "scorage manuel bien meilleur qu'avec le seuil appris)."))
         f.addRow(self.r_auto, self.sens)
         f.addRow(self.r_man, self.man)
         self.merge = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=10.0, singleStep=0.1, suffix=" s")
@@ -208,7 +213,7 @@ class ActivityDialog(QDialog):
     def _save(self):
         d = self.params().to_dict()
         d.update(manual=self.r_man.isChecked(), sensitivities=self.sens.text(), thresholds_unit=self.man.text(),
-                 name=self.track_base())
+                 name=self.track_base(), defaults=D.DEFAULTS_VERSION)
         self.st.setValue("activity/params", json.dumps(d))
         self.st.setValue("activity/channels", json.dumps({k: cb.currentData() for k, cb in self.ch_box.items()}))
 

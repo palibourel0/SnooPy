@@ -90,24 +90,39 @@ mettre à jour. Quand il le demande :
   fs/2), bouffées ; plus de puissance 20–45 Hz ; accéléromètre : VeDBA (moyenne, variabilité, p90,
   part du temps > 0,02 g — seuil voulu par l'utilisateur —, seconde) + posture ; MAGNÉTOMÈTRE RETIRÉ ;
   PPG si disponible ; EMG relatif ±2,5 min, écart au niveau local ±30 s, contexte ±5 s / ±30 s.
-  NORMALISATION : EEG + cohérence sur la référence choisie ; EMG, mouvement, posture, pouls, autres
-  TOUJOURS sur tout l'enregistrement (décidé le 2026-12-04 : l'inactivité est repérée sur le
-  mouvement / l'EMG -> circulaire, éveil actif écrasé à +8 ; libellé « Normalisation de l'EEG »).
-  MODIFIABLE : normalisation de l'EEG (inactivité auto / piste d'activité / tout, dans les deux), lissage HMM
+  PAS DE COHÉRENCE EEG (retirée le 2026-12-04 : 1 % de l'importance, kappa identique sans elle sur 5 rats).
+  NORMALISATION : TOUTES les mesures (EEG, EMG, mouvement, posture, pouls) sur la référence choisie
+  (libellé « Normalisation »). Essai du 2026-12-04 « EEG seul sur la référence, le reste sur tout
+  l'enregistrement » : PS perdu (sensibilité 0,81 contre 0,89-0,90 : l'éveil actif domine la référence et
+  écrase l'écart tonus bas / atonie) -> abandonné, ne pas y revenir. Testés sans gain sur le PS (5 rats,
+  transfert) : spectre relatif, spectre sans 1/f, rapport thêta/delta, moyenne des voies EEG (pire),
+  contexte ±7,5 s ou ±5 s seul (pire) : le spectre 1 Hz par voie suffit.
+  MODIFIABLE : normalisation (inactivité auto / inactivité par 24 h / piste d'activité / tout, dans
+  les deux ; « inactive_daily » demandé le 2026-12-05 pour les expériences de plusieurs jours : chaque
+  heure normalisée sur l'inactivité des 24 h centrées sur elle, `normalize(window_s=)` ; ≤ 24 h : identique
+  à « inactive » ; modèle v3 inchangé), lissage HMM
   (0,1 par défaut dans les deux), notch EEG 50 / 60 Hz (option), plage du pouls, rééchantillonnage
-  (option). Modèles autoscore v1 (anciennes mesures) REFUSÉS (choix de l'utilisateur : réapprendre ;
-  ancien code dans git). Manuel § 10.4 (chaîne commune) et § 10.7.
+  (option). Modèles autoscore v1 (anciennes mesures) et v2 (cohérence, EMG sur tout l'enregistrement)
+  REFUSÉS (choix de l'utilisateur : réapprendre ; ancien code dans git). Manuel § 10.4 (chaîne commune) et § 10.7.
 - **Scorage automatique** (plugin `snoopy/plugins/autoscore/` : `scorer.py`, `job.py`, Outils ▸
   Scorage automatique) : chaîne commune (ci-dessus) + forêt aléatoire (400 arbres, fixe ; pas de
   gradient boosting) + HMM, résolution 1 s, lissage 0,1, aucune transition interdite, **aucun seuil sur un
   signal**. Normalisation par enregistrement (médiane / écart interquartile) calculée sur les
   **phases d'inactivité** (immobilité, mélange de 2 gaussiennes sur le mouvement) : transfert
-  kappa 0,78 -> 0,85 ; « tout l'enregistrement » en option (modèles anciens). 4 états appris directement (essais : 3 états + séparation AW/QW, ou SWS
-  léger/profond : pas mieux). **QW appris** (défaut). Options (`norm`, `qw` du modèle, fixées à
+  kappa 0,78 -> 0,85 ; « tout l'enregistrement » en option (modèles anciens). 4 états appris (essais : SWS léger/profond : pas mieux). **QW par défaut : « split »** (décidé le 2026-12-04) : les 4 états appris,
+  puis chaque seconde prédite AW ou QW est séparée par la piste d'activité (époque de 5 s avec ≥ 1 s de
+  mouvement -> AW, sinon QW) ; le PS reste appris à part du QW. Époque de la règle = celle de
+  l'hypnogramme de référence, fixée à l'apprentissage (2026-12-05 : réglage « Époque AW / QW » retiré à
+  la demande de l'utilisateur) ; libellés « Appris, puis AW / QW selon le mouvement » / « Appris (sans le
+  mouvement) » / « Éveil appris en bloc, puis AW / QW selon le mouvement ». Fenêtre : champs sans effet
+  grisés (piste / mouvement minimal / lissage / pouls sans voie PPG / fréquence commune). 5 rats ISIKOU, transfert, normalisation
+  inactivité, sans cohérence : split kappa 0,856 (PS sens 0,90 / spé 0,99, QW 0,64 / 0,96) > 3 états +
+  activité 0,852 (PS 0,84 : du PS pris pour de l'éveil calme) > 4 états appris 0,835 (QW 0,58) ; ancien
+  algorithme 0,833 (PS 0,92). Le QW manuel est incertain (choix visuel de l'utilisateur). Options (`norm`, `qw` du modèle, fixées à
   l'apprentissage) : normalisation sur les secondes inactives de la piste **Activity** (lissage
   au choix, 10 s) ; QW « 3 états + piste d'activité » (éveil / SWS / PS appris, puis seconde
-  d'éveil avec mouvement -> AW, sinon QW ; époque et mouvement minimal réglables, défaut : époque de 5 s avec ≥ 1 s de mouvement -> AW). Réglages par défaut = ceux des comparaisons (fenêtre 2 s, 400 arbres, lissage 0,1, Activity VeDBA sensibilité 3, lissage 10 s).
-  Testé le 2026-12-03 (ANCIENNES mesures, avant la chaîne commune) sur 5 rats ISIKOU (`tools/compare_autoscore.py`, 2 h jour + 2 h nuit,
+  d'éveil avec mouvement -> AW, sinon QW ; époque et mouvement minimal réglables, défaut : époque de 5 s avec ≥ 1 s de mouvement -> AW). Réglages par défaut = ceux des comparaisons (fenêtre 2 s, 400 arbres, lissage 0,1, Activity VeDBA 0,05 g / ≥ 1 s, lissage 10 s).
+  Historique, 2026-12-03 (ANCIENNES mesures, avant la chaîne commune ; piste d'activité au seuil appris, trop bas) sur 5 rats ISIKOU (`tools/compare_autoscore.py`, 2 h jour + 2 h nuit,
   transfert) : 4 états appris 0,812 (F1 QW 0,50) > 3 états + Activity 0,786 (0,44) ; normalisation
   Activity 0,812 < phases d'inactivité automatiques 0,833. Le QW manuel contient 26–53 % de
   secondes avec mouvement : il n'est pas seulement l'immobilité. Sortie : « Automatic hypnogram » + son **hypnodensité**
@@ -128,15 +143,17 @@ mettre à jour. Quand il le demande :
   choix (« Activity » par défaut) ; distribution affichée dans l'unité de la mesure (axe log),
   en % du temps ; seuils à la main dans cette unité ; seuil = bruit de fond (pic le plus bas de la
   distribution, écart-type de son flanc gauche) + sensibilité, ou seuil à la main sur la
-  distribution affichée ; une piste par seuil ; UN seul type d'événement « Movement », veille ou
+  distribution affichée ; une piste par seuil ; DÉFAUT (2026-12-04) : seuil FIXE VeDBA 0,05 g, durée
+  minimale 1 s (5 rats ISIKOU : accord AW / QW avec le manuel kappa 0,87 contre 0,67 au seuil appris
+  0,012–0,020 g ; plateau 0,04–0,06 g ; l'utilisateur estimait ~0,03 g + 1 s) ; anciens réglages enregistrés
+  remplacés une fois (`defaults` = 2) ; UN seul type d'événement « Movement », veille ou
   sommeil (pas d'hypnogramme dans l'outil : l'utilisateur regarde ensuite où ils tombent).
 - **Scorage non supervisé** (plugin `snoopy/plugins/unsupervised/`, Outils ▸ Scorage non supervisé ;
   décidé le 2026-12-04, inspiré de Nyx/BoccaraLab mais réécrit) : AUCUN seuil, aucun scorage manuel ;
   polyvalent rongeur / humain (préréglages : plage du pouls de départ, noms d'états).
   Voies par RÔLE choisi dans la fenêtre (deviné d'après le nom) : PLUSIEURS EEG (mesures par voie :
   log-spectre 1 Hz, pente 1/f, entropie spectrale, SEF90, Hjorth, longueur de
-  ligne, passages à zéro, asymétrie, aplatissement, entropie de permutation ; cohérence par OCTAVE entre
-  paires, ≤ 16 voies ; AUCUN ratio ni bande nommée delta / thêta / sigma : propres à l'espèce, refusés
+  ligne, passages à zéro, asymétrie, aplatissement, entropie de permutation ; plus de cohérence ; AUCUN ratio ni bande nommée delta / thêta / sigma : propres à l'espèce, refusés
   par l'utilisateur), EMG, accéléromètre (VeDBA, posture), PPG (pouls,
   régularité, amplitude), autres (température, position : moyenne, variabilité). Chaque MODALITÉ pèse
   autant (poids FIXES, plus réglables) ; normalisation de la chaîne commune ; ACP par bloc (90 %) ; composantes pondérées par leur
@@ -167,6 +184,9 @@ mettre à jour. Quand il le demande :
   placées sur le temps) ; rééchantillonnage commun = option décochée. Tableau des clusters réduit à
   la réassignation (pas de
   valeurs) ; distributions en graphe. Manuel § 10.7.
+  Vérifié le 2026-12-05 (rats 1 et 4, voisins kNN des états manuels) : normalisation « tout sur la
+  référence » neutre pour le non supervisé (±0,02) ; seul le QW se sépare mal ; poids : retirer la posture
+  gagne 0,01–0,04 (non appliqué), EEG seul est pire.
   Posture : mêmes angles, même signe et mêmes noms (élévation / pitch, inclinaison latérale / roll /
   bank) que Signaux ▸ Accéléromètre (snoopy/core/derived.py).
 - **Édition des hypnogrammes** (CŒUR, pas un plugin : `snoopy/scoring/hypnoedit.py` +

@@ -311,7 +311,10 @@ The static component (gravity, posture) is removed axis by axis:
   **averaged over each 0.1 s step** before being compared with the threshold. Movements
   closer than 0.3 s (adjustable) are merged. The event track therefore looks less "jumpy"
   than the VeDBA channel, which shows every sample. The window shows the computation with
-  the chosen values.
+  the chosen values. **Default: threshold fixed at 0.05 g, movements of at least 1 s**
+  (chosen on 5 rats: active / quiet wake defined this way agrees with the manual scoring at
+  kappa 0.87, against 0.67 with the threshold learnt on the noise floor, too low).
+  *Learnt threshold (noise floor + sensitivity)* is still offered.
 
 ### 6.3 Display groups
 A **display group** (EEG, EMG, Accelero…) gathers channels that share colour, display
@@ -584,9 +587,10 @@ animals **second by second**.
   channel keeps its own measures: a model needs **the same number of EEG channels, in the
   same order** (EEG1, EEG2…), whatever their names. If a training recording has no
   accelerometer (or no PPG), the model does not use it.
-- **Rules** (adjustable): *EEG normalisation* (see below), *Quiet wake (QW)*, *Activity track*
-  and *Activity smoothing*, *Temporal smoothing* (HMM, 0.1), *EEG notch* (none / 50 /
-  60 Hz), *Expected pulse* (PPG channel), *Resample all channels*. Everything else is
+- **Rules** (adjustable): *Normalisation* (see below), *Quiet wake (QW)* (see below),
+  *Activity track* and *Activity smoothing*, *AW / QW epoch* and *Minimum movement (AW)*,
+  *Temporal smoothing* (HMM, 0.1), *EEG notch* (none / 50 / 60 Hz), *Expected pulse* (PPG
+  channel), *Resample all channels*. Everything else is
   **fixed** (shared pipeline below). A loaded model keeps its own rules, except the
   temporal smoothing.
 - **Report**: out-of-bag accuracy, kappa per file and overall, F1 per state, confusion
@@ -605,7 +609,7 @@ nothing is species-specific.
 | Resolution | 2-s window centred on each second; one decision per second | no |
 | EEG filter | 0.3 Hz high-pass (Butterworth order 2, zero phase) | 50 / 60 Hz notch as an option |
 | EMG filter | 10 Hz high-pass (Butterworth order 4, zero phase) | no |
-| Normalisation | median / interquartile range per recording | yes: EEG reference |
+| Normalisation | median / interquartile range per recording | yes: reference |
 | Context | moving means over ±5 s and ±30 s | no (unsupervised: checkbox) |
 | HMM smoothing | no transition forbidden | yes: strength (0.1) |
 | Pulse | 8-s window | yes: expected range (bpm) |
@@ -625,8 +629,7 @@ nothing is species-specific.
     crossings** per second; **skewness** and **kurtosis**; **permutation entropy** (order 3,
     delay ≈ 1/128 s);
   - over **the second itself**: power and SEF90 (brief episodes).
-- **Between EEG channels** (up to 16): **coherence** of each pair per octave (0.5–1, 1–2,
-  2–4, 4–8, 8–16, 16–32, 32–45 Hz).
+  No coherence between channels (no effect on the scoring of the rats tested).
 - **EMG**: **tone** = RMS over the window after the 10 Hz high-pass; log power per **octave**
   from 10 Hz up to half the rate (at most 1 kHz); **bursts** (twitches: 95th percentile /
   median of the RMS over 250-ms slices); tone over the second itself.
@@ -642,28 +645,28 @@ nothing is species-specific.
 **Normalisation and additions:**
 
 1. Each measure is centred on its **median** and divided by its **interquartile range**
-   (÷ 1.349: robust standard-deviation units), then bounded to ±8.
-   - **EMG, movement, posture, pulse, other channels**: always on the **whole recording**.
-     Inactivity periods are found on the movement (or the EMG): normalising these measures
-     on them would be circular, and active wake, far above that resting level, would be
-     squashed at the bound (+8).
-   - **EEG and coherence**: on the chosen **reference** (*EEG normalisation* setting):
-     - *Inactivity periods (automatic)*, default: immobility found on the movement (else the
+   (÷ 1.349: robust standard-deviation units), then bounded to ±8. **All the measures** (EEG,
+   EMG, movement, posture, pulse) are normalised on the chosen **reference** (*Normalisation*
+   setting):
+   - *Inactivity periods (automatic)*, default: immobility found on the movement (else the
      EMG tone), smoothed over 10 s and split in two groups by a two-Gaussian mixture learnt
      on the recording (no threshold); periods of at least 10 s;
-     - *Activity track*: seconds without movement according to the event track (*Tools ▸
+   - *Activity track*: seconds without movement according to the event track (*Tools ▸
      Activity detection*), each movement widened by the *Activity smoothing*;
-     - *Whole recording*.
+   - *Whole recording*.
 
-     Less than 10 min of reference: whole recording. The "inactivity" reference makes the
-     EEG normalisation independent of how much active wake each animal has and of movement
-     artefacts.
+   Less than 10 min of reference: whole recording. The "inactivity" reference makes the
+   normalisation independent of how much active wake each animal has and keeps the fine
+   difference between low tone and **atonia**: normalising the EMG on the whole recording,
+   dominated by active wake, lost paradoxical sleep (sensitivity 0.81 instead of 0.90 on 5
+   rats). Active wake then often exceeds the bound (+8): harmless, it stays "far above
+   rest".
 2. **Relative EMG**: tone minus its median over ±2.5 min (tone depends on posture; what
    matters is the change, notably the atonia of paradoxical sleep).
 3. **Deviation from the local level** of the "second itself" measures: minus their median
    over ±30 s; a brief change stands out even if the baseline drifts.
 4. **Context**: moving means over ±5 s and ±30 s (automatic scoring: of the summary
-   measures, i.e. all except the 1-Hz bands and the coherence).
+   measures, i.e. all except the 1-Hz bands).
 
 **How it works (automatic scoring)**
 
@@ -683,18 +686,40 @@ nothing is species-specific.
      1–2 s episodes.
    - **Automatic hypnodensity** = for each second, the **probability of each state** given
      the whole sequence (forward-backward algorithm).
-4. **No threshold** is set on a signal to decide a state: everything that separates the
-   states is learnt from the reference scoring.
+4. **Quiet wake (QW)**, fixed when the model is trained:
+   - *4 states learnt + activity track* (**default**): the four states are learnt; then,
+     among the seconds predicted AW or QW, each epoch (*AW / QW epoch*, 5 s, hypnogram grid)
+     becomes **AW** if the activity track holds at least the *Minimum movement* (1 s) in
+     it, **QW** otherwise. Paradoxical sleep stays learnt apart from quiet wake;
+   - *Learnt (4 states)*: QW learnt like the other states, without the activity track;
+   - *3 states + activity track*: the model learns wake / SWS / PS (QW counted as wake),
+     then the same rule; part of paradoxical sleep, motionless, is then taken for quiet
+     wake.
 
-Models trained before the shared pipeline (old measures, averaged EEG, theta / delta ratio)
-are no longer accepted: train a new model.
+   Both "activity track" modes need a movement event track in each recording (*Tools ▸
+   Activity detection*, default 0.05 g and 1 s).
+5. **No threshold** is set on a signal to decide the sleep states: everything that
+   separates them is learnt from the reference scoring; only the AW / QW split follows the
+   activity track.
 
-**Performance measured with the old measures** (before the shared pipeline; to be measured again) (rats scored in 5-s epochs, trained on 2 h of light + 2 h of dark
-phase of 3 rats): kappa 0.81 to 0.87 on the hours not used for training (accuracy 90 %),
-0.76 to 0.79 on an animal never seen. Active wake, slow-wave sleep and paradoxical sleep
-are well recognised (F1 0.90 to 0.95); **quiet wake (QW)** less so (F1 ≈ 0.58: it is
-confused with active wake or slow-wave sleep, as often between two scorers). Adding
-scored hours of the animal to the training clearly improves the transfer. For a batch of
+Models trained with a previous version (old measures, or shared pipeline with coherence and
+the EMG normalised on the whole recording) are no longer accepted: train a new model.
+
+**Performance** (5 rats scored by hand in 5-s epochs; each rat scored by a model trained
+on 2 h of light + 2 h of dark phase of the 4 **other** rats; "inactivity" normalisation;
+per second): kappa **0.856** (0.83 to 0.88 depending on the rat).
+
+| State | Sensitivity | Specificity |
+|---|---|---|
+| AW | 0.97 | 0.98 |
+| QW | 0.64 | 0.96 |
+| SWS | 0.93 | 0.94 |
+| PS | 0.90 | 0.99 |
+
+**Quiet wake** remains the least well recognised (a quarter of the manual QW is scored
+SWS): it is also the most uncertain between scorers. The "Learnt (4 states)" (kappa 0.835)
+and "3 states + activity track" (0.852, paradoxical sleep 0.84) variants do less well.
+Adding scored hours of the animal to the training improves the result further. For a batch of
 animals with a detailed report (confusion matrices in %, kappa, sensitivity,
 specificity, episodes per state), see the script `tools/autoscore_rat.py`.
 
@@ -835,7 +860,7 @@ rewritten and extended to multimodal measures.
 - **Settings** (adjustable; everything else is fixed, shared pipeline § 10.4):
   - *Preset* (Rodent, Human): suggested state names and starting pulse range (each preset
     keeps its own);
-  - *EEG normalisation*: inactivity periods (automatic, default), activity track or whole
+  - *Normalisation*: inactivity periods (automatic, default), activity track or whole
     recording (§ 10.4);
   - *Reduction*: **PCA** (default) or **UMAP** (if `umap-learn` is installed);
   - *Clusters*: **fixed** number, or **automatic** (BIC criterion, up to a maximum);
@@ -879,7 +904,7 @@ rewritten and extended to multimodal measures.
    measures (channel names are used as measure names).
 2. **Balance of modalities** (fixed): the normalised measures of each channel (block) are
    summarised by a PCA (90 % of the variance, at most 12 components). Each **modality**
-   (EEG, coherence, EMG, movement, posture, pulse, other) weighs the same, whatever its
+   (EEG, EMG, movement, posture, pulse, other) weighs the same, whatever its
    number of channels: 16 EEG do not drown the EMG; within a modality, each channel weighs
    the same.
 3. **Continuity** (fixed): each component is weighted by its autocorrelation at 5 s: a

@@ -35,6 +35,11 @@ VEDBA_WIN_MAX = 2 * MARGIN_S     # s : la fenêtre doit tenir dans la marge des 
 TRACK_NAME = "Activity"
 MOVEMENT = 1
 STATES = [(MOVEMENT, "Movement", "", "#e0af68")]
+# Réglages par défaut de la fenêtre (choisis le 2026-12-04 sur 5 rats ISIKOU : VeDBA > 0,05 g pendant au moins
+# 1 s -> accord AW / QW avec le scorage manuel kappa 0,87, contre 0,67 avec le seuil appris, trop bas)
+DEFAULT_ACC_THRESHOLD_G = 0.05
+DEFAULT_MIN_S = 1.0
+DEFAULTS_VERSION = 2
 SOURCES = ("acc", "emg", "both")
 
 
@@ -43,7 +48,7 @@ class ActivityParams:
     source: str = "acc"          # acc | emg | both
     sensitivity: float = 3.0     # écarts-types du bruit au-dessus de sa moyenne
     merge_s: float = 0.3         # s : deux mouvements plus proches sont réunis
-    min_s: float = 0.1           # s : durée minimale d'un mouvement
+    min_s: float = DEFAULT_MIN_S  # s : durée minimale d'un mouvement
     vedba_win: float = VEDBA_WIN  # s : moyenne glissante retirée de chaque axe (VeDBA)
 
     def to_dict(self):

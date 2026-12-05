@@ -327,7 +327,10 @@ La composante continue (gravité, posture) est retirée axe par axe :
   **moyennée sur chaque pas de 0,1 s** avant d'être comparée au seuil. Les mouvements
   séparés de moins de 0,3 s (réglable) sont réunis. La piste d'événements paraît donc
   moins « nerveuse » que la voie VeDBA, qui montre chaque échantillon. La fenêtre affiche
-  le calcul avec les valeurs choisies.
+  le calcul avec les valeurs choisies. **Par défaut : seuil fixé à 0,05 g, mouvements d'au
+  moins 1 s** (choisi sur 5 rats : l'éveil actif / calme ainsi défini concorde avec le scorage
+  manuel à kappa 0,87, contre 0,67 avec le seuil appris sur le bruit de fond, trop bas).
+  *Seuil appris (bruit de fond + sensibilité)* reste proposé.
 
 ### 6.3 Groupes d'affichage
 Un **groupe d'affichage** (EEG, EMG, Accéléro…) réunit des voies qui partagent couleur,
@@ -626,9 +629,10 @@ score d'autres animaux **à la seconde**.
   Chaque voie EEG garde ses propres mesures : un modèle demande **le même nombre de voies
   EEG, dans le même ordre** (EEG1, EEG2…), quels que soient leurs noms. Si un enregistrement
   appris n'a pas d'accéléromètre (ou pas de PPG), le modèle ne s'en sert pas.
-- **Règles** (modifiables) : *Normalisation de l'EEG* (voir plus bas), *Éveil calme (QW)*, *Piste
-  d'activité* et *Lissage de l'activité*, *Lissage temporel* (HMM, 0,1), *Notch EEG*
-  (aucun / 50 / 60 Hz), *Pouls attendu* (voie PPG), *Rééchantillonner toutes les voies*.
+- **Règles** (modifiables) : *Normalisation* (voir plus bas), *Éveil calme (QW)* (voir plus
+  bas), *Piste d'activité* et *Lissage de l'activité*, *Époque AW / QW* et *Mouvement minimal
+  (AW)*, *Lissage temporel* (HMM, 0,1), *Notch EEG* (aucun / 50 / 60 Hz), *Pouls attendu*
+  (voie PPG), *Rééchantillonner toutes les voies*.
   Tout le reste est **fixe** (chaîne commune ci-dessous). Un modèle chargé garde ses
   propres règles, sauf le lissage temporel.
 - **Rapport** : précision hors échantillon, kappa par fichier et global, F1 par état,
@@ -647,7 +651,7 @@ thêta…), aucun rapport de bandes : rien n'est propre à une espèce.
 | Résolution | fenêtre de 2 s centrée sur chaque seconde ; une décision par seconde | non |
 | Filtre EEG | passe-haut 0,3 Hz (Butterworth ordre 2, aller-retour) | notch 50 / 60 Hz en option |
 | Filtre EMG | passe-haut 10 Hz (Butterworth ordre 4, aller-retour) | non |
-| Normalisation | médiane / écart interquartile par enregistrement | oui : référence de l'EEG |
+| Normalisation | médiane / écart interquartile par enregistrement | oui : référence |
 | Contexte | moyennes glissantes sur ±5 s et ±30 s | non (non supervisé : case à cocher) |
 | Lissage HMM | aucune transition interdite | oui : force (0,1) |
 | Pouls | fenêtre de 8 s | oui : plage attendue (bpm) |
@@ -667,8 +671,7 @@ thêta…), aucun rapport de bandes : rien n'est propre à une espèce.
     **passages à zéro** par seconde ; **asymétrie** et **aplatissement** ; **entropie de
     permutation** (ordre 3, délai ≈ 1/128 s) ;
   - sur **la seconde elle-même** : puissance et SEF90 (épisodes brefs).
-- **Entre voies EEG** (jusqu'à 16) : **cohérence** de chaque paire par octave (0,5–1, 1–2,
-  2–4, 4–8, 8–16, 16–32, 32–45 Hz).
+  Pas de cohérence entre voies (sans effet sur le scorage des rats testés).
 - **EMG** : **tonus** = RMS sur la fenêtre après le passe-haut 10 Hz ; log-puissance par
   **octave** de 10 Hz à la moitié de la fréquence (au plus 1 kHz) ; **bouffées**
   (twitches : 95e centile / médiane du RMS sur des tranches de 250 ms) ; tonus sur la
@@ -685,28 +688,28 @@ thêta…), aucun rapport de bandes : rien n'est propre à une espèce.
 **Normalisation et ajouts :**
 
 1. Chaque mesure est centrée sur sa **médiane** et divisée par son **écart interquartile**
-   (÷ 1,349 : unités d'écart-type robustes), puis bornée à ±8.
-   - **EMG, mouvement, posture, pouls, autres voies** : toujours sur **tout
-     l'enregistrement**. Les phases d'inactivité sont repérées sur le mouvement (ou l'EMG) :
-     normaliser ces mesures sur elles serait circulaire, et l'éveil actif, très loin de ce
-     niveau de repos, serait écrasé à la borne (+8).
-   - **EEG et cohérence** : sur la **référence** choisie (réglage *Normalisation de l'EEG*) :
-     - *Phases d'inactivité (automatique)*, par défaut : immobilité repérée sur le mouvement
+   (÷ 1,349 : unités d'écart-type robustes), puis bornée à ±8. **Toutes les mesures** (EEG,
+   EMG, mouvement, posture, pouls) sont normalisées sur la **référence** choisie (réglage
+   *Normalisation*) :
+   - *Phases d'inactivité (automatique)*, par défaut : immobilité repérée sur le mouvement
      (sinon le tonus EMG), lissé sur 10 s et séparé en deux groupes par un mélange de deux
      gaussiennes appris sur l'enregistrement (aucun seuil) ; périodes d'au moins 10 s ;
-     - *Piste d'activité* : secondes sans mouvement d'après la piste d'événements (*Outils ▸
+   - *Piste d'activité* : secondes sans mouvement d'après la piste d'événements (*Outils ▸
      Détection de l'activité*), chaque mouvement élargi du *Lissage de l'activité* ;
-     - *Tout l'enregistrement*.
+   - *Tout l'enregistrement*.
 
-     Moins de 10 min de référence : tout l'enregistrement. La référence « inactivité » rend
-     la normalisation de l'EEG indépendante de la part d'éveil actif de chaque animal et
-     des artefacts de mouvement.
+   Moins de 10 min de référence : tout l'enregistrement. La référence « inactivité » rend
+   la normalisation indépendante de la part d'éveil actif de chaque animal et garde fin
+   l'écart entre tonus bas et **atonie** : normaliser l'EMG sur tout l'enregistrement, dominé
+   par l'éveil actif, faisait perdre du sommeil paradoxal (sensibilité 0,81 au lieu de 0,90
+   sur 5 rats). L'éveil actif dépasse alors souvent la borne (+8) : sans conséquence, il
+   reste « très au-dessus du repos ».
 2. **EMG relatif** : tonus moins sa médiane des ±2,5 min (le tonus dépend de la posture ;
    c'est la variation qui compte, notamment l'atonie du sommeil paradoxal).
 3. **Écart au niveau local** des mesures « seconde elle-même » : moins leur médiane des
    ±30 s ; un changement bref ressort même si le niveau de base varie.
 4. **Contexte** : moyennes glissantes sur ±5 s et ±30 s (scorage automatique : des mesures de
-   synthèse, c.-à-d. toutes sauf les bandes de 1 Hz et la cohérence).
+   synthèse, c.-à-d. toutes sauf les bandes de 1 Hz).
 
 **Comment ça marche (scorage automatique)**
 
@@ -727,18 +730,41 @@ thêta…), aucun rapport de bandes : rien n'est propre à une espèce.
      les épisodes brefs disparaissent. 0,1 garde les épisodes d'1–2 s.
    - **Automatic hypnodensity** = pour chaque seconde, la **probabilité de chaque état**
      compte tenu de toute la séquence (algorithme avant-arrière).
-4. **Aucun seuil** n'est fixé sur un signal pour décider d'un état : tout ce qui sépare les
-   états est appris sur le scorage de référence.
+4. **Éveil calme (QW)**, réglage fixé à l'apprentissage :
+   - *4 états appris + piste d'activité* (**défaut**) : les quatre états sont appris ; puis,
+     parmi les secondes prédites AW ou QW, chaque époque (*Époque AW / QW*, 5 s, grille des
+     hypnogrammes) devient **AW** si la piste d'activité y compte au moins le *Mouvement
+     minimal* (1 s), **QW** sinon. Le sommeil paradoxal reste appris à part de l'éveil calme ;
+   - *Appris (4 états)* : QW appris comme les autres états, sans la piste d'activité ;
+   - *3 états + piste d'activité* : le modèle apprend éveil / SWS / PS (QW compté comme
+     éveil), puis la même règle ; une partie du sommeil paradoxal, immobile, est alors prise
+     pour de l'éveil calme.
 
-Les modèles appris avant la chaîne commune (anciennes mesures, EEG moyenné, rapport
-thêta / delta) ne sont plus acceptés : entraîner un nouveau modèle.
+   Les deux modes « piste d'activité » demandent une piste d'événements de mouvement dans
+   chaque enregistrement (*Outils ▸ Détection de l'activité*, défaut 0,05 g et 1 s).
+5. **Aucun seuil** n'est fixé sur un signal pour décider des états de sommeil : tout ce qui
+   les sépare est appris sur le scorage de référence ; seule la séparation AW / QW suit la
+   piste d'activité.
 
-**Performances mesurées avec les anciennes mesures** (avant la chaîne commune ; à mesurer à nouveau) (rats scorés par époques de 5 s, appris sur 2 h de jour + 2 h de
-nuit de 3 rats) : kappa 0,81 à 0,87 sur les heures non apprises (exactitude 90 %), 0,76 à
-0,79 sur un animal jamais vu. Éveil actif, sommeil lent et sommeil paradoxal sont bien
-reconnus (F1 0,90 à 0,95) ; l'**éveil calme (QW)** l'est moins (F1 ≈ 0,58 : il est
-confondu avec l'éveil actif ou le sommeil lent, comme souvent entre deux scoreurs).
-Ajouter des heures scorées de l'animal à l'apprentissage améliore nettement le transfert.
+Les modèles appris avec une version précédente (anciennes mesures, ou chaîne commune avec
+cohérence et EMG normalisé sur tout l'enregistrement) ne sont plus acceptés : entraîner un
+nouveau modèle.
+
+**Performances** (5 rats scorés à la main par époques de 5 s ; chaque rat scoré par un
+modèle appris sur 2 h de jour + 2 h de nuit des 4 **autres** rats ; normalisation
+« inactivité » ; à la seconde) : kappa **0,856** (0,83 à 0,88 selon le rat).
+
+| État | Sensibilité | Spécificité |
+|---|---|---|
+| AW | 0,97 | 0,98 |
+| QW | 0,64 | 0,96 |
+| SWS | 0,93 | 0,94 |
+| PS | 0,90 | 0,99 |
+
+L'**éveil calme** reste le moins bien reconnu (un quart du QW manuel est scoré SWS) : il est
+aussi le plus incertain entre scoreurs. Les variantes « Appris (4 états) » (kappa 0,835) et
+« 3 états + piste d'activité » (0,852, sommeil paradoxal 0,84) font moins bien. Ajouter des
+heures scorées de l'animal à l'apprentissage améliore encore le résultat.
 Pour un lot d'animaux avec rapport détaillé (matrices de confusion en %, kappa,
 sensibilité, spécificité, épisodes par état), voir le script `tools/autoscore_rat.py`.
 
@@ -883,7 +909,7 @@ de Nyx (BoccaraLab), réécrite et étendue aux mesures multimodales.
 - **Réglages** (modifiables ; tout le reste est fixe, chaîne commune § 10.4) :
   - *Préréglage* (Rongeur, Humain) : noms d'états proposés et plage de pouls de départ
     (chaque préréglage garde la sienne) ;
-  - *Normalisation de l'EEG* : phases d'inactivité (automatique, défaut), piste d'activité ou tout
+  - *Normalisation* : phases d'inactivité (automatique, défaut), piste d'activité ou tout
     l'enregistrement (§ 10.4) ;
   - *Réduction* : **ACP** (par défaut) ou **UMAP** (si `umap-learn` est installé) ;
   - *Clusters* : nombre **fixe**, ou **automatique** (critère BIC, jusqu'à un maximum) ;
@@ -929,7 +955,7 @@ de Nyx (BoccaraLab), réécrite et étendue aux mesures multimodales.
    (les noms des voies servent de noms aux mesures).
 2. **Équilibre des modalités** (fixe) : les mesures normalisées de chaque voie (bloc) sont
    résumées par une ACP (90 % de la variance, 12 composantes au plus). Chaque **modalité**
-   (EEG, cohérence, EMG, mouvement, posture, pouls, autres) pèse autant, quel que soit son
+   (EEG, EMG, mouvement, posture, pouls, autres) pèse autant, quel que soit son
    nombre de voies : 16 EEG ne noient pas l'EMG ; au sein d'une modalité, chaque voie pèse
    autant.
 3. **Continuité** (fixe) : chaque composante est pondérée par son autocorrélation à 5 s :

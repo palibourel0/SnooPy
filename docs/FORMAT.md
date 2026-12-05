@@ -187,11 +187,14 @@ compressée, sans objet Python (`allow_pickle=False`) :
 ## Modèle de scorage automatique (`*.psmodel`)
 
 Écrit seulement sur demande (« Enregistrer le modèle… »). Fichier pickle Python
-`{"version": 2, "model": job.Model}` : forêt aléatoire, transitions du HMM, états, règles
-(`norm`, `qw`, `pulse`, `notch`, `resample`, lissage…) et noms des descripteurs de la chaîne
-commune (`snoopy/core/vigilance.py`, nommés par rôle : `EEG1 …`, `EMG1 …`, `Movement`, `PPG1 …`).
-Version 1 (anciennes mesures : EEG moyenné, rapport thêta / delta, EMG 20–45 Hz) : refusée au
-chargement (« entraîner un nouveau modèle »). À n'ouvrir que s'il vient de SnooPy (pickle).
+`{"version": 3, "model": job.Model}` : forêt aléatoire, transitions du HMM, états, règles
+(`norm`, `qw` : `split` (défaut) / `learnt` / `activity`, `pulse`, `notch`, `resample`, lissage…)
+et noms des descripteurs de la chaîne commune (`snoopy/core/vigilance.py`, nommés par rôle :
+`EEG1 …`, `EMG1 …`, `Movement`, `PPG1 …` ; toutes les mesures normalisées sur la référence `norm`,
+pas de cohérence EEG). Versions refusées au chargement (« entraîner un nouveau modèle ») :
+2 (chaîne commune avec cohérence, EMG / mouvement normalisés sur tout l'enregistrement) et 1
+(anciennes mesures : EEG moyenné, rapport thêta / delta, EMG 20–45 Hz). À n'ouvrir que s'il
+vient de SnooPy (pickle).
 
 ## Imports et anciens fichiers
 

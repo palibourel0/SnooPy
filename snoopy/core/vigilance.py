@@ -8,17 +8,17 @@ Valeurs FIXES (identiques pour toutes les espèces, décrites dans le manuel § 
     ni rapport : log-puissance par bandes de 1 Hz (0,5–45 Hz), pente 1/f (20–40 Hz), pic spectral
     une fois le 1/f retiré (fréquence, proéminence), SEF90, entropie spectrale, Hjorth, longueur de
     ligne, passages à zéro, asymétrie, aplatissement, entropie de permutation ; puissance et SEF90
-    sur la seconde elle-même ; entre voies : cohérence par octave ;
+    sur la seconde elle-même (pas de cohérence entre voies : inutile sur les rats, testé le 2026-12-04) ;
   * EMG : passe-haut EMG_HP = 10 Hz ; tonus = RMS ; puissance par octave (10 Hz -> fs/2, ≤ 1 kHz) ;
     bouffées ; tonus sur la seconde ;
   * accéléromètre : mouvement (VeDBA : moyenne, variabilité, 90e centile, part du temps au-dessus de
     MOVE_THR_G = 0,02 g, mouvement sur la seconde) ; posture (élévation, inclinaison latérale) ;
   * PPG : fréquence, régularité et amplitude du pouls sur PPG_WIN = 8 s (plage attendue : réglage) ;
   * autres voies : moyenne et variabilité ;
-  * normalisation : médiane / écart interquartile par enregistrement, bornée ; EEG et cohérence sur la
-    référence choisie (inactivité, piste d'activité, tout) ; EMG, mouvement, posture, pouls, autres
-    voies TOUJOURS sur tout l'enregistrement (l'inactivité est repérée sur le mouvement / l'EMG :
-    normaliser ces mesures sur elle serait circulaire et écraserait l'éveil actif) ;
+  * normalisation : médiane / écart interquartile par enregistrement, bornée, de TOUTES les mesures sur
+    la référence choisie (inactivité, piste d'activité, tout) : normaliser l'EMG sur tout
+    l'enregistrement (dominé par l'éveil actif) écrasait l'écart tonus bas / atonie -> PS perdu
+    (sensibilité 0,81 contre 0,89, testé le 2026-12-04 sur 5 rats) ;
   * EMG relatif (médiane des ±EMG_REF_S/2), écart des mesures « 1 s » à leur médiane des ±LOCAL_S/2,
     contexte : moyennes glissantes sur ±CTX_S ;
   * HMM : aucune transition interdite (pseudo-compte), force réglable (HMM_STRENGTH par défaut).
@@ -39,14 +39,17 @@ LOCAL_S = 61.0                 # s : niveau local des mesures « 1 s » (médian
 EMG_REF_S = 301.0              # s : EMG relatif (médiane des ±2,5 min)
 CTX_S = (5.0, 30.0)            # s : contexte (moyennes glissantes sur ± ces durées)
 HMM_STRENGTH = 0.1             # lissage HMM par défaut
-NORM_MODES = ("inactive", "activity", "all")
-REF_MODALITIES = ("eeg", "coherence")    # seules normalisées sur la référence choisie ; les autres : tout
-NORM_TIP = "Référence de la normalisation de l'EEG (et de la cohérence) : médiane / écart interquartile par enregistrement. Phases d'inactivité (automatique) : immobilité repérée sur l'accéléromètre (sinon l'EMG). Piste d'activité : secondes sans mouvement d'après la piste d'événements (Outils ▸ Détection de l'activité), lissée. Tout l'enregistrement. EMG, mouvement, posture et pouls sont toujours normalisés sur tout l'enregistrement."   # aide du réglage (les deux fenêtres)
+NORM_MODES = ("inactive", "inactive_daily", "activity", "all")
+DAY_S = 86400.0                # s : « inactive_daily » : référence = inactivité des 24 h centrées sur chaque heure
+NORM_HOP_S = 3600.0            # s : pas de la fenêtre glissante de 24 h
+
+
+def norm_window(mode):
+    """Durée de la fenêtre glissante de la normalisation (s), ou None (tout l'enregistrement)."""
+    return DAY_S if mode == "inactive_daily" else None
+NORM_TIP = "Référence de la normalisation de chaque mesure (EEG, EMG, mouvement, posture, pouls) : médiane / écart interquartile par enregistrement. Phases d'inactivité (automatique) : immobilité repérée sur l'accéléromètre (sinon l'EMG). Phases d'inactivité, par 24 h : les mêmes, mais chaque heure est normalisée sur l'inactivité des 24 h centrées sur elle (enregistrements de plusieurs jours). Piste d'activité : secondes sans mouvement d'après la piste d'événements (Outils ▸ Détection de l'activité), lissée. Tout l'enregistrement."   # aide du réglage (les deux fenêtres)
 FILTER_MARGIN = 10.0           # s lus en plus de chaque côté (bords des filtres)
 EEG_F = np.arange(0.5, 45.01, 1.0)                     # centres des bandes de 1 Hz
-COH_BANDS = (("0.5-1Hz", 0.5, 1.0), ("1-2Hz", 1.0, 2.0), ("2-4Hz", 2.0, 4.0), ("4-8Hz", 4.0, 8.0),
-             ("8-16Hz", 8.0, 16.0), ("16-32Hz", 16.0, 32.0), ("32-45Hz", 32.0, 45.0))
-MAX_COH = 16                                           # voies EEG au plus dans la cohérence
 ROLES = ("eeg", "emg", "acc", "ppg", "other")
 # EMG, modèle supervisé : octaves FIXES (mêmes colonnes quelle que soit la fréquence ; au-delà de fs/2 : vide)
 EMG_OCTAVES = ((10.0, 20.0), (20.0, 40.0), (40.0, 80.0), (80.0, 160.0), (160.0, 320.0), (320.0, 640.0),
@@ -209,7 +212,7 @@ class Extractor:
         tot = 0.0
         for r in ROLES:
             for c in self.roles[r]:
-                tot += self.win * self.fs_of(c) * (8 * 3 + (16 * 3 * 2 if r == "eeg" else 0))
+                tot += self.win * self.fs_of(c) * (8 * 3 + (16 * 3 if r == "eeg" else 0))
         return max(tot, 1.0)
 
     def name_of(self, role, i, c):
@@ -223,11 +226,6 @@ class Extractor:
             nm = self.name_of("eeg", i, c)
             out.append((f"EEG {nm}" if self.label == "channel" else nm, "eeg",
                         [f"{nm} {v:g}Hz" for v in EEG_F] + [f"{nm} {k}" for k in EEG_MEASURES]))
-        coh = self.roles["eeg"][:MAX_COH]
-        if len(coh) >= 2:
-            nn = [self.name_of("eeg", i, c) for i, c in enumerate(coh)]
-            out.append(("EEG coherence", "coherence", [f"coh {a}-{b} {bn}" for i, a in enumerate(nn)
-                                                       for b in nn[i + 1:] for bn, _l, _h in COH_BANDS]))
         for i, c in enumerate(self.roles["emg"]):
             nm = self.name_of("emg", i, c)
             bands = [f"{lo:g}-{hi:.0f}Hz" for lo, hi in self.bands_for(self.fs_of(c))]
@@ -270,9 +268,6 @@ class Extractor:
         bnames = [b[0] for b in self.blocks()]
         out = {}
         # ---- EEG, voie par voie (passe-haut 0,3 Hz, notch en option)
-        coh_ch = self.roles["eeg"][:MAX_COH]
-        coh_same = len({round(self.fs_of(c), 6) for c in coh_ch}) == 1
-        X = {}
         bi = 0
         for c in self.roles["eeg"]:
             fs = self.fs_of(c)
@@ -282,8 +277,6 @@ class Extractor:
             w = self._win(x, fs, m)
             w = w - w.mean(axis=1, keepdims=True)
             F = np.fft.rfft(w[:, None, :] * sp["tapers"][None], axis=2)
-            if coh_same and any(c is y for y in coh_ch):
-                X[id(c)] = F[:, :, f <= COH_BANDS[-1][2]]
             P = (np.abs(F) ** 2).mean(axis=1)
             del F
             bands = np.stack([P[:, b].mean(axis=1) for b in sp["bins"]], axis=1)
@@ -321,36 +314,6 @@ class Extractor:
             out[bnames[bi]] = np.column_stack([lb, slope, peak_f, peak_p, sent, sef, _log(v0), mob, comp, ll, zc,
                                                skew, kurt, pe, _log(s1.var(axis=1)), _sef90(b1)])
             bi += 1
-        if len(coh_ch) >= 2:
-            if not coh_same:                              # fréquences différentes : la plus basse
-                cf = min(self.fs_of(c) for c in coh_ch)
-                sp = self._spec(cf)
-                for c in coh_ch:
-                    x = read_common(c, t0 - FILTER_MARGIN, t1 + FILTER_MARGIN, cf)
-                    for sos in self.eeg_filters(cf):
-                        x = ss.sosfiltfilt(sos, x)
-                    e = int(round(FILTER_MARGIN * cf))
-                    w = self._win(x[e:], cf, m)
-                    w = w - w.mean(axis=1, keepdims=True)
-                    F = np.fft.rfft(w[:, None, :] * sp["tapers"][None], axis=2)
-                    X[id(c)] = F[:, :, sp["f"] <= COH_BANDS[-1][2]]
-                f = sp["f"]
-            else:
-                f = self._spec(self.fs_of(coh_ch[0]))["f"]
-            f = f[f <= COH_BANDS[-1][2]]
-            S = {id(c): (np.abs(X[id(c)]) ** 2).mean(axis=1) for c in coh_ch}
-            bmask = [(f >= lo) & (f < hi) for _n, lo, hi in COH_BANDS]
-            cols = []
-            for i, a in enumerate(coh_ch):
-                for b in coh_ch[i + 1:]:
-                    Sab = (X[id(a)] * np.conj(X[id(b)])).mean(axis=1)
-                    for bm in bmask:
-                        num = np.abs(Sab[:, bm].sum(axis=1)) ** 2
-                        den = S[id(a)][:, bm].sum(axis=1) * S[id(b)][:, bm].sum(axis=1)
-                        cols.append(num / np.maximum(den, 1e-30))
-            out["EEG coherence"] = np.column_stack(cols)
-            bi += 1
-        del X
         # ---- EMG : passe-haut 10 Hz, tonus, octaves, bouffées
         for c in self.roles["emg"]:
             fs = self.fs_of(c)
@@ -475,8 +438,9 @@ def inactive_mask(F, blocks, step=STEP, smooth_s=10.0, min_s=10.0):
 
 
 def reference_rows(F, blocks, n, mode="inactive", ref=None, step=STEP, within=None):
-    """Pas de référence de la normalisation. mode : « inactive » (automatique), « activity »
-    (ref = pas inactifs d'après la piste d'activité), « all ». within : pas utilisables (masque).
+    """Pas de référence de la normalisation. mode : « inactive » (automatique), « inactive_daily » (mêmes
+    pas ; normalize les prend par 24 h glissantes, voir norm_window), « activity » (ref = pas inactifs
+    d'après la piste d'activité), « all ». within : pas utilisables (masque).
     Moins de 10 min de référence : tous les pas utilisables."""
     base = np.ones(n, bool) if within is None else np.asarray(within, bool)[:n]
     r = None
@@ -484,7 +448,7 @@ def reference_rows(F, blocks, n, mode="inactive", ref=None, step=STEP, within=No
         r = np.zeros(n, bool)
         rr = np.asarray(ref, bool)[:n]
         r[:len(rr)] = rr
-    elif mode == "inactive":
+    elif mode in ("inactive", "inactive_daily"):
         r = inactive_mask(F, blocks, step)
     if r is None:
         return base
@@ -492,11 +456,29 @@ def reference_rows(F, blocks, n, mode="inactive", ref=None, step=STEP, within=No
     return r if r.sum() * step >= 600 else base
 
 
-def normalize(F, blocks, ref_rows, step=STEP, max_fit=60000, base_rows=None):
+def _windows(n, step, window_s):
+    """Fenêtres glissantes : [(h0, h1, a, b)] : les pas [h0, h1) (une heure) sont normalisés sur les pas de
+    référence de [a, b) (window_s centrées sur l'heure, décalées pour rester dans l'enregistrement).
+    None si l'enregistrement tient dans une fenêtre (même résultat que sans fenêtre)."""
+    W = int(round(window_s / step))
+    H = max(1, int(round(NORM_HOP_S / step)))
+    if not window_s or n <= W:
+        return None
+    out = []
+    for h0 in range(0, n, H):
+        h1 = min(n, h0 + H)
+        a = min(max(0, (h0 + h1) // 2 - W // 2), n - W)
+        out.append((h0, h1, a, a + W))
+    return out
+
+
+def normalize(F, blocks, ref_rows, step=STEP, max_fit=60000, window_s=None):
     """Z-score robuste de chaque mesure (médiane, écart interquartile / 1,349), borné à ±8, NaN -> 0 ;
-    EEG et cohérence (REF_MODALITIES) : sur les pas de référence ref_rows ; EMG, mouvement, posture,
-    pouls, autres : sur tous les pas utilisables (base_rows, défaut : tous). Puis ajouts : EMG relatif
-    (tonus moins sa médiane des ±2,5 min) et écart de chaque mesure « 1 s » à sa médiane des ±30 s.
+    toutes les mesures sur les pas de référence ref_rows (voir reference_rows). window_s (norm_window) :
+    médiane et écart interquartile de chaque heure pris sur la référence des window_s centrées sur elle
+    (enregistrements de plusieurs jours : dérive d'un jour à l'autre corrigée ; moins de 10 min de
+    référence dans la fenêtre : celle de tout l'enregistrement). Puis ajouts : EMG relatif (tonus moins
+    sa médiane des ±2,5 min) et écart de chaque mesure « 1 s » à sa médiane des ±30 s.
     -> (blocs normalisés {nom: (n, d)}, blocs décrits)."""
     from scipy.ndimage import median_filter
     rng = np.random.default_rng(0)
@@ -504,9 +486,17 @@ def normalize(F, blocks, ref_rows, step=STEP, max_fit=60000, base_rows=None):
     def rows(m):
         i = np.where(m)[0]
         return np.sort(rng.choice(i, max_fit, replace=False)) if len(i) > max_fit else i
-    n = len(next(iter(F.values()))) if F else 0
     idx_ref = rows(ref_rows)
-    idx_all = rows(np.ones(n, bool) if base_rows is None else np.asarray(base_rows, bool)[:n])
+    n = len(np.asarray(ref_rows))
+    wins = _windows(n, step, window_s) if window_s else None
+    win_idx = {}
+    if wins:
+        ref_b = np.asarray(ref_rows, bool)
+        for _h0, _h1, a, b in wins:
+            if (a, b) not in win_idx:
+                i = np.where(ref_b[a:b])[0] + a
+                win_idx[(a, b)] = (i if len(i) <= max_fit // 3 else np.sort(rng.choice(i, max_fit // 3, replace=False))) \
+                    if len(i) * step >= 600 else None
     w_loc = max(3, int(LOCAL_S / step)) | 1
     w_emg = max(3, int(EMG_REF_S / step)) | 1
     import warnings
@@ -514,12 +504,28 @@ def normalize(F, blocks, ref_rows, step=STEP, max_fit=60000, base_rows=None):
     for name, mod, names in blocks:
         A = np.asarray(F[name], np.float64)
         A = np.where(np.isfinite(A), A, np.nan)
-        idx = idx_ref if mod in REF_MODALITIES else idx_all
-        R = A[idx] if len(idx) else A
-        with warnings.catch_warnings():                 # colonne vide (octave EMG au-delà de fs/2) : 0
-            warnings.simplefilter("ignore", RuntimeWarning)
-            med = np.nan_to_num(np.nanmedian(R, axis=0))
-            iqr = np.nan_to_num(np.nanpercentile(R, 75, axis=0) - np.nanpercentile(R, 25, axis=0))
+        def stats(R):
+            with warnings.catch_warnings():             # colonne vide (octave EMG au-delà de fs/2) : 0
+                warnings.simplefilter("ignore", RuntimeWarning)
+                q = np.nan_to_num(np.nanpercentile(R, [25, 50, 75], axis=0))
+            return q[1], q[2] - q[0]
+
+        med, iqr = stats(A[idx_ref] if len(idx_ref) else A)
+        if wins:
+            MED = np.empty_like(A)
+            IQR = np.empty_like(A)
+            cache = {}
+            for h0, h1, a, b in wins:
+                i = win_idx[(a, b)]
+                if i is None:
+                    m_, q_ = med, iqr
+                else:
+                    if (a, b) not in cache:
+                        cache[(a, b)] = stats(A[i])
+                    m_, q_ = cache[(a, b)]
+                MED[h0:h1] = m_
+                IQR[h0:h1] = q_
+            med, iqr = MED, IQR
         Z = np.nan_to_num(np.clip((A - med) / np.where(iqr > 1e-12, iqr / 1.349, 1.0), -8, 8))
         extra, enames = [], []
         if mod == "emg":
@@ -547,12 +553,10 @@ def context(X, step=STEP, spans=CTX_S):
 
 
 def summary_columns(desc):
-    """Colonnes de synthèse (sans les 45 bandes de 1 Hz ni la cohérence) : celles qui reçoivent le
+    """Colonnes de synthèse (sans les 45 bandes de 1 Hz) : celles qui reçoivent le
     contexte dans le scorage supervisé. -> [(bloc, indices)]."""
     out = []
     for name, mod, names in desc:
-        if mod == "coherence":
-            continue
         out.append((name, [j for j, nm in enumerate(names) if not nm.endswith("Hz")]))
     return out
 

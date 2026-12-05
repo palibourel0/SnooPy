@@ -22,7 +22,8 @@ from snoopy.plugin import css, tr
 
 ROLE_CHOICES = (("", "—"), ("eeg", "EEG"), ("emg", "EMG"), ("accx", "Acc X"), ("accy", "Acc Y"), ("accz", "Acc Z"),
                 ("ppg", "PPG (pouls)"), ("other", "Autre (température, position…)"))
-NORM_LABELS = (("inactive", "Phases d'inactivité (automatique)"), ("activity", "Piste d'activité"),
+NORM_LABELS = (("inactive", "Phases d'inactivité (automatique)"), ("inactive_daily", "Phases d'inactivité, par 24 h"),
+               ("activity", "Piste d'activité"),
                ("all", "Tout l'enregistrement"))
 
 
@@ -165,7 +166,7 @@ class UnsupervisedDialog(QDialog):
         gs = QGroupBox(tr("Réglages"))
         f = QFormLayout(gs)
         f.addRow(tr("Préréglage"), self.preset)
-        f.addRow(tr("Normalisation de l'EEG"), self.norm)
+        f.addRow(tr("Normalisation"), self.norm)
         f.addRow(tr("Réduction"), self.method)
         f.addRow(self.auto_k)
         f.addRow(tr("Clusters"), _hbox(QLabel(tr("fixe")), self.k, QLabel(tr("auto")), self.kmax))
@@ -524,7 +525,7 @@ class UnsupervisedDialog(QDialog):
         # tout est lu ici (fil de l'interface)
         assign, activity = self._assign(), self._activity()
         if self.norm.currentData() == "activity" and self._act_events() is None:
-            self.msg.setText(tr("Normalisation de l'EEG « Piste d'activité » : aucune piste d'activité."))
+            self.msg.setText(tr("Normalisation « Piste d'activité » : aucune piste d'activité."))
             return
         pmin = self.pulse_min.value()
         mkw = dict(preset=self.preset.currentData(), pulse=(pmin, max(self.pulse_max.value(), pmin + 1)),

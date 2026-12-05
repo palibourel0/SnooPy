@@ -1,41 +1,56 @@
-"""Scorage automatique + détection des micro-éveils sur un dossier d'animaux (un sous-dossier
-par animal contenant un ancien « .exp » ou un Rat<n>.exp), avec rapport de comparaison.
+"""Scorage automatique d'un dossier d'animaux (un sous-dossier par animal), avec rapport de
+comparaison au scorage manuel. Ne fait que LIRE le dossier des données : tout est écrit dans
+<dossier de sortie> (hors du dossier des données).
 
-Même code que Outils ▸ Scorage automatique / Détection des micro-éveils (plugins snoopy.plugins.autoscore et microarousal) :
-  1. conversion au format SnooPy actuel si besoin : <n>/Rat<n>.exp (rien n'est modifié) ;
-  2. descripteurs à 1 s (fenêtre spectrale de 2 s) ; cache dans <dossier cache> ;
-  3. apprentissage : 2 h au milieu de la phase claire + 2 h au milieu de la phase sombre des
-     animaux scorés (phase claire = 12 h les plus riches en sommeil) ;
-  4. évaluation par animal scoré : heures non apprises, et transfert (appris sur les AUTRES
-     animaux, testé sur les 24 h) ; matrices de confusion en %, kappa, F1, etc. ;
-  5. nouveau fichier <n>/Rat<n>_autoscored.exp : « Automatic hypnogram », « Automatic
-     hypnodensity » (probabilité de chaque état), et pour les animaux scorés la copie
-     « Hypnogram (manual copy) » ;
-  6. micro-éveils dans ce fichier, d'après l'hypnogramme automatique : piste « Micro-arousals » ;
-  7. rapport : <dossier>/autoscoring_report.md + autoscoring_metrics.csv.
+Même code que Outils ▸ Scorage automatique (plugin snoopy.plugins.autoscore), réglages par défaut :
+  1. descripteurs à 1 s (chaîne commune, fenêtre spectrale de 2 s) ; cache dans <sortie>/cache ;
+  2. piste d'activité (Outils ▸ Détection de l'activité, défauts : VeDBA > 0,05 g, ≥ 1 s) ;
+  3. apprentissage : 2 h au milieu de la phase claire + 2 h au milieu de la phase sombre de chaque
+     animal ENTIÈREMENT scoré (phase claire = 12 h les plus riches en sommeil) ;
+  4. hypnogramme écrit : animal entièrement scoré -> modèle appris sur les AUTRES animaux
+     (transfert : comparaison honnête aux 24 h du scorage manuel) ; autres animaux -> modèle appris
+     sur tous les animaux entièrement scorés ;
+  5. <sortie>/<n>/<n>_autoscore.exp : NOUVEL enregistrement qui lit les .bin d'origine sur place
+     (rien n'est copié ni modifié) ; pistes : « Hypnogram (manual copy) » si scoré, « Automatic
+     hypnogram », « Automatic hypnodensity » (probabilité de chaque état), « Activity » ;
+     <sortie>/<n>/<n>_hypnogram.csv : seconde par seconde, manuel, automatique, probabilités ;
+  6. <sortie>/autoscoring_report.md + autoscoring_metrics.csv : matrices de confusion,
+     sensibilité / spécificité par état, kappa (secondes scorées à la main).
 
-Usage : python tools/autoscore_rat.py <dossier> <dossier cache> [animaux scorés, ex. 1,2,3]
+Usage : python tools/autoscore_rat.py <dossier des animaux> <dossier de sortie> [animaux, ex. 1,2,3]
+Un sous-dossier par animal : <n>/<n>_v2.exp, <n>/Rat<n>.exp ou <n>/<n>.exp (format actuel).
+Animal « entièrement scoré » : au moins 95 % de l'enregistrement scoré dans « Hypnogram ».
 """
 import csv
 import os
 import sys
 import time
+import uuid
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:       # noqa: BLE001
+    pass
 import numpy as np  # noqa: E402
 
 from snoopy.plugins.autoscore import scorer as A  # noqa: E402
 from snoopy.plugins.autoscore import job as J  # noqa: E402
-from snoopy.plugins.microarousal import detect as M  # noqa: E402
-from snoopy.io.exp import convert_to_v2, load_exp, new_event_track, save_tracks  # noqa: E402
+from snoopy.plugins.activity import detect as D  # noqa: E402
+from snoopy.core import vigilance as V  # noqa: E402
+from snoopy.io.exp import load_exp, new_epoch_track, new_event_track, save_exp, unique_path  # noqa: E402
 from snoopy.scoring.tracks import State  # noqa: E402
 
-ROOT, CACHE = sys.argv[1], sys.argv[2]
-SCORED = [s.strip() for s in (sys.argv[3] if len(sys.argv) > 3 else "1,2,3").split(",")]
-CLASSES = ["AW", "QW", "SWS", "PS"]
-SLEEP, WAKE, ACTIVE = ["SWS", "PS"], ["AW", "QW"], ["AW"]
-MANUAL = "Hypnogram"
+ROOT, OUT = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+if os.path.normcase(OUT).startswith(os.path.normcase(ROOT) + os.sep) or os.path.normcase(OUT) == os.path.normcase(ROOT):
+    sys.exit("le dossier de sortie doit être HORS du dossier des données")
+CACHE = os.path.join(OUT, "cache")
 os.makedirs(CACHE, exist_ok=True)
+CLASSES = ["AW", "QW", "SWS", "PS"]
+SLEEP = ["SWS", "PS"]
+MANUAL = "Hypnogram"
+FULL = 0.95
+rules = dict(J.DEFAULT_RULES)
 t_start = time.perf_counter()
 
 
@@ -43,103 +58,122 @@ def say(*a):
     print(" ".join(str(x) for x in a), flush=True)
 
 
-animals = sorted((d for d in os.listdir(ROOT) if os.path.isdir(os.path.join(ROOT, d))
-                  and (os.path.isfile(os.path.join(ROOT, d, ".exp")) or os.path.isfile(os.path.join(ROOT, d, f"Rat{d}.exp")))),
-                 key=lambda s: (len(s), s))
-say("animaux :", animals, "| scorés :", SCORED)
+def exp_of(a):
+    for n in (f"{a}_v2.exp", f"Rat{a}.exp", f"{a}.exp"):
+        p = os.path.join(ROOT, a, n)
+        if os.path.isfile(p):
+            return p
+    return None
 
-# ---------------------------------------------------------------- 1-2. conversion, descripteurs
-recs, X, names = {}, {}, None
+
+animals = (sys.argv[3].split(",") if len(sys.argv) > 3 else
+           sorted((d for d in os.listdir(ROOT) if exp_of(d)), key=lambda s: (len(s), s)))
+animals = [a.strip() for a in animals if exp_of(a.strip())]
+
+# ---------------------------------------------------------------- 1. descripteurs, étiquettes
+recs, X, names, man, Y = {}, {}, None, {}, {}
 for a in animals:
-    conv = os.path.join(ROOT, a, f"Rat{a}.exp")
-    if not os.path.isfile(conv):
-        convert_to_v2(os.path.join(ROOT, a, ".exp"), conv)
-        say(f"converti : {conv}")
-    recs[a] = load_exp(conv)
-    cp = os.path.join(CACHE, f"feat_v2_{a}.npz")              # chaîne commune, normalisation : inactivité
+    recs[a] = load_exp(exp_of(a))
+    cp = os.path.join(CACHE, f"feat_v3_{a}.npz")
     if os.path.isfile(cp):
         d = np.load(cp, allow_pickle=True)
         X[a], names = d["X"], list(d["names"])
     else:
         t = time.perf_counter()
         cm = J.ChannelMap.guess(recs[a])
-        X[a], names = A.features(recs[a], (*cm.resolve(recs[a]), cm.ppg_channel(recs[a])))
+        X[a], names = A.features(recs[a], (*cm.resolve(recs[a]), cm.ppg_channel(recs[a])),
+                                 norm=J.norm_of(rules))
         np.savez(cp, X=X[a], names=np.array(names, dtype=object))
         say(f"descripteurs rat {a} : {X[a].shape} en {time.perf_counter() - t:.0f} s")
-
-# ---------------------------------------------------------------- étiquettes, périodes apprises
-man, Y, TRAIN = {}, {}, {}
-for a in animals:
     t = next((t for t in J.epoch_tracks(recs[a]) if t.name == MANUAL), None)
     man[a] = t if t is not None and np.any(np.asarray(t.values) != t.default) else None
     Y[a] = J.track_labels(man[a], len(X[a]), CLASSES)
-for a in SCORED:
-    TRAIN[a] = J.train_mask(Y[a], "phases", 2.0, sleep_idx=[CLASSES.index(c) for c in SLEEP])
+SCORED = [a for a in animals if np.mean(Y[a] >= 0) >= FULL]
+say("animaux :", animals, "| entièrement scorés :", SCORED, "| partiellement :",
+    [f"{a} ({np.mean(Y[a] >= 0):.0%})" for a in animals if a not in SCORED and np.any(Y[a] >= 0)])
+TRAIN = {a: J.train_mask(Y[a], "phases", 2.0, sleep_idx=[CLASSES.index(c) for c in SLEEP]) for a in SCORED}
+ref_man = next(man[a] for a in animals if man[a] is not None)
+states = [(s.code, s.label, s.key, s.color) for s in ref_man.states]
+default = ref_man.default
 
-states = [(s.code, s.label, s.key, s.color) for s in man[SCORED[0]].states]
-default = man[SCORED[0]].default
-rules = dict(J.DEFAULT_RULES)
+# ---------------------------------------------------------------- 2. piste d'activité
+EV, REF = {}, {}
+for a in animals:
+    acc = D.find_channels(recs[a])[0]
+    if acc is None:
+        raise SystemExit(f"rat {a} : pas d'accéléromètre pour la piste d'activité")
+    thr = {"acc": float(np.log10(D.DEFAULT_ACC_THRESHOLD_G / V.acc_to_g(acc[0].unit)))}
+    EV[a], _info = D.detect(recs[a], D.ActivityParams(), thresholds=thr)
+    n = len(X[a])
+    REF[a] = {"inactive": D.inactive_seconds(EV[a], n, float(rules["activity_smooth_s"])),
+              "active_s": D.per_second(EV[a], n), "offset": J.grid_offset(recs[a], float(rules["qw_epoch_s"]))}
 
 
+# ---------------------------------------------------------------- 3-4. modèles, prédictions
 def fit(train_animals):
     return J.Model(CLASSES, states, default, rules, names, has_acc=True).fit(
         [X[a] for a in train_animals], [np.where(TRAIN[a], Y[a], -1) for a in train_animals])
 
 
-model = fit(SCORED)
-say(f"modèle : appris sur {sum(int(TRAIN[a].sum()) for a in SCORED) / 3600:.1f} h ({'+'.join(SCORED)}) ; "
-    f"précision hors échantillon {model.scorer.rf.oob_score_:.3f}")
-
-# ---------------------------------------------------------------- évaluation
-PRED = {a: model.predict(X[a], full=True) for a in animals}
-evals = {}
-for a in SCORED:
-    p = PRED[a][0]
-    held = J.scoring_metrics(Y[a], p, CLASSES, mask=~TRAIN[a])
-    others = [b for b in SCORED if b != a]
-    loo = J.scoring_metrics(Y[a], fit(others).predict(X[a])[0], CLASSES) if others else None
-    evals[a] = {"held_out": held, "transfer": loo}
-    say(f"rat {a} : heures non apprises kappa {held['kappa']:.3f}" +
-        (f" | transfert (appris sur {'+'.join(others)}) kappa {loo['kappa']:.3f}" if loo else ""))
-pool_y = np.concatenate([np.where(~TRAIN[a], Y[a], -1) for a in SCORED])
-pool_p = np.concatenate([PRED[a][0] for a in SCORED])
-pooled = J.scoring_metrics(pool_y, pool_p, CLASSES)
-
-# ---------------------------------------------------------------- écriture + micro-éveils
-outputs, ma = {}, {}
+model_all = fit(SCORED)
+say(f"modèle (tous) : {sum(int(TRAIN[a].sum()) for a in SCORED) / 3600:.1f} h de {'+'.join(SCORED)}")
+PRED, HOW = {}, {}
 for a in animals:
-    pred, _conf, post = PRED[a]
-    out = J.write_result(os.path.join(ROOT, a, f"Rat{a}.exp"), model, pred, post, mode="file",
-                         name=J.TRACK_NAME, copy_track=MANUAL if man[a] is not None else None)
-    outputs[a] = out
-    rec = load_exp(out)
-    cp = os.path.join(CACHE, f"maF_{a}.npz")
-    if os.path.isfile(cp):
-        d = np.load(cp, allow_pickle=True)
-        F, fn = d["F"], list(d["names"])
+    if a in SCORED:
+        others = [b for b in SCORED if b != a]
+        PRED[a] = fit(others).predict(X[a], full=True, ref=REF[a])
+        HOW[a] = f"transfer: trained on rats {', '.join(others)}"
     else:
-        F, fn = M.frame_features(rec, J.ChannelMap.guess(rec).resolve(rec, need_emg=False))
-        np.savez(cp, F=F, names=np.array(fn, dtype=object))
-    ma[a] = {}
-    for src, label in ((J.TRACK_NAME, "automatic hypnogram"),):
-        hyp = next((t for t in J.epoch_tracks(rec) if t.name == src), None)
-        if hyp is None:
-            continue
-        by = {s.label.upper(): s.code for s in hyp.states}
-        codes = M.frame_states(hyp, len(F))
-        sl, wk, ac = ([by[c] for c in lst if c in by] for lst in (SLEEP, WAKE, ACTIVE))
-        ev, info = M.detect(F, fn, codes, sl, wk, ac, **M.DEFAULTS)
-        st = M.summary(ev, info["context"], sl, labels={v: k for k, v in by.items()})
-        trk = new_event_track(rec, M.TRACK_NAME, [State(*s) for s in M.TYPES])
-        M.add_events(trk, ev)
-        ma[a][label] = (ev, st)
-    save_tracks(rec)
-    say(f"écrit : {out} | " + " | ".join(
-        f"{lab}: " + ", ".join(f"{k} {v['rate'][M.MA]:.0f} MA/h" for k, v in s[1].items()) for lab, s in ma[a].items()))
+        PRED[a] = model_all.predict(X[a], full=True, ref=REF[a])
+        HOW[a] = f"trained on rats {', '.join(SCORED)}"
+    say(f"rat {a} : {HOW[a]}")
+METRICS = {a: J.scoring_metrics(Y[a], PRED[a][0], CLASSES) for a in animals if np.sum(Y[a] >= 0) >= 3600}   # ≥ 1 h scoré
+pooled = J.scoring_metrics(np.concatenate([Y[a] for a in SCORED]), np.concatenate([PRED[a][0] for a in SCORED]),
+                           CLASSES)
 
-# ---------------------------------------------------------------- rapport
-REP = os.path.join(ROOT, "autoscoring_report.md")
-CSV = os.path.join(ROOT, "autoscoring_metrics.csv")
+# ---------------------------------------------------------------- 5. fichiers
+codes = np.array([next(s.code for s in ref_man.states if s.label.strip().upper() == c) for c in CLASSES])
+sts = [State(*s) for s in states]
+OUTS = {}
+for a in animals:
+    rec = load_exp(exp_of(a))
+    m = next((t for t in J.epoch_tracks(rec) if t.name == MANUAL), None)
+    folder = os.path.join(OUT, a)
+    os.makedirs(folder, exist_ok=True)
+    out = unique_path(os.path.join(folder, f"{a}_autoscore.exp"))
+    rec.tracks = []
+    rec.path = os.path.abspath(out)
+    rec.meta["id"] = uuid.uuid4().hex                   # enregistrement distinct de l'original
+    if man[a] is not None:
+        cp = new_epoch_track(rec, "Hypnogram (manual copy)", sts, epoch=m.epoch, rate=m.rate,
+                             default=m.default, per_file=False)
+        off = int(round((m.origin - cp.origin) * cp.rate))
+        k = max(0, min(len(m.values), len(cp.values) - off))
+        if off >= 0:
+            cp.values[off:off + k] = m.values[:k]
+        cp.dirty = True
+    pred, _conf, post = PRED[a]
+    t = new_epoch_track(rec, J.TRACK_NAME, sts, epoch=1.0, rate=1.0, default=default, per_file=False)
+    J.put(t, codes[pred])
+    td = new_epoch_track(rec, J.DENSITY_NAME, sts, epoch=1.0, rate=1.0, default=default, per_file=False)
+    J.put(td, codes[pred])
+    td.set_density(post.astype(np.float32), [int(c) for c in codes])
+    act = new_event_track(rec, D.TRACK_NAME, [State(*x) for x in D.STATES])
+    for e0, e1, c, com in D.as_events(EV[a]):
+        act.add(e0, e1, c, com)
+    save_exp(rec, out, save_tracks=True)
+    csv_p = os.path.join(folder, f"{a}_hypnogram.csv")
+    with open(csv_p, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["second", "manual", "automatic"] + [f"p_{c}" for c in CLASSES] + ["movement_s"])
+        lab = np.array(CLASSES + [""])
+        for i in range(len(pred)):
+            w.writerow([i, lab[Y[a][i]] if Y[a][i] >= 0 else "", CLASSES[pred[i]]] +
+                       [f"{p:.3f}" for p in post[i]] + [f"{REF[a]['active_s'][i]:.2f}"])
+    OUTS[a] = (out, csv_p)
+    say("écrit :", out)
+
+# ---------------------------------------------------------------- 6. rapport
 L = []
 
 
@@ -152,94 +186,52 @@ def table(head, rows):
 
 
 def block(m, title):
-    L.append(f"#### {title}")
+    L.append(f"### {title}")
     L.append("")
     L.append(f"{m['hours']:.1f} h compared second by second. **Cohen's kappa {m['kappa']:.3f}**, accuracy "
-             f"{100 * m['accuracy']:.1f} %, balanced accuracy {100 * m['balanced_accuracy']:.1f} %, "
-             f"macro F1 {m['macro_f1']:.3f}.")
+             f"{100 * m['accuracy']:.1f} %, balanced accuracy {100 * m['balanced_accuracy']:.1f} %.")
     L.append("")
-    L.append("Confusion matrix in % of each manual state (rows: manual, columns: automatic; each row sums to 100 %):")
+    L.append("Confusion matrix, % of each manual state (rows: manual, columns: automatic):")
     L.append("")
-    table(["manual \\ automatic"] + CLASSES + ["% of time (manual)"],
+    table(["manual \\ automatic"] + CLASSES + ["% time (manual)"],
           [[c] + [f"{v:.1f}" for v in m["confusion_pct"][i]] + [f"{m['per_class'][c]['time_pct_ref']:.1f}"]
            for i, c in enumerate(CLASSES)])
-    table(["state", "precision", "sensitivity (recall)", "specificity", "F1", "% time manual", "% time automatic",
-           "episodes manual", "episodes automatic", "mean episode manual (s)", "mean episode automatic (s)"],
-          [[c] + [f"{100 * pc['precision']:.1f} %", f"{100 * pc['recall']:.1f} %", f"{100 * pc['specificity']:.1f} %",
-                  f"{pc['f1']:.3f}", f"{pc['time_pct_ref']:.1f}", f"{pc['time_pct_test']:.1f}",
-                  str(pc["episodes_ref"]), str(pc["episodes_test"]), f"{pc['mean_episode_s_ref']:.0f}",
-                  f"{pc['mean_episode_s_test']:.0f}"] for c, pc in m["per_class"].items()])
+    table(["state", "sensitivity", "specificity", "precision", "F1", "% time manual", "% time automatic"],
+          [[c, f"{pc['recall']:.3f}", f"{pc['specificity']:.3f}", f"{pc['precision']:.3f}", f"{pc['f1']:.3f}",
+            f"{pc['time_pct_ref']:.1f}", f"{pc['time_pct_test']:.1f}"] for c, pc in m["per_class"].items()])
 
 
-L.append("# Automatic scoring and micro-arousal detection — report")
-L.append("")
-L.append(f"{time.strftime('%Y-%m-%d %H:%M')} — SnooPy, folder `{ROOT}`.")
-L.append("")
-L.append("## Method")
-L.append("")
-L.append(f"- Automatic scoring: random forest + hidden Markov model, 1-s resolution, 2-s spectral window, temporal "
-         f"smoothing {rules['strength']}, no signal threshold. States: {', '.join(CLASSES)}.")
-L.append(f"- Training: 2 h in the middle of the light phase + 2 h in the middle of the dark phase of rats "
-         f"{', '.join(SCORED)} (light phase = the 12 h with the most sleep); "
-         f"{sum(int(TRAIN[a].sum()) for a in SCORED) / 3600:.1f} h in total.")
-L.append("- Evaluation: (1) *held-out hours*: the scored hours of each rat not used for training; (2) *transfer*: "
-         "model trained on the OTHER scored rats only, tested on the whole 24 h of the rat (new animal).")
-L.append("- Manual scoring has 5-s epochs, automatic scoring 1-s: comparison second by second; episode counts and "
-         "durations differ partly because of this resolution.")
-L.append("- Micro-arousals: continuous detection (0.25-s steps), learned on each recording from its hypnogram; "
-         "event type Micro-arousal (cortical, with or without movement; movements come from the activity "
-         "detection, event type Movement); minimum duration 1 s, maximum 15 s; no stable-sleep requirement before; searched with the automatic "
-         "hypnogram.")
-L.append("- Hypnodensity: probability of each state, second by second, in its own track (Automatic "
-         "hypnodensity), next to the automatic hypnogram (most probable sequence).")
-L.append("")
-L.append("## Agreement with manual scoring (pooled held-out hours, rats " + ", ".join(SCORED) + ")")
-L.append("")
-block(pooled, "All scored rats")
-for a in SCORED:
-    L.append(f"## Rat {a}")
-    L.append("")
-    block(evals[a]["held_out"], "Held-out hours (same model as the files)")
-    if evals[a]["transfer"]:
-        block(evals[a]["transfer"], "Transfer: trained on the other rats only, tested on 24 h")
-L.append("## Time in each state (automatic scoring, 24 h)")
-L.append("")
+L += ["# Automatic scoring — all rats", "",
+      f"{time.strftime('%Y-%m-%d %H:%M')} — SnooPy (`tools/autoscore_rat.py`), data `{ROOT}` (read only).", "",
+      "Default settings of Tools ▸ Automatic scoring (see ALGORITHM.md). Each fully scored rat is scored by a "
+      "model trained on the OTHER fully scored rats (transfer, new animal); the other rats by a model trained "
+      f"on all fully scored rats ({', '.join(SCORED)}). Manual 5-s epochs vs automatic 1-s: compared second by "
+      "second.", ""]
+L += ["## All fully scored rats (transfer, 24 h each)", ""]
+block(pooled, "Pooled")
+for a in animals:
+    L += [f"## Rat {a}", "", f"Model: {HOW[a]}.", ""]
+    if a in METRICS:
+        block(METRICS[a], "Agreement with manual scoring" +
+              ("" if a in SCORED else f" (scored part only: {np.mean(Y[a] >= 0):.0%} of the recording)"))
+    else:
+        L += ["No manual scoring.", ""]
+L += ["## Time in each state (automatic, 24 h)", ""]
 table(["rat"] + [f"{c} %" for c in CLASSES] + ["uncertain % (highest probability < 0.6)"],
       [[a] + [f"{100 * np.mean(PRED[a][0] == k):.1f}" for k in range(len(CLASSES))] +
        [f"{100 * np.mean(PRED[a][1] < 0.6):.1f}"] for a in animals])
-L.append("## Micro-arousals")
-L.append("")
-rows = []
-for a in animals:
-    for lab, (ev, st) in ma[a].items():
-        for state, v in st.items():
-            n_ma = v["n"][M.MA]
-            rows.append([a, lab, state, f"{v['hours']:.1f}", str(n_ma), f"{v['rate'][M.MA]:.1f}",
-                         f"{100 * v['ma_motor'] / n_ma:.0f}" if n_ma else "–", f"{v['median_s']:.2f}",
-                         ])
-table(["rat", "hypnogram", "state", "hours", "micro-arousals", "per hour", "% with movement", "median duration (s)"],
-      rows)
-L.append("## Files")
-L.append("")
-for a in animals:
-    L.append(f"- `{outputs[a]}`")
-L.append("")
-L.append("Rats 4 and 7 use the same .bin file (identical data): their results are identical.")
-open(REP, "w", encoding="utf-8").write("\n".join(L) + "\n")
-
-with open(CSV, "w", newline="", encoding="utf-8") as fh:
+L += ["## Files", ""] + [f"- `{o}`, `{c}`" for o, c in OUTS.values()] + [""]
+open(os.path.join(OUT, "autoscoring_report.md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
+with open(os.path.join(OUT, "autoscoring_metrics.csv"), "w", newline="", encoding="utf-8") as fh:
     w = csv.writer(fh)
-    w.writerow(["rat", "evaluation", "state", "metric", "value"])
-    for a in SCORED:
-        for ev_name, m in evals[a].items():
-            if not m:
-                continue
-            for k in ("kappa", "accuracy", "balanced_accuracy", "macro_f1", "hours"):
-                w.writerow([a, ev_name, "", k, f"{m[k]:.4f}"])
-            for c, pc in m["per_class"].items():
-                for k, v in pc.items():
-                    w.writerow([a, ev_name, c, k, f"{v:.4f}" if isinstance(v, float) else v])
-            for i, c in enumerate(CLASSES):
-                for j, c2 in enumerate(CLASSES):
-                    w.writerow([a, ev_name, c, f"confusion_pct_to_{c2}", f"{m['confusion_pct'][i][j]:.2f}"])
-say(f"rapport : {REP}\nmétriques : {CSV}\ndurée totale : {time.perf_counter() - t_start:.0f} s")
+    w.writerow(["rat", "state", "metric", "value"])
+    for a, m in [("pooled", pooled)] + list(METRICS.items()):
+        for k in ("kappa", "accuracy", "balanced_accuracy", "macro_f1", "hours"):
+            w.writerow([a, "", k, f"{m[k]:.4f}"])
+        for c, pc in m["per_class"].items():
+            for k, v in pc.items():
+                w.writerow([a, c, k, f"{v:.4f}" if isinstance(v, float) else v])
+        for i, c in enumerate(CLASSES):
+            for j, c2 in enumerate(CLASSES):
+                w.writerow([a, c, f"confusion_pct_to_{c2}", f"{m['confusion_pct'][i][j]:.2f}"])
+say(f"rapport : {os.path.join(OUT, 'autoscoring_report.md')} | durée {time.perf_counter() - t_start:.0f} s")

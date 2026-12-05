@@ -36,11 +36,14 @@ class UnsupervisedPlugin(Plugin):
             "automatic scoring.",
         "Contexte temporel (moyennes glissantes sur ±5 s et ±30 s)":
             "Temporal context (moving means over ±5 s and ±30 s)",
-        "Référence de la normalisation de l'EEG (et de la cohérence) : médiane / écart interquartile par enregistrement. Phases d'inactivité (automatique) : immobilité repérée sur l'accéléromètre (sinon l'EMG). Piste d'activité : secondes sans mouvement d'après la piste d'événements (Outils ▸ Détection de l'activité), lissée. Tout l'enregistrement. EMG, mouvement, posture et pouls sont toujours normalisés sur tout l'enregistrement.":
-            'Reference of the normalisation of the EEG (and coherence): median / interquartile range per recording. Inactivity periods (automatic): immobility found on the accelerometer (else the EMG). Activity track: seconds without movement according to the event track (Tools ▸ Activity detection), smoothed. Whole recording. EMG, movement, posture and pulse are always normalised on the whole recording.',
+        "Référence de la normalisation de chaque mesure (EEG, EMG, mouvement, posture, pouls) : médiane / écart interquartile par enregistrement. Phases d'inactivité (automatique) : immobilité repérée sur l'accéléromètre (sinon l'EMG). Phases d'inactivité, par 24 h : les mêmes, mais chaque heure est normalisée sur l'inactivité des 24 h centrées sur elle (enregistrements de plusieurs jours). Piste d'activité : secondes sans mouvement d'après la piste d'événements (Outils ▸ Détection de l'activité), lissée. Tout l'enregistrement.":
+            "Reference of the normalisation of each measure (EEG, EMG, movement, posture, pulse): median / "
+            "interquartile range per recording. Inactivity periods (automatic): immobility found on the "
+            "accelerometer (else the EMG). Inactivity periods, per 24 h: the same, but each hour is "
+            "normalised on the inactivity of the 24 h centred on it (multi-day recordings). Activity track: seconds without movement according to the event track "
+            "(Tools ▸ Activity detection), smoothed. Whole recording.",
         "Même réglage que le scorage automatique.": "Same setting as automatic scoring.",
         "Fixé à l'apprentissage du modèle.": "Fixed when the model is trained.",
-        "Normalisation de l'EEG": "EEG normalisation",
         "Filtre du secteur sur l'EEG (en plus du passe-haut 0,3 Hz, toujours appliqué)":
             "Mains filter on the EEG (in addition to the 0.3 Hz high-pass, always applied)",
         "Filtre du secteur sur l'EEG (en plus du passe-haut 0,3 Hz, toujours appliqué). "
@@ -64,8 +67,8 @@ class UnsupervisedPlugin(Plugin):
         "affiche le nuage avant clustering":
             "Normalisation then PCA or UMAP on the measures already computed (context, sustained activity); "
             "shows the cloud before clustering",
-        "Normalisation de l'EEG « Piste d'activité » : aucune piste d'activité.":
-            "\"Activity track\" EEG normalisation: no activity track.",
+        "Normalisation « Piste d'activité » : aucune piste d'activité.":
+            "\"Activity track\" normalisation: no activity track.",
         "Part du temps en mouvement (VeDBA > 0,02 g)": "Time moving (VeDBA > 0.02 g)",
         "EEG : pic spectral sans le 1/f (Hz)": "EEG: spectral peak without 1/f (Hz)",
         "Mesures, fenêtre (2 s), pas (1 s), filtres (EEG passe-haut 0,3 Hz, EMG passe-haut 10 Hz), contexte "

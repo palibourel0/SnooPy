@@ -54,7 +54,7 @@ def test_feature_blocks_and_values():
     ex = FE.Extractor(roles, win=2.0, step=1.0, pulse_bpm=(200, 700))
     F = ex.compute(600)
     blocks = ex.blocks()
-    assert [b[0] for b in blocks][:3] == ["EEG EEG1", "EEG EEG2", "EEG coherence"]
+    assert [b[0] for b in blocks][:3] == ["EEG EEG1", "EEG EEG2", "EMG EMG"]     # plus de cohérence
     for name, _mod, names in blocks:
         assert F[name].shape == (600, len(names)), name
         assert np.isfinite(F[name]).all(), name
@@ -218,8 +218,8 @@ def test_eeg_filters_and_movement_threshold():
 
 
 def test_shared_normalisation_reference():
-    """Normalisation commune : EEG sur la référence choisie (phases d'inactivité automatiques, piste
-    d'activité ou tout) ; mouvement, EMG… toujours sur tout l'enregistrement."""
+    """Normalisation commune : TOUTES les mesures (EEG, mouvement, EMG…) sur la référence choisie
+    (phases d'inactivité automatiques, piste d'activité ou tout)."""
     from snoopy.core import vigilance as V
     rng = np.random.default_rng(0)
     n = 6 * 3600
@@ -238,8 +238,30 @@ def test_shared_normalisation_reference():
     assert abs(np.median(zi["EEG E"][~active, 0])) < 0.1 and abs(np.median(zt["EEG E"][~active, 0])) < 0.1
     assert abs(np.median(za["EEG E"][~active, 0])) > 0.2
     assert desc[0][2][-1] == "vedba 1s dev"                            # écart au niveau local ajouté
-    # mouvement : TOUJOURS sur tout l'enregistrement (pas circulaire, éveil actif non écrasé à +8)
-    for z in (zi, za, zt):
-        assert abs(np.median(z["Movement"][:, 0])) < 0.1
-    assert np.array_equal(zi["Movement"], za["Movement"])
-    assert np.percentile(zi["Movement"][active, 0], 90) < 8
+    # mouvement : sur la même référence (inactivité : centré sur l'immobilité, éveil actif bien au-dessus)
+    assert abs(np.median(zi["Movement"][~active, 0])) < 0.1 and abs(np.median(za["Movement"][:, 0])) < 0.1
+    assert np.median(zi["Movement"][active, 0]) > 2 and not np.array_equal(zi["Movement"], za["Movement"])
+
+
+def test_daily_inactivity_normalisation():
+    """« inactive_daily » : chaque heure normalisée sur l'inactivité des 24 h centrées sur elle : un
+    niveau qui dérive d'un jour à l'autre est recentré chaque jour (global : non) ; enregistrement
+    de moins de 24 h : identique à « inactive »."""
+    from snoopy.core import vigilance as V
+    rng = np.random.default_rng(1)
+    step, n = 10.0, 3 * 8640                      # 3 jours, pas de 10 s (test rapide)
+    day = np.arange(n) // 8640
+    F = {"EEG E": np.column_stack([rng.normal(size=n) + 3.0 * day])}
+    blocks = [("EEG E", "eeg", ["E 0.5Hz"])]
+    ref = np.ones(n, bool)
+    assert V.norm_window("inactive_daily") == V.DAY_S and V.norm_window("inactive") is None
+    zg, _ = V.normalize(F, blocks, ref, step)
+    zd, _ = V.normalize(F, blocks, ref, step, window_s=V.norm_window("inactive_daily"))
+    mid = [(d * 8640 + 3000, d * 8640 + 5640) for d in range(3)]   # milieu de chaque jour
+    for a, b in mid:
+        assert abs(np.median(zd["EEG E"][a:b, 0])) < 0.3
+    assert np.median(zg["EEG E"][mid[0][0]:mid[0][1], 0]) < -0.5
+    short = {"EEG E": F["EEG E"][:8000]}
+    z1, _ = V.normalize(short, blocks, ref[:8000], step)
+    z2, _ = V.normalize(short, blocks, ref[:8000], step, window_s=V.DAY_S)
+    assert np.allclose(z1["EEG E"], z2["EEG E"])

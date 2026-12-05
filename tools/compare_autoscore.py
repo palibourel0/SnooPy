@@ -26,6 +26,8 @@ Usage : python tools/compare_autoscore.py <dossier des animaux> <dossier de sort
         [--sens 3] [--smooth 10] [--epoch 5] [--active 1] [--trees 400] [--no-exp]
         [--thr 0.05] [--min-mvt 1]  (seuil VeDBA fixe en g et durée minimale d'un mouvement en s ;
                                      sans --thr : seuil appris, bruit + --sens écarts-types)
+        [--theta-delta] [--emg-ref] [--eeg-mean] [--rel-spectrum] [--flat-spectrum]   (essais : rapport thêta/delta par voie EEG ;
+            EMG normalisé sur la référence comme l'EEG ; voies EEG moyennées en une seule)
         [--drop coherence,…]  (modalités retirées : eeg, coherence, emg, movement, posture)
 Le rapport donne aussi l'importance de chaque modalité dans la forêt (modèle appris sur tous).
 Un sous-dossier par animal : <n>/<n>_v2.exp, <n>/Rat<n>.exp ou <n>/<n>.exp (format actuel).
@@ -70,6 +72,69 @@ DROP = [d for d in opt("--drop", "").split(",") if d]
 THR = opt("--thr", "")
 THR = float(THR) if THR else None
 MIN_MVT = float(opt("--min-mvt", "0.1"))
+CTX = opt("--ctx", "")
+if CTX:
+    V.CTX_S = tuple(float(x) for x in CTX.split(",") if float(x) > 0)
+    V.context.__defaults__ = (V.STEP, V.CTX_S)
+TRIALS = [t for t in ("--theta-delta", "--emg-ref", "--eeg-mean", "--rel-spectrum", "--flat-spectrum", "--all-ref")
+          if t in sys.argv]
+for t in TRIALS:
+    sys.argv.remove(t)
+if "--all-ref" in TRIALS:
+    V.REF_MODALITIES = ("eeg", "coherence", "emg", "movement", "posture", "pulse")
+elif "--emg-ref" in TRIALS:
+    V.REF_MODALITIES = tuple(V.REF_MODALITIES) + ("emg",)
+
+
+def trial_features(F, blocks):
+    """Variantes d'essai des mesures brutes (copie ; le cache n'est pas modifié)."""
+    F = dict(F)
+    blocks = list(blocks)
+    if "--eeg-mean" in TRIALS:
+        eb = [b for b in blocks if b[1] == "eeg"]
+        if len(eb) > 1:
+            pre = [b[0] + " " for b in eb]
+            names = ["EEG " + nm[len(pre[0]):] for nm in eb[0][2]]
+            F["EEG"] = np.nanmean(np.stack([np.asarray(F[b[0]], np.float64) for b in eb]), axis=0)
+            i0 = blocks.index(eb[0])
+            blocks = [b for b in blocks if b[1] != "eeg"]
+            blocks.insert(i0, ("EEG", "eeg", names))
+    if "--rel-spectrum" in TRIALS:              # forme du spectre : bande - niveau moyen 1-45 Hz, + niveau
+        for j, (name, mod, names) in enumerate(blocks):
+            if mod != "eeg":
+                continue
+            hz = [k for k, nm in enumerate(names) if nm.endswith("Hz")]
+            X = np.asarray(F[name], np.float64).copy()
+            lvl = X[:, hz].mean(axis=1)
+            X[:, hz] -= lvl[:, None]
+            F[name] = np.hstack([X, lvl[:, None]])
+            blocks[j] = (name, mod, list(names) + [f"{name} level"])
+    if "--flat-spectrum" in TRIALS:             # spectre sans 1/f : bande - droite log-log ajustée sur 1-45 Hz
+        for j, (name, mod, names) in enumerate(blocks):
+            if mod != "eeg":
+                continue
+            hz = [k for k, nm in enumerate(names) if nm.endswith("Hz")]
+            f = np.array([float(names[k][len(name) + 1:-2]) for k in hz])
+            fit = f >= 1.0
+            X = np.asarray(F[name], np.float64).copy()
+            A = np.vstack([np.log10(f[fit]), np.ones(fit.sum())]).T
+            Yb = np.nan_to_num(X[:, hz][:, fit])
+            coef = np.linalg.lstsq(A, Yb.T, rcond=None)[0]            # (2, n) : pente, niveau
+            X[:, hz] -= (np.log10(f)[:, None] * coef[0] + coef[1]).T
+            F[name] = np.hstack([X, coef[1][:, None]])
+            blocks[j] = (name, mod, list(names) + [f"{name} 1/f offset"])
+    if "--theta-delta" in TRIALS:
+        for j, (name, mod, names) in enumerate(blocks):
+            if mod != "eeg":
+                continue
+            col = {nm[len(name) + 1:]: k for k, nm in enumerate(names)}
+            th = [col[f"{c:g}Hz"] for c in (6.5, 7.5, 8.5)]
+            de = [col[f"{c:g}Hz"] for c in (1.5, 2.5, 3.5)]
+            X = np.asarray(F[name], np.float64)
+            td = X[:, th].mean(axis=1) - X[:, de].mean(axis=1)
+            F[name] = np.hstack([X, td[:, None]])
+            blocks[j] = (name, mod, list(names) + [f"{name} theta/delta"])
+    return F, blocks
 WIN = V.WIN                                     # s : fenêtre spectrale (fixe, chaîne commune)
 WRITE_EXP = "--no-exp" not in sys.argv
 if not WRITE_EXP:
@@ -170,14 +235,20 @@ for a in animals:
 
 # ---------------------------------------------------------------- variantes
 def fit(Xs, train_animals, norm, qw):
-    rules = dict(J.DEFAULT_RULES, n_trees=TREES, norm=norm, qw=qw, activity_smooth_s=SMOOTH,
+    rules = dict(J.DEFAULT_RULES, n_trees=TREES, norm=norm, qw="learnt" if qw == "split" else qw,
+                 activity_smooth_s=SMOOTH,
                  qw_epoch_s=EPOCH, qw_active_s=ACTIVE)
-    return J.Model(CLASSES, states, 0, rules, Xs[0][1], has_acc=True).fit(
+    m = J.Model(CLASSES, states, 0, rules, Xs[0][1], has_acc=True).fit(
         [Xs[1][b] for b in train_animals], [np.where(TRAIN[b], Y[b], -1) for b in train_animals])
+    m.rules["_split"] = qw == "split"
+    return m
 
 
 def predict(m, X, a, full=False):
     path, _conf, post = m.predict(X, full=True, ref=REF[a])
+    if m.rules.get("_split"):                  # 4 états appris, puis éveil (AW ou QW prédit) séparé par l'activité
+        path, post = A.split_wake_activity(path, post, REF[a]["active_s"], 0, 1, epoch_s=EPOCH,
+                                           min_active_s=ACTIVE, offset_s=REF[a]["offset"])
     return (path, post) if full else path
 
 
@@ -200,6 +271,7 @@ for norm in NORMS:
     for a in animals:
         F, blocks = RAW[a]
         blocks = [b for b in blocks if b[1] not in DROP]
+        F, blocks = trial_features(F, blocks)
         n = len(next(iter(F.values())))
         Fz, desc = V.normalize(F, blocks, V.reference_rows(F, blocks, n, norm, REF[a]["inactive"]))
         Xn[a], names = V.design_matrix(Fz, desc)
@@ -239,7 +311,7 @@ L = [f"# Scorage automatique : comparaison des variantes\n",
      f"de {EPOCH:g} s.\n",
      "- **transfert** : appris sur les autres animaux, testé sur les 24 h de l'animal ;",
      "- **heures non apprises** : appris sur tous, testé hors des heures apprises.\n",
-     f"Chaîne commune (snoopy/core/vigilance.py). Modalités retirées : {', '.join(DROP) or 'aucune'}. "
+     f"Chaîne commune (snoopy/core/vigilance.py). Modalités retirées : {', '.join(DROP) or 'aucune'}. Essais : {', '.join(TRIALS) or 'aucun'} ; contexte +-{V.CTX_S} s. "
      f"Mouvement : {'seuil appris' if THR is None else f'VeDBA > {THR:g} g'}, durée minimale {MIN_MVT:g} s.\n",
      "## Résumé (toutes les secondes des animaux réunies)\n",
      "| Normalisation | Éveil calme | Évaluation | kappa | exactitude | F1 AW | F1 QW | F1 SWS | F1 PS |",
@@ -317,7 +389,8 @@ say("rapport :", rep)
 # ---------------------------------------------------------------- enregistrements de comparaison
 NORM_TXT = {"inactive": "inactivity normalisation", "activity": "activity track normalisation",
             "all": "whole-recording normalisation"}
-QW_TXT = {"learnt": "4 states learnt", "activity": "3 states + activity track"}
+QW_TXT = {"learnt": "4 states learnt", "activity": "3 states + activity track",
+          "split": "4 states learnt, wake split by activity track"}
 
 
 def write_comparison(a):
