@@ -294,12 +294,12 @@ EN = {
     "Piste verrouillée.": "Locked track.", "Aperçu": "Preview", "État concerné": "State",
     "Modèle chargé : fenêtre spectrale, arbres, normalisation, éveil calme et lissage de l'activité sont ceux de son apprentissage (pour les changer : entraîner un nouveau modèle).":
         "Loaded model: spectral window, trees, normalisation, quiet wake and activity smoothing are those of its training (to change them: train a new model).",
-    "Piste d'activité et lissage : seulement avec la normalisation « Piste d'activité » ou l'éveil calme « 3 états + piste d'activité ».":
-        "Activity track and smoothing: only with the \"Activity track\" normalisation or the \"3 states + activity track\" quiet wake.",
+    "Piste d'activité et lissage : seulement avec la normalisation « Piste d'activité » ou un éveil calme par la piste d'activité.":
+        "Activity track and smoothing: only with the \"Activity track\" normalisation or a quiet wake from the activity track.",
     "Lissage de l'activité : seulement avec la normalisation « Piste d'activité ».":
         "Activity smoothing: only with the \"Activity track\" normalisation.",
-    "Époque AW / QW et mouvement minimal : seulement avec l'éveil calme « 3 états + piste d'activité ».":
-        "AW / QW epoch and minimum movement: only with the \"3 states + activity track\" quiet wake.",
+    "Époque AW / QW et mouvement minimal : seulement avec un éveil calme par la piste d'activité.":
+        "AW / QW epoch and minimum movement: only with a quiet wake from the activity track.",
     # taux (fréquence cardiaque, respiratoire)
     "Taux": "Rate", "Taux de franchissement de seuil…": "Threshold crossing rate…",
     "Intervalle entre pics…": "Inter-peak interval…",
@@ -1567,11 +1567,25 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "écrit pour l'API": "written for API", "nécessite le(s) plugin(s)": "requires the plugin(s)", "Mettre SnooPy à jour.": "Update SnooPy.",
     # scorage automatique : normalisation et éveil calme par la piste d'activité
     "Phases d'inactivité (automatique)": "Inactivity periods (automatic)",
+    "Phases d'inactivité, par 24 h": "Inactivity periods, per 24 h",
+    "Appris, puis AW / QW selon le mouvement": "Learnt, then AW / QW by movement",
+    "Appris (sans le mouvement)": "Learnt (without movement)",
+    "Éveil appris en bloc, puis AW / QW selon le mouvement": "Wake learnt as one state, then AW / QW by movement",
+    "Mouvement minimal : seulement avec un éveil calme « selon le mouvement ».":
+        "Minimum movement: only with a quiet wake \"by movement\".",
+    "Pouls attendu : seulement si une voie PPG est choisie pour chaque enregistrement appris.":
+        "Expected pulse: only if a PPG channel is chosen for each training recording.",
+    "Nom de la piste d'événements de mouvement de chaque enregistrement (Outils ▸ Détection de l'activité) : éveil calme selon le mouvement, et normalisation « Piste d'activité ».":
+        "Name of the movement event track of each recording (Tools ▸ Activity detection): quiet wake by movement, and \"Activity track\" normalisation.",
+    "Comment l'éveil calme (QW) est séparé de l'éveil actif (AW). « Appris, puis AW / QW selon le mouvement » (défaut) : les 4 états (AW, QW, SWS, PS) sont appris sur le scorage de référence ; ensuite, dans chaque époque prédite éveil (AW ou QW), l'état devient AW si la piste d'activité y compte au moins le « Mouvement minimal », QW sinon ; SWS et PS ne changent pas. « Appris (sans le mouvement) » : les 4 états appris, rien d'autre. « Éveil appris en bloc, puis AW / QW selon le mouvement » : AW et QW appris comme un seul état « éveil », puis la même règle. Époque de la règle : celle de l'hypnogramme de référence (ex. 5 s). Fixé à l'apprentissage du modèle.":
+        "How quiet wake (QW) is separated from active wake (AW). \"Learnt, then AW / QW by movement\" (default): the 4 states (AW, QW, SWS, PS) are learnt from the reference scoring; then, in each epoch predicted as wake (AW or QW), the state becomes AW if the activity track holds at least the \"Minimum movement\" in it, QW otherwise; SWS and PS do not change. \"Learnt (without movement)\": the 4 states learnt, nothing else. \"Wake learnt as one state, then AW / QW by movement\": AW and QW learnt as a single \"wake\" state, then the same rule. Epoch of the rule: that of the reference hypnogram (e.g. 5 s). Fixed when the model is trained.",
     "Piste d'activité": "Activity track", "Lissage de l'activité": "Activity smoothing",
     "Appris (4 états)": "Learnt (4 states)", "3 états + piste d'activité": "3 states + activity track",
     "Éveil calme (QW)": "Quiet wake (QW)", "Époque AW / QW": "AW / QW epoch",
     "Mouvement minimal (AW)": "Minimum movement (AW)",
     "QW = 3 états + piste d'activité": "QW = 3 states + activity track",
+    "4 états appris + piste d'activité": "4 states learnt + activity track",
+    "QW = 4 états appris + piste d'activité": "QW = 4 states learnt + activity track",
     "normalisation": "normalisation", "lissage": "smoothing",
     "Référence de la normalisation de chaque mesure (médiane / écart interquartile) par enregistrement. Phases d'inactivité (automatique) : immobilité repérée sur l'accéléromètre (sinon l'EMG). Piste d'activité : secondes sans mouvement d'après la piste d'événements (Outils ▸ Détection de l'activité), lissée. Tout l'enregistrement : versions précédentes. Fixé à l'apprentissage du modèle.":
         "Reference of the normalisation of each measure (median / interquartile range) per recording. Inactivity periods (automatic): immobility found from the accelerometer (otherwise the EMG). Activity track: seconds without movement according to the event track (Tools ▸ Activity detection), smoothed. Whole recording: previous versions. Fixed when the model is trained.",
@@ -1579,8 +1593,8 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
         "Name of the movement event track of each recording (Tools ▸ Activity detection): \"Activity track\" normalisation and \"3 states + activity track\" quiet wake.",
     "Lissage de la piste d'activité pour la normalisation : une seconde est inactive s'il n'y a aucun mouvement à moins de cette durée.":
         "Smoothing of the activity track for the normalisation: a second is inactive if there is no movement closer than this duration.",
-    "Appris : l'éveil calme (QW) est un état appris comme les autres. 3 états + piste d'activité : le modèle apprend éveil / SWS / PS (QW compté comme éveil), puis chaque époque d'éveil est AW si la piste d'activité y compte au moins la durée choisie de mouvement, QW sinon. Fixé à l'apprentissage du modèle.":
-        "Learnt: quiet wake (QW) is a state learnt like the others. 3 states + activity track: the model learns wake / SWS / PS (QW counted as wake), then each wake epoch is AW if the activity track holds at least the chosen duration of movement in it, QW otherwise. Fixed when the model is trained.",
+    "4 états appris + piste d'activité (défaut) : les 4 états sont appris, puis chaque époque prédite AW ou QW est AW si la piste d'activité y compte au moins la durée choisie de mouvement, QW sinon ; le PS reste appris à part. Appris : QW appris comme les autres états. 3 états + piste d'activité : le modèle apprend éveil / SWS / PS (QW compté comme éveil), puis même règle. Fixé à l'apprentissage du modèle.":
+        "4 states learnt + activity track (default): the 4 states are learnt, then each epoch predicted AW or QW is AW if the activity track holds at least the chosen duration of movement in it, QW otherwise; PS stays learnt on its own. Learnt: QW learnt like the other states. 3 states + activity track: the model learns wake / SWS / PS (QW counted as wake), then the same rule. Fixed when the model is trained.",
     "Époque de la règle AW / QW (grille des hypnogrammes, ancrée à minuit).":
         "Epoch of the AW / QW rule (hypnogram grid, anchored at midnight).",
     "Mouvement minimal dans l'époque pour un éveil actif (AW).": "Minimum movement in the epoch for active wake (AW).",

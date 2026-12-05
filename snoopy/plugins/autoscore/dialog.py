@@ -258,8 +258,10 @@ class FilesChannelsMixin:
                 cur = (e.cmap.emg if role == "emg" else e.cmap.ppg if role == "ppg" else
                        (e.cmap.acc[role] if len(e.cmap.acc) == 3 else ""))
                 cb.setCurrentIndex(max(0, cb.findData(cur)))
-                cb.currentIndexChanged.connect(lambda _i, e=e, role=role, cb=cb: self._set_role(e, role, cb.currentData()))
+                cb.currentIndexChanged.connect(lambda _i, e=e, role=role, cb=cb: (
+                    self._set_role(e, role, cb.currentData()), self._chans_changed()))
                 t.setCellWidget(r, c, cb)
+        self._chans_changed()
 
     def _eeg_button(self, e):
         b = QToolButton()
@@ -297,6 +299,9 @@ class FilesChannelsMixin:
             acc = list(e.cmap.acc) if len(e.cmap.acc) == 3 else ["", "", ""]
             acc[role] = name or ""
             e.cmap.acc = acc if any(acc) else []
+
+    def _chans_changed(self):
+        """Voies modifiées (les fenêtres peuvent en dépendre)."""
 
     def _copy_chans(self):
         r = self.t_ch.currentRow()
@@ -336,9 +341,13 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.model = None
         self.worker = None
         try:
-            self.rules = {**J.DEFAULT_RULES, **json.loads(self.st.value("autoscore/rules", "{}") or "{}")}
+            saved = json.loads(self.st.value("autoscore/rules", "{}") or "{}")
         except (TypeError, ValueError):
-            self.rules = dict(J.DEFAULT_RULES)
+            saved = {}
+        if saved.pop("_version", None) != J.MODEL_VERSION:   # réglages d'une version précédente : nouveaux défauts
+            for k in ("qw", "norm"):
+                saved.pop(k, None)
+        self.rules = {**J.DEFAULT_RULES, **saved}
 
         self.tabs = QTabWidget()
         self.tabs.addTab(scrolled(self._tab_train()), tr("Apprentissage"))
@@ -452,6 +461,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         for wdg in (self.norm, self.qw, self.notch, self.pulse_min, self.pulse_max, self.resample,
                     self.resample_hz):                              # fixés par le modèle chargé
             wdg.setEnabled(new)
+        self.resample_hz.setEnabled(new and self.resample.isChecked())
         if hasattr(self, "rules_hint"):
             self._activity_enabled()
 
@@ -571,17 +581,13 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         note.setStyleSheet(css("color:#7f88b5;"))
         f.addRow(note)
         self.norm = QComboBox()
-        for k, lab in (("inactive", "Phases d'inactivité (automatique)"), ("activity", "Piste d'activité"),
+        for k, lab in (("inactive", "Phases d'inactivité (automatique)"),
+                       ("inactive_daily", "Phases d'inactivité, par 24 h"), ("activity", "Piste d'activité"),
                        ("all", "Tout l'enregistrement")):
             self.norm.addItem(tr(lab), k)
         self.norm.setCurrentIndex(max(0, self.norm.findData(r.get("norm", "inactive"))))
         self.norm.setToolTip(tr(NORM_TIP) + " " + tr("Fixé à l'apprentissage du modèle."))
-        f.addRow(tr("Normalisation de l'EEG"), self.norm)
-        self.act_track = QLineEdit(str(r.get("activity_track", J.DEFAULT_RULES["activity_track"])))
-        self.act_track.setToolTip(tr("Nom de la piste d'événements de mouvement de chaque enregistrement "
-                                     "(Outils ▸ Détection de l'activité) : normalisation « Piste d'activité » "
-                                     "et éveil calme « 3 états + piste d'activité »."))
-        f.addRow(tr("Piste d'activité"), self.act_track)
+        f.addRow(tr("Normalisation"), self.norm)
         self.act_smooth = QDoubleSpinBox()
         self.act_smooth.setRange(0.0, 300.0)
         self.act_smooth.setDecimals(1)
@@ -589,30 +595,26 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.act_smooth.setValue(float(r.get("activity_smooth_s", J.DEFAULT_RULES["activity_smooth_s"])))
         self.act_smooth.setToolTip(tr("Lissage de la piste d'activité pour la normalisation : une seconde est "
                                       "inactive s'il n'y a aucun mouvement à moins de cette durée."))
-        f.addRow(tr("Lissage de l'activité"), self.act_smooth)
+        f.addRow("    " + tr("Lissage de l'activité"), self.act_smooth)
         self.qw = QComboBox()
-        for k, lab in (("learnt", "Appris (4 états)"), ("activity", "3 états + piste d'activité")):
+        for k, lab in (("split", "Appris, puis AW / QW selon le mouvement"), ("learnt", "Appris (sans le mouvement)"),
+                       ("activity", "Éveil appris en bloc, puis AW / QW selon le mouvement")):
             self.qw.addItem(tr(lab), k)
         self.qw.setCurrentIndex(max(0, self.qw.findData(J.qw_of(r))))
-        self.qw.setToolTip(tr("Appris : l'éveil calme (QW) est un état appris comme les autres. 3 états + piste "
-                              "d'activité : le modèle apprend éveil / SWS / PS (QW compté comme éveil), puis "
-                              "chaque époque d'éveil est AW si la piste d'activité y compte au moins la durée "
-                              "choisie de mouvement, QW sinon. Fixé à l'apprentissage du modèle."))
+        self.qw.setToolTip(tr("Comment l'éveil calme (QW) est séparé de l'éveil actif (AW). « Appris, puis AW / QW selon le mouvement » (défaut) : les 4 états (AW, QW, SWS, PS) sont appris sur le scorage de référence ; ensuite, dans chaque époque prédite éveil (AW ou QW), l'état devient AW si la piste d'activité y compte au moins le « Mouvement minimal », QW sinon ; SWS et PS ne changent pas. « Appris (sans le mouvement) » : les 4 états appris, rien d'autre. « Éveil appris en bloc, puis AW / QW selon le mouvement » : AW et QW appris comme un seul état « éveil », puis la même règle. Époque de la règle : celle de l'hypnogramme de référence (ex. 5 s). Fixé à l'apprentissage du modèle."))
         f.addRow(tr("Éveil calme (QW)"), self.qw)
-        self.qw_epoch = QDoubleSpinBox()
-        self.qw_epoch.setRange(1.0, 60.0)
-        self.qw_epoch.setDecimals(1)
-        self.qw_epoch.setSuffix(" s")
-        self.qw_epoch.setValue(float(r.get("qw_epoch_s", J.DEFAULT_RULES["qw_epoch_s"])))
-        self.qw_epoch.setToolTip(tr("Époque de la règle AW / QW (grille des hypnogrammes, ancrée à minuit)."))
-        f.addRow(tr("Époque AW / QW"), self.qw_epoch)
+        self.act_track = QLineEdit(str(r.get("activity_track", J.DEFAULT_RULES["activity_track"])))
+        self.act_track.setToolTip(tr("Nom de la piste d'événements de mouvement de chaque enregistrement "
+                                     "(Outils ▸ Détection de l'activité) : éveil calme selon le mouvement, et "
+                                     "normalisation « Piste d'activité »."))
+        f.addRow("    " + tr("Piste d'activité"), self.act_track)
         self.qw_active = QDoubleSpinBox()
         self.qw_active.setRange(0.1, 60.0)
         self.qw_active.setDecimals(1)
         self.qw_active.setSuffix(" s")
         self.qw_active.setValue(float(r.get("qw_active_s", J.DEFAULT_RULES["qw_active_s"])))
         self.qw_active.setToolTip(tr("Mouvement minimal dans l'époque pour un éveil actif (AW)."))
-        f.addRow(tr("Mouvement minimal (AW)"), self.qw_active)
+        f.addRow("    " + tr("Mouvement minimal (AW)"), self.qw_active)
         self.norm.currentIndexChanged.connect(self._activity_enabled)
         self.qw.currentIndexChanged.connect(self._activity_enabled)
         self._activity_enabled()
@@ -680,18 +682,20 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         d = J.DEFAULT_RULES
         self.act_track.setText(str(r.get("activity_track", d["activity_track"])))
         self.act_smooth.setValue(float(r.get("activity_smooth_s", d["activity_smooth_s"])))
-        self.qw_epoch.setValue(float(r.get("qw_epoch_s", d["qw_epoch_s"])))
         self.qw_active.setValue(float(r.get("qw_active_s", d["qw_active_s"])))
 
     def _activity_enabled(self, *_):
         """Champs sans effet avec les choix actuels, ou fixés par le modèle chargé : désactivés
         (grisés), et la raison est écrite sous les règles."""
-        a, q = self.norm.currentData() == "activity", self.qw.currentData() == "activity"
+        a, q = self.norm.currentData() == "activity", self.qw.currentData() in J.SPLIT_MODES
         new = self.r_new.isChecked() if hasattr(self, "r_new") else True
+        ppg = self._has_ppg()
         self.act_track.setEnabled(a or q)
         self.act_smooth.setEnabled(a and new)
-        self.qw_epoch.setEnabled(q)
         self.qw_active.setEnabled(q)
+        for wdg in (getattr(self, "pulse_min", None), getattr(self, "pulse_max", None)):
+            if wdg is not None:
+                wdg.setEnabled(new and ppg)
         why = []
         if not new:
             why.append(tr("Modèle chargé : normalisation, éveil calme, lissage de l'activité, notch, pouls et "
@@ -699,14 +703,24 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                           "nouveau modèle)."))
         if not (a or q):
             why.append(tr("Piste d'activité et lissage : seulement avec la normalisation « Piste d'activité » ou "
-                          "l'éveil calme « 3 états + piste d'activité »."))
+                          "un éveil calme par la piste d'activité."))
         elif not a:
             why.append(tr("Lissage de l'activité : seulement avec la normalisation « Piste d'activité »."))
         if not q:
-            why.append(tr("Époque AW / QW et mouvement minimal : seulement avec l'éveil calme « 3 états + piste "
-                          "d'activité »."))
+            why.append(tr("Mouvement minimal : seulement avec un éveil calme « selon le mouvement »."))
+        if new and not ppg:
+            why.append(tr("Pouls attendu : seulement si une voie PPG est choisie pour chaque enregistrement appris."))
         if hasattr(self, "rules_hint"):
             self.rules_hint.setText("\n".join("• " + w for w in why))
+
+    def _has_ppg(self):
+        """Voie PPG choisie pour chaque enregistrement appris (sinon le modèle ne s'en sert pas)."""
+        paths = getattr(self, "train_paths", [])
+        return bool(paths) and all(self.entries[p].cmap.has_ppg for p in paths if p in self.entries)
+
+    def _chans_changed(self):
+        if hasattr(self, "rules_hint"):
+            self._activity_enabled()
 
     def _classes(self):
         if self.r_load.isChecked() and self.model is not None:
@@ -718,12 +732,13 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         r = {"n_trees": J.DEFAULT_RULES["n_trees"], "strength": self.strength.value(),
              "norm": self.norm.currentData(), "qw": self.qw.currentData(),
              "activity_track": self.act_track.text().strip() or J.DEFAULT_RULES["activity_track"],
-             "activity_smooth_s": self.act_smooth.value(), "qw_epoch_s": self.qw_epoch.value(),
+             "activity_smooth_s": self.act_smooth.value(),
+             "qw_epoch_s": float(self.rules.get("qw_epoch_s", J.DEFAULT_RULES["qw_epoch_s"])),
              "qw_active_s": self.qw_active.value(), "pulse": [pmin, max(self.pulse_max.value(), pmin + 1)],
              "notch": int(self.notch.currentData() or 0),
              "resample": self.resample_hz.value() if self.resample.isChecked() else None}
         self.rules = r
-        self.st.setValue("autoscore/rules", json.dumps(r))
+        self.st.setValue("autoscore/rules", json.dumps({**r, "_version": J.MODEL_VERSION}))
         return r
 
     # ------------------------------------------------------------------ rafraîchissement
@@ -749,7 +764,9 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             txt += f" | {tr('normalisation')} : {m.rules.get('activity_track', 'Activity')} " \
                    f"({tr('lissage')} {float(m.rules.get('activity_smooth_s', 10)):g} s)"
         if J.qw_of(m.rules) == "activity":
-            txt += f" | {tr("QW = 3 états + piste d'activité")}"
+            txt += f" | QW : {tr("Éveil appris en bloc, puis AW / QW selon le mouvement")}"
+        elif J.qw_of(m.rules) == "split":
+            txt += f" | QW : {tr("Appris, puis AW / QW selon le mouvement")} ({float(m.rules.get('qw_epoch_s', 5)):g} s)"
         if i.get("kappa") is not None:
             txt += f" | kappa {i['kappa']:.3f}"
         if i.get("path"):
@@ -933,6 +950,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             return None
         if dropped:
             self._say(tr("États absents de la période apprise (non appris)") + " : " + ", ".join(dropped))
+        first = self.entries[self.train_paths[0]].ref_track()
+        rules["qw_epoch_s"] = float(first.epoch)     # époque de la règle AW / QW : celle du scorage de référence
         acts = {}
         for p, *_ in items:
             acts[p] = self._activity_ref(self.entries[p], rules)

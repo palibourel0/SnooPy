@@ -18,7 +18,9 @@ from . import scorer as A
 from snoopy.io.exp import unique_track_name  # noqa: F401  (nom de piste libre)
 
 MODEL_EXT = ".psmodel"
-MODEL_VERSION = 2          # 2 : chaîne commune (snoopy.core.vigilance) ; 1 : anciennes mesures (refusé)
+MODEL_VERSION = 3          # 3 : toutes les mesures normalisées sur la référence, sans cohérence ;
+#                            2 : chaîne commune, EMG / mouvement sur tout l'enregistrement ; 1 : anciennes mesures
+#                            (2 et 1 refusés : réapprendre)
 SLEEP_LABELS = {"SWS", "PS", "NREM", "REM", "SP", "SL", "SOL", "IS", "N1", "N2", "N3", "S", "SLEEP"}
 WAKE_LABELS = ("AW", "WAKE", "W", "EA", "AWAKE", "ACTIVE WAKE")
 QUIET_LABELS = {"QW", "EC", "QUIET WAKE"}
@@ -31,16 +33,18 @@ DEFAULT_RULES = {
     "norm": "inactive",    # référence de la normalisation : phases d'inactivité / tout ("all")
     "activity_track": "Activity",   # piste d'événements de mouvement (outil Détection de l'activité)
     "activity_smooth_s": 10.0,      # s : lissage (chaque mouvement élargi d'autant de chaque côté)
-    "qw": "learnt",        # éveil calme : appris (4 états) / "activity" : 3 états + piste d'activité
-    "qw_epoch_s": 5.0,     # s : époque de la règle (comparaisons ISIKOU : 5 s)
+    "qw": "split",         # éveil calme : "split" 4 états appris + éveil séparé par la piste d'activité /
+                           # "learnt" 4 états appris / "activity" 3 états + piste d'activité
+    "qw_epoch_s": 5.0,     # s : époque de la règle = celle de l'hypnogramme de référence (fixée à l'apprentissage)
     "qw_active_s": 1.0,    # s : mouvement minimal dans l'époque pour un éveil ACTIF
     "pulse": [200.0, 700.0],   # bpm : plage du pouls attendu (voie PPG)
     "notch": 0,            # Hz : notch secteur de l'EEG (0, 50, 60)
     "resample": None,      # Hz : None = chaque voie à sa fréquence
 }
-QW_MODES = ("learnt", "activity")
+QW_MODES = ("split", "learnt", "activity")
+SPLIT_MODES = ("split", "activity")         # l'éveil prédit est séparé en AW / QW par la piste d'activité
 # fixées à l'apprentissage : un modèle chargé garde les siennes
-FIXED_RULES = ("n_trees", "norm", "qw", "activity_smooth_s", "pulse", "notch", "resample")
+FIXED_RULES = ("n_trees", "norm", "qw", "qw_epoch_s", "activity_smooth_s", "pulse", "notch", "resample")
 
 
 def norm_of(rules) -> str:
@@ -48,15 +52,18 @@ def norm_of(rules) -> str:
 
 
 def qw_of(rules) -> str:
-    """Éveil calme d'un modèle : appris avec les autres états (« learnt », modèles anciens) ou
-    « activity » : modèle appris sur éveil / SWS / PS (QW fusionné avec AW), puis l'éveil est
-    séparé par la piste d'activité : seconde (époque qw_epoch_s) avec au moins qw_active_s s de
-    mouvement -> AW, sinon QW."""
+    """Éveil calme d'un modèle :
+    « split » (défaut) : les 4 états appris, puis chaque seconde prédite AW ou QW est séparée par la piste
+    d'activité : époque (qw_epoch_s) avec au moins qw_active_s s de mouvement -> AW, sinon QW ; le PS reste
+    appris à part du QW (testé le 2026-12-04 sur 5 rats : kappa 0,856, PS 0,90, contre 0,852 / 0,84 en
+    « activity » et 0,835 / 0,90 en « learnt ») ;
+    « learnt » : QW appris comme les autres états, rien de plus ;
+    « activity » : modèle appris sur éveil / SWS / PS (QW fusionné avec AW), puis même séparation."""
     return rules.get("qw", "learnt")
 
 
 def needs_activity(rules) -> bool:
-    return norm_of(rules) == "activity" or qw_of(rules) == "activity"
+    return norm_of(rules) == "activity" or qw_of(rules) in SPLIT_MODES
 
 
 def activity_events(rec, name):
@@ -261,10 +268,10 @@ class Model:
     def predict(self, X, full=False, ref=None):
         """-> (indices de classes par seconde, probabilité de l'état choisi) ; full=True : +
         probabilités de tous les états (n, nb de classes) : l'hypnodensité.
-        ref : job.reference(rec, rules, n) (piste d'activité), nécessaire si qw = « activity »."""
+        ref : job.reference(rec, rules, n) (piste d'activité), nécessaire si qw = « split » ou « activity »."""
         self.scorer.strength = float(self.rules["strength"])
         path, conf, post = self.scorer.predict(X, smooth=self.scorer.strength > 0, full=True)
-        if qw_of(self.rules) == "activity":
+        if qw_of(self.rules) in SPLIT_MODES:
             path, post = self.split_wake(path, post, ref)
             conf = post[np.arange(len(path)), path]
         return (path, conf, post) if full else (path, conf)

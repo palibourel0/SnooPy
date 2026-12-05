@@ -13,7 +13,7 @@ import numpy as np
 
 from snoopy.core import vigilance as V
 
-MODALITIES = ("eeg", "coherence", "emg", "movement", "posture", "pulse", "other")
+MODALITIES = ("eeg", "emg", "movement", "posture", "pulse", "other")
 CONTEXT_S = V.CTX_S                     # s : moyennes glissantes (contexte temporel), communes au supervisé
 UMAP_NEIGHBORS, UMAP_MIN_DIST = 30, 0.0
 
@@ -315,7 +315,7 @@ def reduce_stage(F, blocks, n, step, active=None, norm="inactive", ref=None, con
     if mask.sum() < 50:
         raise ValueError("trop peu de secondes à classer")
     rows = V.reference_rows(F, blocks, n, norm, ref, step, within=mask)
-    Fz, desc = V.normalize(F, blocks, rows, step, base_rows=mask)
+    Fz, desc = V.normalize(F, blocks, rows, step, window_s=V.norm_window(norm))
     X = prepare(Fz, desc, mask, context, step)
     if progress:
         progress(0.15)
