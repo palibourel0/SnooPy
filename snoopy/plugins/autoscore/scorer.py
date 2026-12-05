@@ -57,11 +57,11 @@ def _read_common(ch, s0_sec, s1_sec):
     return x[:n] if len(x) >= n else np.pad(x, (0, n - len(x)), mode="edge")
 
 
-def split_wake_activity(path, post, active_s, aw, qw, epoch_s=1.0, min_active_s=0.1, offset_s=0.0):
-    """Éveil séparé par la piste d'activité, par époque : dans chaque époque de `epoch_s` s
-    (grille : bords à offset_s + k·epoch_s, celle des hypnogrammes, ancrée à minuit), les
-    secondes d'éveil (AW ou QW) deviennent AW si l'époque contient au moins `min_active_s` s de
-    mouvement, QW sinon. active_s : temps de mouvement (s) de chaque seconde.
+def split_wake_activity(path, post, active_s, aw, qw, epoch_s=1.0, min_active_s=1e-6, offset_s=0.0):
+    """Éveil séparé par la piste d'activité. Par défaut (scorage) À LA SECONDE : une seconde d'éveil
+    (AW ou QW) devient AW s'il y a du mouvement pendant cette seconde, QW sinon. epoch_s > 1 : par
+    époque (bords à offset_s + k·epoch_s), AW si l'époque contient au moins `min_active_s` s de
+    mouvement (essais seulement). active_s : temps de mouvement (s) de chaque seconde.
     Hypnodensité : P(éveil) va entièrement à AW ou à QW selon l'époque. -> (path, post)."""
     path = np.array(path, copy=True)
     post = np.array(post, np.float64, copy=True)

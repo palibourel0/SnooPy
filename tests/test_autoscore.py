@@ -2,6 +2,7 @@
 (apprentissage, enregistrement / rechargement), sur des données synthétiques."""
 import numpy as np
 import pytest
+from types import SimpleNamespace
 
 pytest.importorskip("sklearn")
 
@@ -167,7 +168,7 @@ def test_quiet_wake_from_activity_track():
     active_s[blip] = 0.5                                                # mouvement bref dans du QW
     ref = {"active_s": active_s, "offset": 0.0, "inactive": active_s == 0}
     st = [(s.code, s.label, s.key, s.color) for s in STATES]
-    rules = dict(J.DEFAULT_RULES, n_trees=30, qw="activity", qw_epoch_s=1.0, qw_active_s=0.1)   # règle à la seconde
+    rules = dict(J.DEFAULT_RULES, n_trees=30, qw="activity")   # règle à la seconde
     m = J.Model(["AW", "QW", "SWS", "PS"], st, 0, rules, names, has_acc=False).fit([X], [y])
     assert 1 not in m.scorer.rf.classes_                                # QW non appris
     pred, conf, post = m.predict(X, full=True, ref=ref)
@@ -204,7 +205,7 @@ def test_split_wake_keeps_learnt_ps():
     active_s[(y == 1) & (np.arange(len(y)) % 60 == 30)] = 1.0          # mouvement dans du QW manuel -> AW
     ref = {"active_s": active_s, "offset": 0.0, "inactive": active_s == 0}
     st = [(s.code, s.label, s.key, s.color) for s in STATES]
-    rules = dict(J.DEFAULT_RULES, n_trees=30, qw_epoch_s=1.0, qw_active_s=0.5)
+    rules = dict(J.DEFAULT_RULES, n_trees=30)
     assert rules["qw"] == "split"
     m = J.Model(["AW", "QW", "SWS", "PS"], st, 0, rules, ["eeg", "emg"], has_acc=False).fit([X], [y])
     assert 1 in m.scorer.rf.classes_                                    # QW appris (contrairement à « activity »)
@@ -217,3 +218,33 @@ def test_split_wake_keeps_learnt_ps():
     assert np.allclose(post.sum(1), 1, atol=1e-5)
     with pytest.raises(ValueError):
         m.predict(X)                                                    # piste d'activité nécessaire
+
+
+def test_to_epochs_for_comparison():
+    """Comparaison à un scorage par époques de 5 s : l'hypnogramme à la seconde est ramené aux époques ;
+    éveil compté comme un seul état pour la majorité, puis AW si au moins 1 s d'AW dans l'époque."""
+    cl = ["AW", "QW", "SWS", "PS"]
+    y = np.array([1, 1, 0, 1, 1,      # éveil, 1 s d'AW -> AW
+                  1, 1, 1, 2, 2,      # éveil majoritaire, aucun AW -> QW
+                  2, 2, 2, 0, 1,      # SWS majoritaire
+                  3, 3, -1, -1, 2])   # PS
+    e = J.to_epochs(y, cl, 5.0)
+    assert list(e[::5]) == [0, 1, 2, 3] and len(e) == len(y) and np.all(e[:5] == 0)
+    assert np.array_equal(J.to_epochs(y, cl, 1.0), y)
+    assert list(J.to_epochs(y, cl, 5.0, offset_s=2.0)[:2]) == [1, 1]            # bords décalés : [0, 2) seul
+    from types import SimpleNamespace
+    assert J.track_grid(SimpleNamespace(rate=0.2, origin=7.0)) == (5.0, 2.0)
+
+
+def test_activity_source_compute_or_track():
+    """Mouvement : calculé (défaut, résolu dans le fil de calcul) ou lu dans la piste nommée."""
+    rules = dict(J.DEFAULT_RULES)
+    assert rules["activity_source"] == "compute"
+    assert J.reference(None, rules, 100) == {"compute": 100}             # rien n'est lu ni calculé ici
+    ev = [(10.0, 20.0)]
+    r = J.reference_from_events(ev, rules, 100)
+    assert r["active_s"][15] == 1.0 and r["active_s"][50] == 0.0
+    assert J.resolve_reference(r, "x", rules) is r and J.resolve_reference(None, "x", rules) is None
+    assert J.reference(None, dict(rules, qw="learnt"), 100) is None       # sans usage du mouvement
+    with pytest.raises(ValueError):
+        J.reference(SimpleNamespace(tracks=[]), dict(rules, activity_source="track"), 100)
