@@ -117,7 +117,9 @@ mettre à jour. Quand il le demande :
   comparer : `job.to_epochs` sur la grille de la piste de référence, dans le rapport d'apprentissage et
   tools/autoscore_rat.py). Mesuré (5 rats, transfert, comparé sur les époques de 5 s) : à la seconde
   kappa 0,853 (QW 0,59) / ancienne règle par époque 0,861 (0,65) / sans règle 0,838 (0,53) ; SWS / PS
-  identiques (0,90). Champs « Époque AW / QW » et « Mouvement minimal » retirés. Mouvement : réglage
+  identiques (0,90). **2026-12-05 (utilisateur) : AW = mouvement (VeDBA > 0,05 g) pendant TOUTE la
+  seconde** (`split_wake_activity` min_active_s=1.0) : kappa 0,857, AW 0,95 / 0,98, QW 0,67 / 0,95 (½ s :
+  0,858 / 0,62 ; moindre mouvement : 0,853 / 0,59). Champs « Époque AW / QW » et « Mouvement minimal » retirés. Mouvement : réglage
   `activity_source` « compute » (défaut : calculé VeDBA > 0,05 g, ≥ 1 s, dans le fil de calcul, rien à
   préparer) ou « track » (piste nommée de l'enregistrement) ; libellés « Appris, puis AW / QW selon le mouvement » / « Appris (sans le
   mouvement) » / « Éveil appris en bloc, puis AW / QW selon le mouvement ». Fenêtre : champs sans effet
@@ -162,7 +164,10 @@ mettre à jour. Quand il le demande :
   ligne, passages à zéro, asymétrie, aplatissement, entropie de permutation ; plus de cohérence ; AUCUN ratio ni bande nommée delta / thêta / sigma : propres à l'espèce, refusés
   par l'utilisateur), EMG, accéléromètre (VeDBA, posture), PPG (pouls,
   régularité, amplitude), autres (température, position : moyenne, variabilité). Chaque MODALITÉ pèse
-  autant (poids FIXES, plus réglables) ; normalisation de la chaîne commune ; ACP par bloc (90 %) ; composantes pondérées par leur
+  son POIDS (réglable dans la fenêtre, revenu le 2026-12-05 à la demande de l'utilisateur ; défaut 1, sauf
+  **posture 0** : avec elle, le sommeil se coupe en îlots par position de sommeil et aucun cluster n'est du
+  PS (sensibilité 0 sur 5 rats) ; sans elle, UMAP : PS 0,73–0,92, kappa +0,08 à +0,15 ; diagnostic dans
+  D:\Data\Scorage rat\UMAP ACP ISIKOU 2026-12-05) ; fichiers de résultat sans poids = tous à 1 ; normalisation de la chaîne commune ; ACP par bloc (90 %) ; composantes pondérées par leur
   autocorrélation à 5 s (bruit atténué, critère non supervisé) ; contexte ±5 s / ±30 s ; UMAP (umap-learn,
   dans environment.yml ; ACP seule en repli) ; mélange de gaussiennes, k par BIC ou fixé ; hypnodensité
   = exp(−d²/2) normalisé, d = distance de MAHALANOBIS aux centroïdes ; lissage HMM optionnel
