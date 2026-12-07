@@ -152,7 +152,7 @@ The version is in `snoopy/__init__.py` (`__version__`). To check a build (no win
 an OK / ERROR report):
 
 ```bash
-dist\SnooPy-0.9.5\SnooPy.exe --selftest path\to\recording.exp report.txt
+dist\SnooPy-0.9.6\SnooPy.exe --selftest path\to\recording.exp report.txt
 ```
 
 ## Plugins

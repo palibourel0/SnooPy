@@ -44,6 +44,17 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem umap-learn (scorage non supervise, reduction UMAP) : absent = la version autonome n'aurait
+rem que l'ACP, sans le dire -> on s'arrete aussi
+"%PY%" -c "import umap" 2>nul
+if errorlevel 1 (
+    echo umap-learn n'est pas installe dans l'environnement pysleep ^(scorage non supervise^).
+    echo Mettez l'environnement a jour avec :
+    echo     conda env update -n pysleep -f environment.yml
+    pause
+    exit /b 1
+)
+
 rem "call" : sinon cmd retire le 1er et le dernier guillemet de la commande (VER resterait vide)
 for /f "delims=" %%v in ('call "%PY%" -c "import snoopy; print(snoopy.__version__)"') do set "VER=%%v"
 if not defined VER (
