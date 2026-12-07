@@ -28,7 +28,7 @@ from .timeaxis import fmt_clock, fmt_day, fmt_day_range, fmt_duration
 from .traceview import TraceView
 from .theme import css, ink
 
-SHORTCUTS = """Molette : défiler · Alt+molette : fenêtre suivante / précédente · Ctrl+molette : zoom temporel · Maj+molette : amplitude
+SHORTCUTS = """Molette : époque suivante / précédente · Alt+molette : fenêtre suivante / précédente · Ctrl+molette : zoom temporel · Maj+molette : amplitude
 ← / → : époque précédente / suivante · Ctrl+← / → : fenêtre précédente / suivante · Maj+← / → : petit pas
 + / − : durée de fenêtre · ↑ / ↓ : amplitude ×2 / ÷2
 PgUp / PgDn : fichier précédent / suivant · Début / Fin
@@ -470,21 +470,8 @@ class MainWindow(QMainWindow):
             TrackManager(self.ctx.scoring, self).exec()
 
     def step_epoch(self, n):
-        """← / → : avance d'une époque (piste d'époques active), curseur compris.
-        Sans piste d'époques : une fenêtre, comme Ctrl+← / →."""
-        from ..scoring.tracks import EpochTrack
-        c = self.ctx
-        if c.rec is None:
-            return
-        tr_ = c.scoring.active_epoch() or next((t for t in c.rec.tracks if isinstance(t, EpochTrack)), None)
-        if tr_ is None:
-            self.trace.scroll(n)
-            return
-        e = tr_.epoch * n
-        cur = c.cursor if c.t0 <= c.cursor < c.t1 else c.t0 + 1e-6
-        a, _b = tr_.epoch_bounds(cur)
-        c.set_view(c.t0 + e, c.t1 + e)
-        c.set_cursor(a + e + tr_.epoch / 2)            # milieu de l'époque (image vidéo affichée)
+        """← / → : avance d'une époque (voir TraceView.step_epoch, partagé avec la molette)."""
+        self.trace.step_epoch(n)
 
     def _rename_selected(self):
         if self.ctx.selected:
