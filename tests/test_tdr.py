@@ -56,8 +56,8 @@ def _exp(tmp_path, dur_s=3600, fs=10, hypno=True):
 
 # ---------------------------------------------------------------------------- lecture
 def test_channel_names_units():
-    assert channel_name("Depth") == ("Depth", "bar")
-    assert channel_name("Depth_Filt") == ("Depth filtered", "bar")
+    assert channel_name("Depth") == ("Depth", "m")
+    assert channel_name("Depth_Filt") == ("Depth filtered", "m")
     assert channel_name("Temperature") == ("Temperature", "°C")
     assert channel_name("Temp (degC)") == ("Temperature", "°C")
     assert channel_name("Ext_Temp") == ("External temperature", "°C")
@@ -77,7 +77,7 @@ def test_read_like_example(tmp_path):
     p = _csv(tmp_path / "W12_TD.csv", datetime(2019, 12, 11, 11, 0, 20), 500)
     d = read_tdr_csv(p)
     assert [c.name for c in d.columns] == ["Temperature", "Depth", "Depth filtered"]
-    assert [c.unit for c in d.columns] == ["°C", "bar", "bar"]
+    assert [c.unit for c in d.columns] == ["°C", "m", "m"]
     assert d.fs == 1.0 and d.n == 500 and d.runs == [(0, 500)]
     assert d.values.dtype == np.float32
     assert d.values[3, 1] == pytest.approx(0.0, abs=1e-6) and d.values[0, 0] == pytest.approx(10.0)
@@ -122,11 +122,11 @@ def test_read_rejects_unordered(tmp_path):
 # ---------------------------------------------------------------------------- ajout au .exp
 def test_add_to_exp_placed_in_time_and_kept(tmp_path):
     exp = _exp(tmp_path)
-    # CSV en heure locale (fuseau de l'enregistrement), commence 10 min après le début
+    # CSV en heure locale (fuseau de l'enregistrement, donné explicitement), commence 10 min après le début
     p = _csv(tmp_path / "W12_TD.csv", datetime(2019, 12, 11, 11, 10, 0), 1200)
     raw = open(p, "rb").read()
     d = read_tdr_csv(p)
-    plan = plan_tdr(exp, d)
+    plan = plan_tdr(exp, d, utc_offset_h=None)
     assert plan.ok, plan.errors
     assert plan.group == DEFAULT_GROUP and len(plan.parts) == 1
     rec, bak, n_h = write_tdr(plan)
@@ -139,7 +139,7 @@ def test_add_to_exp_placed_in_time_and_kept(tmp_path):
     g = next(g for g in rec.groups if g.name == DEFAULT_GROUP)
     assert g.dtype == "float32" and g.fs == 1.0
     assert [c.name for c in g.channels] == ["Temperature", "Depth", "Depth filtered"]
-    assert [c.unit for c in g.channels] == ["°C", "bar", "bar"]
+    assert [c.unit for c in g.channels] == ["°C", "m", "m"]
     seg = g.segments[0]
     assert seg.start_sample / g.fs == pytest.approx(600.0)     # 11:10 = 600 s après le début
     assert os.path.dirname(seg.path) == os.path.join(str(tmp_path), "Bin")
@@ -161,7 +161,7 @@ def test_utc_offset_and_extension(tmp_path):
     exp = _exp(tmp_path, dur_s=600)
     # heures du CSV en UTC : 10:05 UTC = 11:05 locale ; 30 min -> dépasse la fin (11:10)
     p = _csv(tmp_path / "tdr.csv", datetime(2019, 12, 11, 10, 5, 0), 1800)
-    plan = plan_tdr(exp, read_tdr_csv(p), utc_offset_h=0)
+    plan = plan_tdr(exp, read_tdr_csv(p))                    # défaut : CSV en UTC
     assert plan.ok, plan.errors
     assert plan.start == datetime(2019, 12, 11, 11, 5, 0, tzinfo=TZ)
     rec, _bak, n_h = write_tdr(plan)
@@ -183,9 +183,9 @@ def test_crop_gap_and_selection(tmp_path):
     # commence 5 min avant, trou de 60 s, finit après la fin
     p = _csv(tmp_path / "tdr.csv", datetime(2019, 12, 11, 10, 55, 0), 900, gap_after=500, gap_s=60)
     d = read_tdr_csv(p)
-    plan = plan_tdr(exp, d)
+    plan = plan_tdr(exp, d, utc_offset_h=1)
     assert plan.ok and any("avant l'enregistrement" in w for w in plan.warnings)
-    plan = plan_tdr(exp, d, crop=True, channels=[(1, "Depth", "bar")], group_name="Logger")
+    plan = plan_tdr(exp, d, 1, crop=True, channels=[(1, "Depth", "m")], group_name="Logger")
     assert plan.ok, plan.errors
     assert len(plan.parts) == 2 and plan.group == "Logger"
     assert plan.start == T0 and plan.end <= T0 + timedelta(seconds=600)

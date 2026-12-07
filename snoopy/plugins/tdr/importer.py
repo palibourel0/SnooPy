@@ -4,9 +4,9 @@ Le CSV n'est ni modifié ni déplacé. Ses mesures sont écrites en float32 dans
 fichiers .bin (un par morceau régulier, voir reader.py), dans le dossier Bin/ du .exp :
 ``<nom du CSV>_<AAAA-MM-JJ_hh-mm-ss-mmm>.bin`` (jamais d'écrasement). Ils forment un NOUVEAU
 groupe d'acquisition (autre enregistreur : « Time-depth recorder », fréquence du CSV),
-placé dans le temps d'après l'horodatage du CSV, dans le fuseau choisi (celui de
-l'enregistrement par défaut). Le format du .exp ne change pas : un groupe float32 ordinaire
-(Gain 1, Offset 0 : valeur physique = valeur écrite), unité par voie (profondeur en bar, température en °C).
+placé dans le temps d'après l'horodatage du CSV, dans le fuseau choisi (UTC par
+défaut : horloge du TDR en temps universel, comme dans les scripts Matlab chinstrap). Le format du .exp ne change pas : un groupe float32 ordinaire
+(Gain 1, Offset 0 : valeur physique = valeur écrite), unité par voie (profondeur en m, température en °C).
 
 Comme pour l'ajout de .bin (plugin phynitty) : copie <nom>.exp.before_append_<date>.bak,
 .exp réécrit, hypnogrammes prolongés (.H vides) sur les plages non couvertes.
@@ -78,11 +78,12 @@ def bin_name(csv_path: str, tstart: datetime) -> str:
     return f"{stem}_{tstart:%Y-%m-%d_%H-%M-%S}-{tstart.microsecond // 1000:03d}.bin"
 
 
-def plan_tdr(exp_path: str, data: TdrData, utc_offset_h: float | None = None, group_name: str = "",
+def plan_tdr(exp_path: str, data: TdrData, utc_offset_h: float | None = 0.0, group_name: str = "",
              channels=None, crop: bool = False) -> TdrPlan:
     """Vérifie l'ajout (rien n'est écrit).
 
-    utc_offset_h : fuseau des heures du CSV (None : celui de l'enregistrement) ;
+    utc_offset_h : fuseau des heures du CSV (0 par défaut : horloge du TDR en UTC ;
+                   None : celui de l'enregistrement) ;
     channels : [(indice de colonne, nom, unité)] à importer (None : toutes, noms proposés) ;
     crop : ne garder que les mesures pendant l'enregistrement (sinon tout le CSV)."""
     from snoopy.io.binfile import BinGroup

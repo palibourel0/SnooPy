@@ -17,24 +17,6 @@ from snoopy.gui.theme import css
 from snoopy.gui.timeaxis import fmt_duration
 
 
-def _exp_utc_offset(exp_path: str):
-    """Fuseau (heures) de l'enregistrement, lu dans le .exp (UtcOffset, sinon 1er TStart)."""
-    try:
-        import xml.etree.ElementTree as ET
-        from snoopy.io.exp import parse_tstart, parse_utc_offset
-        root = ET.parse(exp_path).getroot()
-        h = parse_utc_offset(root.findtext("UtcOffset") or "")
-        if h is not None:
-            return h
-        ts = next((e.text for e in root.iter("TStart") if e.text), None)
-        if ts:
-            off = parse_tstart(ts).utcoffset()
-            return off.total_seconds() / 3600 if off is not None else None
-    except Exception:       # noqa: BLE001
-        pass
-    return None
-
-
 class TdrImportDialog(QDialog):
     def __init__(self, exp_path="", parent=None):
         super().__init__(parent)
@@ -63,8 +45,9 @@ class TdrImportDialog(QDialog):
         self.utc.setSingleStep(0.5)
         self.utc.setDecimals(2)
         self.utc.setPrefix("UTC ")
-        self.utc.setToolTip(tr("Fuseau des heures écrites dans le CSV (par défaut celui de l'enregistrement ; "
-                               "UTC 0 si l'enregistreur était réglé en temps universel)"))
+        self.utc.setToolTip(tr("Fuseau des heures écrites dans le CSV (par défaut UTC 0 : l'horloge du TDR "
+                               "est en temps universel ; mettre le fuseau de l'enregistrement si elle était "
+                               "réglée en heure locale)"))
         self.utc.valueChanged.connect(self._refresh)
         self.crop = QCheckBox(tr("Seulement pendant l'enregistrement"))
         self.crop.setToolTip(tr("Ne garder que les mesures comprises entre le début et la fin de l'enregistrement "
@@ -126,12 +109,7 @@ class TdrImportDialog(QDialog):
 
     # ------------------------------------------------------------------
     def _exp_changed(self):
-        h = _exp_utc_offset(self.exp.text().strip()) if os.path.isfile(self.exp.text().strip()) else None
-        if h is not None:
-            self.utc.blockSignals(True)
-            self.utc.setValue(h)
-            self.utc.blockSignals(False)
-        self._refresh()
+        self._refresh()                 # fuseau du CSV : UTC 0 par défaut (horloge du TDR en temps universel)
 
     def _pick_exp(self):
         p, _ = QFileDialog.getOpenFileName(self, tr("Enregistrement (.exp)"),

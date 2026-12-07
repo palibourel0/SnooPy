@@ -260,8 +260,9 @@ mettre à jour. Quand il le demande :
   données TDR (profondeur, température) à un .exp) : CSV (ex. `W12_TD.csv` : `Date_Time,Temperature,Depth,
   Depth_Filt`, 1 Hz) CONVERTI une fois en `.bin` float32 dans `Bin/` du .exp (format .exp inchangé, lecture
   rapide en memmap ; le CSV n'est jamais touché), NOUVEAU groupe « Time-depth recorder » placé d'après
-  l'heure du CSV (fuseau au choix, celui de l'enregistrement par défaut) ; un .bin par morceau régulier ;
-  voies en anglais sans abréviation (« Depth filtered »), unités : profondeur en **bar** (correction de l'utilisateur, 2026-12-05 : pas en m), température °C ; option « Seulement pendant
+  l'heure du CSV (fuseau au choix, **UTC 0 par défaut** : horloge du TDR en temps universel, d'après le
+  script Matlab `DisplayWeatherAndTDRMap.m` de l'utilisateur, 2026-12-07) ; un .bin par morceau régulier ;
+  voies en anglais sans abréviation (« Depth filtered »), unités : profondeur en **m** (2026-12-07, d'après le script Matlab `DisplayWeatherAndTDRMap.m` : axe « Depth (m) », 0–100 ; remplace « bar » du 2026-12-05), température °C ; option « Seulement pendant
   l'enregistrement » ; ré-import du même CSV refusé ; même sauvegarde .bak et prolongation des
   hypnogrammes que l'ajout de .bin (réutilise `phynitty/appendbin.py`, plugin requis).
 - **Calibration IMU** (plugin `snoopy/plugins/imucalib/calib.py`, Outils ▸ Calibration IMU) : jamais

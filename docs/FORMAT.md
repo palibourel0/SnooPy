@@ -119,7 +119,7 @@ nouveaux `.bin` **float32** (une colonne par voie, Gain 1, Offset 0 : valeur = v
 dossier `Bin/` du `.exp`, nommés `<nom du CSV>_<AAAA-MM-JJ_hh-mm-ss-mmm>.bin` (un par morceau
 régulier : un trou dans l'horodatage commence un nouveau fichier). Ils forment un groupe
 d'acquisition à part (« Time-depth recorder » par défaut), `TStart` = heure du CSV dans le fuseau
-choisi à l'import ; unités : profondeur `bar`, température `°C`.
+choisi à l'import ; unités : profondeur `m`, température `°C`.
 
 **Vidéos et fichier d'horodatage.** S'il existe un fichier d'horodatage (`<TimestampFile>`, ou
 `<vidéo>_Timers.txt` à côté de la vidéo), il fait foi : la vidéo commence à la **première date
