@@ -158,6 +158,7 @@ class _Job(QRunnable):
 
 class SignalViewBox(pg.ViewBox):
     wheelScroll = Signal(float)
+    wheelEpoch = Signal(int)                            # molette seule : nombre de crans entiers
     wheelZoom = Signal(float, float)
     wheelGain = Signal(float, float)
     clicked = Signal(float, float, object, object)      # x, y, modifiers, bouton
@@ -166,6 +167,7 @@ class SignalViewBox(pg.ViewBox):
     def __init__(self):
         super().__init__(enableMenu=False)
         self.setMouseEnabled(x=True, y=False)
+        self._wheel_acc = 0.0
 
     def wheelEvent(self, ev, axis=None):
         d = ev.delta() / 120.0
@@ -177,8 +179,12 @@ class SignalViewBox(pg.ViewBox):
             self.wheelZoom.emit(0.8 ** d, pos.x())
         elif mods & Qt.ShiftModifier:
             self.wheelGain.emit(1.25 ** d, pos.y())
-        else:
-            self.wheelScroll.emit(-0.1 * d)
+        else:                                         # une époque par cran, comme ← / →
+            self._wheel_acc += d                      # crans partiels (pavé tactile, molette fine)
+            n = int(self._wheel_acc)                  # crans entiers, arrondis vers zéro
+            self._wheel_acc -= n
+            if n:
+                self.wheelEpoch.emit(-n)
         ev.accept()
 
     def mouseDragEvent(self, ev, axis=None):
@@ -347,6 +353,7 @@ class TraceView(pg.PlotWidget):
         self.vb.sigResized.connect(self.schedule)
         self.vb.sigResized.connect(self._ticks)
         self.vb.wheelScroll.connect(self.scroll)
+        self.vb.wheelEpoch.connect(lambda n: self.step_epoch(n, wheel=True))
         self.vb.wheelZoom.connect(self.zoom)
         self.vb.wheelGain.connect(lambda f, y: self.zoom_amp(f))
         self.vb.clicked.connect(self._plot_clicked)
@@ -943,6 +950,24 @@ class TraceView(pg.PlotWidget):
         if abs(a - t0) > 1e-9 or abs(b - t1) > 1e-9:
             self._set_xrange(t0, t1)
             self.schedule()
+
+    def step_epoch(self, n, wheel=False):
+        """← / → et molette : avance de n époques de la piste d'époques active, curseur
+        compris (placé au milieu de l'époque). Sans piste d'époques : n fenêtres (flèches,
+        comme Ctrl+← / →) ou n dixièmes de fenêtre (molette)."""
+        from ..scoring.tracks import EpochTrack
+        c = self.ctx
+        if c.rec is None:
+            return
+        tr_ = c.scoring.active_epoch() or next((t for t in c.rec.tracks if isinstance(t, EpochTrack)), None)
+        if tr_ is None:
+            self.scroll(0.1 * n if wheel else n)
+            return
+        e = tr_.epoch * n
+        cur = c.cursor if c.t0 <= c.cursor < c.t1 else c.t0 + 1e-6
+        a, _b = tr_.epoch_bounds(cur)
+        c.set_view(c.t0 + e, c.t1 + e)
+        c.set_cursor(a + e + tr_.epoch / 2)            # milieu de l'époque (image vidéo affichée)
 
     def scroll(self, frac):
         """Défilement (molette, fenêtre précédente / suivante) : le curseur, donc le cadre de

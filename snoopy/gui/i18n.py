@@ -927,7 +927,7 @@ EN = {
     "Ses fichiers restent sur le disque.": "Its files stay on disk.",
     "Renommer, durée d'époque, retirer…": "Rename, epoch length, remove…",
     # aide
-    """Molette : défiler · Alt+molette : fenêtre suivante / précédente · Ctrl+molette : zoom temporel · Maj+molette : amplitude
+    """Molette : époque suivante / précédente · Alt+molette : fenêtre suivante / précédente · Ctrl+molette : zoom temporel · Maj+molette : amplitude
 ← / → : époque précédente / suivante · Ctrl+← / → : fenêtre précédente / suivante · Maj+← / → : petit pas
 + / − : durée de fenêtre · ↑ / ↓ : amplitude ×2 / ÷2
 PgUp / PgDn : fichier précédent / suivant · Début / Fin
@@ -944,7 +944,7 @@ Scorage : touche d'un état = scorer l'époque puis avancer · Alt+E : fenêtre 
   touche d'un état d'événement = ouvrir au curseur, même touche = fermer · touche de marqueur = marqueur
   Échap = abandonner un événement ouvert
   Maj+glisser = nouvel événement · Maj+clic = marqueur · Maj+clic droit = supprimer
-  Ctrl+Z : annuler · Ctrl+S : enregistrer · Ctrl+E : liste des événements""": """Wheel: scroll · Alt+wheel: next / previous window · Ctrl+wheel: time zoom · Shift+wheel: amplitude
+  Ctrl+Z : annuler · Ctrl+S : enregistrer · Ctrl+E : liste des événements""": """Wheel: next / previous epoch · Alt+wheel: next / previous window · Ctrl+wheel: time zoom · Shift+wheel: amplitude
 ← / →: previous / next epoch · Ctrl+← / →: previous / next window · Shift+← / →: small step
 + / −: window length · ↑ / ↓: amplitude ×2 / ÷2
 PgUp / PgDn: previous / next file · Home / End
