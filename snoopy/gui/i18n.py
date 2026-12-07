@@ -1537,10 +1537,10 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Nom de la voie": "Channel name",
     "Fichier introuvable": "File not found",
     "Fuseau des heures du CSV": "Time zone of the CSV times",
-    "Fuseau des heures écrites dans le CSV (par défaut celui de l'enregistrement ; UTC 0 si l'enregistreur "
-    "était réglé en temps universel)":
-        "Time zone of the times written in the CSV (by default that of the recording; UTC 0 if the logger "
-        "was set to universal time)",
+    "Fuseau des heures écrites dans le CSV (par défaut UTC 0 : l'horloge du TDR est en temps universel ; "
+    "mettre le fuseau de l'enregistrement si elle était réglée en heure locale)":
+        "Time zone of the times written in the CSV (UTC 0 by default: the TDR clock is in universal time; "
+        "set the recording's time zone if it was set to local time)",
     "Seulement pendant l'enregistrement": "Only during the recording",
     "Ne garder que les mesures comprises entre le début et la fin de l'enregistrement (sinon tout le CSV : "
     "l'enregistrement peut s'allonger)":

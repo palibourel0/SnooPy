@@ -14,7 +14,7 @@ Format attendu (ex. W12_TD.csv) : une ligne d'en-tête, puis une ligne par mesur
   coupe l'enregistrement en plusieurs morceaux (un .bin chacun à l'import).
 
 Noms des voies : en anglais sans abréviation (« Depth_Filt » -> « Depth filtered ») ; unité
-d'après le nom ou l'en-tête (« Depth (m) ») : profondeur bar (pression mesurée par l'enregistreur), température °C.
+d'après le nom ou l'en-tête (« Depth (m) ») : profondeur m, température °C.
 """
 from __future__ import annotations
 
@@ -29,11 +29,11 @@ _UNIT_RE = re.compile(r"^(.*?)\s*[(\[]\s*([^)\]]*)\s*[)\]]\s*$")
 
 # mots du nom de colonne (minuscules, sans séparateurs) -> nom complet, unité par défaut
 KNOWN = {
-    "depth": ("Depth", "bar"),
-    "depthfilt": ("Depth filtered", "bar"),
-    "depthfiltered": ("Depth filtered", "bar"),
-    "depthcorrected": ("Depth corrected", "bar"),
-    "depthcorr": ("Depth corrected", "bar"),
+    "depth": ("Depth", "m"),
+    "depthfilt": ("Depth filtered", "m"),
+    "depthfiltered": ("Depth filtered", "m"),
+    "depthcorrected": ("Depth corrected", "m"),
+    "depthcorr": ("Depth corrected", "m"),
     "temperature": ("Temperature", "°C"),
     "temp": ("Temperature", "°C"),
     "externaltemperature": ("External temperature", "°C"),
@@ -99,7 +99,7 @@ def channel_name(source: str) -> tuple[str, str]:
     name = " ".join(words).capitalize() if words else s
     if not unit:
         if "depth" in name.lower():
-            unit = "bar"
+            unit = "m"
         elif "temperature" in name.lower():
             unit = "°C"
     return name, unit
