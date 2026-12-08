@@ -144,3 +144,29 @@ def test_combine_channel_from_plugin(tmp_path):
         undo()
     from snoopy.core.derived import COMBINE
     assert "test.wsum" not in COMBINE
+
+    # index=True : la fonction reçoit aussi le premier échantillon lu (s0) et le pas de décimation
+    seen = []
+
+    def where(ys, fs, s0=None, step=None, **p):
+        seen.append((s0, step))
+        return s0 + step * np.arange(len(ys[0]), dtype=float)
+
+    undo = register_combine(CombineDef("test.where", where, index=True))
+    try:
+        ch = DerivedFactory(rec).channel({"op": "test.where", "args": [{"op": "ch", "key": "G/x"}], "p": {}})
+        assert np.allclose(np.asarray(ch.read(30, 40)).ravel(), np.arange(30, 40))
+        assert seen[-1] == (30, 1)
+    finally:
+        undo()
+
+
+def test_cache_dir(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from snoopy.plugin import PluginAPI as App
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    app = App.__new__(App)
+    app._plugin = SimpleNamespace(id="demo")
+    d = app.cache_dir()
+    assert d == str(tmp_path / "PySleep" / "cache" / "plugins" / "demo") and (tmp_path / "PySleep").is_dir()

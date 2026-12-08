@@ -168,6 +168,16 @@ app.new_lane({"op": "imu3d.angle", "args": [spec_x, spec_y, spec_z], "p": {"out"
 `unit` : texte, ou `unit(p, unité commune des entrées)`. Pour lire une voie (brute ou
 dérivée, par ex. « AccX cal ») : `ch = app.channel(spec)`, puis `ch.read(s0, s1)`, `ch.fs`.
 
+`index=True` : la fonction reçoit aussi `s0` (premier échantillon lu) et `step` (pas de
+décimation de l'affichage), pour lire un résultat **précalculé** au bon endroit — par ex.
+l'orientation calculée une fois sur tout l'enregistrement par un fil de fond (imu3d).
+
+### Cache du plugin
+
+`app.cache_dir()` : dossier propre au plugin sur ce poste
+(`%LOCALAPPDATA%\PySleep\cache\plugins\<id>`), créé au besoin. Pour les résultats longs à
+recalculer ; jamais dans les dossiers de données de l'utilisateur.
+
 ### Réglages par enregistrement
 
 `app.recording_state()` : un dict propre au plugin **pour l'enregistrement ouvert**, gardé dans

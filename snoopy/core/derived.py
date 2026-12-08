@@ -458,8 +458,10 @@ class DerivedGroup(Group):
                 elif self.op == "pitch":         # élévation : angle de x avec l'horizontale
                     r = np.degrees(np.arctan2(-ys[0], np.sqrt(ys[1] ** 2 + ys[2] ** 2)))
                 elif self.op in PLUGIN_COMBINE:  # voie à plusieurs entrées d'un plugin
-                    r = np.asarray(PLUGIN_COMBINE[self.op].func([y.astype(np.float64) for y in ys],
-                                                                self.fs / step, **self.p), np.float32)
+                    d = PLUGIN_COMBINE[self.op]
+                    kw = {"s0": a, "step": step} if getattr(d, "index", False) else {}
+                    r = np.asarray(d.func([y.astype(np.float64) for y in ys], self.fs / step, **kw, **self.p),
+                                   np.float32)
                 elif self.op == "imucal":        # axe calibré : row · (v − offset)
                     row = np.asarray(self.p.get("row", [1, 0, 0]), np.float64)
                     off = np.asarray(self.p.get("offset", [0, 0, 0]), np.float64)

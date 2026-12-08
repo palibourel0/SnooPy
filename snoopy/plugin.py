@@ -99,6 +99,7 @@ class CombineDef:
     func: Callable                       # func(ys, fs, **p) -> np.ndarray ; ys : liste d'entrées
     label: Callable = None               # label(p, noms des entrées) -> str
     unit: object = ""                    # unité (str) ou unit(p, unité commune des entrées) -> str
+    index: bool = False                  # True : func reçoit aussi s0 (1er échantillon) et step (pas)
 
 
 @dataclass
@@ -227,14 +228,26 @@ class PluginAPI:
         self._reg.kind("process")
         self._reg.undo.append(register_process(ProcessDef(op, func, label, pad)))
 
-    def add_combine(self, op: str, func: Callable, *, label: Callable | None = None, unit="") -> None:
+    def add_combine(self, op: str, func: Callable, *, label: Callable | None = None, unit="",
+                    index: bool = False) -> None:
         """Voie calculée à partir de PLUSIEURS voies : func(ys, fs, **p) -> y (sans mémoire : chaque
         échantillon ne dépend que des entrées au même instant). Spec : {"op": op, "args": [specs
         des entrées], "p": {...}} ; créée par app.new_lane(spec), gardée dans l'affichage et les
-        layouts. op : préfixer par l'id du plugin (« imu3d.angle »)."""
+        layouts. op : préfixer par l'id du plugin (« imu3d.angle »). index=True : func reçoit en plus
+        s0 (n° du 1er échantillon, à la fréquence de la voie) et step (pas de lecture), par ex. pour
+        lire un résultat calculé d'avance (cache_dir)."""
         from .core.derived import register_combine
         self._reg.kind("process")
-        self._reg.undo.append(register_combine(CombineDef(op, func, label, unit)))
+        self._reg.undo.append(register_combine(CombineDef(op, func, label, unit, index)))
+
+    def cache_dir(self) -> str:
+        """Dossier de cache du plugin, sur ce poste (%LOCALAPPDATA%/PySleep/cache/plugins/<id>) :
+        résultats longs à recalculer, jamais dans les dossiers de données. Créé au besoin."""
+        import os
+        d = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "PySleep", "cache", "plugins",
+                         self._plugin.id)
+        os.makedirs(d, exist_ok=True)
+        return d
 
     def recording_state(self) -> dict:
         """Réglages du plugin POUR L'ENREGISTREMENT OUVERT (dict modifiable sur place), gardés
