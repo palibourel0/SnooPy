@@ -747,6 +747,8 @@ class MainWindow(QMainWindow):
         # groupes d'affichage AVANT l'ouverture : les panneaux (Voies…) se construisent à
         # recordingOpened et doivent déjà les voir (sinon voies affichées sans leur groupe)
         self.ctx.groups = [DisplayGroup.from_json(g) for g in sess.get("groups", [])]
+        ps = sess.get("plugin_state")
+        self.ctx.plugin_state = dict(ps) if isinstance(ps, dict) else {}   # avant recordingOpened
         self.ctx.open(rec, lanes, factory)
         self._restore_missing_groups()
         self.ctx.channelsChanged.emit()
@@ -841,6 +843,7 @@ class MainWindow(QMainWindow):
                 "track_heights": dict(self.ctx.scoring.heights),
                 "sync_pairs": self.ctx.sync.to_json(),
                 "sync_undo": self.ctx.sync.undo_json(),          # historique des recalages
+                "plugin_state": self.ctx.plugin_state,           # réglages des plugins (recording_state)
                 "video": self._video_settings(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),
                 "geometry": base64.b64encode(bytes(self.saveGeometry())).decode()}

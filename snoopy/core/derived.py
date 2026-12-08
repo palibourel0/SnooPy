@@ -54,6 +54,7 @@ from ..io.base import Channel, Group, Segment
 COMBINE = {"diff", "sum", "mean", "norm", "roll", "pitch", "imucal"}
 PROCESS = {"filter", "movavg", "dcremove", "rms", "hilbert", "abs", "sq", "despike", "instfreq", "xrate", "ipi"}
 PLUGIN_PROCESS: dict = {}       # op -> ProcessDef (traitements ajoutés par des plugins)
+PLUGIN_COMBINE: dict = {}       # op -> CombineDef (voies calculées à partir de PLUSIEURS voies, plugins)
 
 
 def register_process(pdef):
@@ -67,6 +68,22 @@ def register_process(pdef):
     def undo():
         PLUGIN_PROCESS.pop(pdef.op, None)
         PROCESS.discard(pdef.op)
+    return undo
+
+
+def register_combine(cdef):
+    """Ajoute une voie calculée à plusieurs entrées (plugins, voir snoopy.plugin.CombineDef) :
+    cdef.func(ys, fs, **p) -> y, ys = liste des voies d'entrée (même longueur, même fs).
+    Sans mémoire : chaque échantillon ne dépend que des entrées au même instant (calcul à la
+    volée sur la fenêtre affichée). Renvoie de quoi l'annuler."""
+    if cdef.op in PROCESS or cdef.op in COMBINE or cdef.op in ("ch",):
+        raise ValueError(f"traitement déjà défini : {cdef.op}")
+    PLUGIN_COMBINE[cdef.op] = cdef
+    COMBINE.add(cdef.op)
+
+    def undo():
+        PLUGIN_COMBINE.pop(cdef.op, None)
+        COMBINE.discard(cdef.op)
     return undo
 
 
@@ -165,6 +182,10 @@ def spec_label(spec, short=True) -> str:
     if op == "imucal":
         return spec.get("p", {}).get("name") or f"{spec_label(spec['args'][0], short)} cal"
     labels = [spec_label(a, short) for a in spec["args"]]
+    if op in PLUGIN_COMBINE:
+        d = PLUGIN_COMBINE[op]
+        p = spec.get("p", {})
+        return (d.label(p, labels) if d.label else None) or p.get("name") or f"{op}({','.join(labels)})"
     if op == "diff":
         b = labels[1] if spec["args"][1]["op"] == "ch" else f"({labels[1]})"
         return f"{labels[0]}−{b}"
@@ -436,6 +457,9 @@ class DerivedGroup(Group):
                     r = np.degrees(np.arctan2(ys[1], ys[2]))
                 elif self.op == "pitch":         # élévation : angle de x avec l'horizontale
                     r = np.degrees(np.arctan2(-ys[0], np.sqrt(ys[1] ** 2 + ys[2] ** 2)))
+                elif self.op in PLUGIN_COMBINE:  # voie à plusieurs entrées d'un plugin
+                    r = np.asarray(PLUGIN_COMBINE[self.op].func([y.astype(np.float64) for y in ys],
+                                                                self.fs / step, **self.p), np.float32)
                 elif self.op == "imucal":        # axe calibré : row · (v − offset)
                     row = np.asarray(self.p.get("row", [1, 0, 0]), np.float64)
                     off = np.asarray(self.p.get("offset", [0, 0, 0]), np.float64)
@@ -464,6 +488,9 @@ def derived_unit(spec, ops) -> str:
         return {"s": "s", "hz": "Hz", "min": "/min"}.get(spec.get("p", {}).get("unit", "min"), "")
     if op == "imucal":
         return spec.get("p", {}).get("unit", unit) or unit
+    if op in PLUGIN_COMBINE:
+        u = PLUGIN_COMBINE[op].unit
+        return (u(spec.get("p", {}), unit) if callable(u) else u) or ""
     return unit
 
 

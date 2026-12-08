@@ -62,6 +62,7 @@ class AppContext(QObject):
         self.scoring = Scoring(self)
         from .sync import SyncMarkers
         self.sync = SyncMarkers(self)            # repères de synchronisation (groupes, vidéos, GPS)
+        self.plugin_state: dict = {}             # réglages des plugins pour l'enregistrement ouvert (.pysleep)
 
     # ------------------------------------------------------------------
     def open(self, rec, lanes=None, factory=None):
