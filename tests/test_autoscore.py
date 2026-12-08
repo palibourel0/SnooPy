@@ -252,3 +252,76 @@ def test_activity_source_compute_or_track():
     assert J.reference(None, dict(rules, qw="learnt"), 100) is None       # sans usage du mouvement
     with pytest.raises(ValueError):
         J.reference(SimpleNamespace(tracks=[]), dict(rules, activity_source="track"), 100)
+
+
+# ---------------------------------------------------------------- outil en lot (tools/autoscore_batch.py)
+def _demo_exp(folder, seed, dur=900, fs=128, ep=5):
+    """Enregistrement synthétique : EEG, EMG, accéléromètre + piste « Hypnogram » (AW / QW / SWS / PS)."""
+    import os
+    from datetime import datetime, timedelta, timezone
+    from snoopy.io.exp import format_tstart, load_exp, new_epoch_track, save_exp, write_exp_v2
+    rng = np.random.default_rng(seed)
+    lab = np.tile(np.repeat(np.arange(4), 9), dur // ep // 36 + 1)[:dur // ep]        # épisodes de 45 s
+    st = np.repeat(np.repeat(lab, ep), fs)
+    t = np.arange(dur * fs) / fs
+    eeg = rng.normal(0, 20, len(t)) + np.where(st == 2, 80, 0) * np.sin(2 * np.pi * 2 * t) \
+        + np.where(st == 3, 50, 0) * np.sin(2 * np.pi * 7 * t)
+    emg = rng.normal(0, 1, len(t)) * np.choose(st, [30, 15, 8, 2])
+    move = (st == 0) * rng.normal(0, 0.15, len(t))
+    acc = [rng.normal(0, 0.005, len(t)) + move + z for z in (0, 0, 1)]
+    os.makedirs(folder, exist_ok=True)
+    np.c_[eeg, emg, *acc].astype("<f4").tofile(os.path.join(folder, "d.bin"))
+    exp = os.path.join(folder, os.path.basename(folder) + ".exp")
+    t0 = datetime(2026, 3, 1, 8, 0, tzinfo=timezone(timedelta(hours=1)))
+    write_exp_v2(exp, [{"Name": "Ephy", "SamplingRate": fs, "AcquisitionType": "float32", "NbChan": 5,
+                        "Files": [{"FileName": "d.bin", "TStart": format_tstart(t0), "Duration": dur * 1000}],
+                        "Channels": [{"Name": n, "Unit": u} for n, u in
+                                     (("EEG1", "uV"), ("EMG", "uV"), ("AccX", "g"), ("AccY", "g"), ("AccZ", "g"))]}])
+    rec = load_exp(exp)
+    tr = new_epoch_track(rec, "Hypnogram", STATES, epoch=ep, rate=1.0 / ep, default=0, per_file=False)
+    tr.values[:len(lab)] = lab + 1
+    tr.dirty = True
+    save_exp(rec, exp, save_tracks=True)
+    return exp
+
+
+def test_batch_tool_train_and_score(tmp_path):
+    """Apprentissage puis scorage en lot : modèle .psmodel, nouveau .exp dans un autre dossier (données
+    intactes), .csv seconde par seconde, cache des descripteurs réutilisé."""
+    import importlib.util
+    import os
+    spec = importlib.util.spec_from_file_location(
+        "autoscore_batch", os.path.join(os.path.dirname(__file__), "..", "tools", "autoscore_batch.py"))
+    B = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(B)
+    from snoopy.io.exp import load_exp
+    data = tmp_path / "data"
+    exps = [_demo_exp(str(data / f"rat{k}"), k) for k in (1, 2, 3)]
+    before = {p: os.path.getmtime(p) for p in exps}
+    model = str(tmp_path / "m.psmodel")
+    cache = str(tmp_path / "cache")
+    (tmp_path / "list.txt").write_text(f"# animaux appris\n{exps[0]}\n{data / 'rat2'}\n", encoding="utf-8")
+    B.main(["train", model, "@" + str(tmp_path / "list.txt"), "--period", "first", "--hours", "0.1",
+            "--cache", cache])
+    m = J.Model.load(model)
+    assert m.classes == ["AW", "QW", "SWS", "PS"] and m.has_acc and m.info["n_files"] == 2
+    n_cache = len(os.listdir(cache))
+    with pytest.raises(SystemExit):                      # jamais d'écrasement sans --overwrite
+        B.main(["train", model, str(data / "rat1")])
+    out = tmp_path / "results"
+    B.main(["score", model, exps[2], "--out-dir", str(out), "--copy-track", "Hypnogram", "--csv", "--cache", cache])
+    res = out / "rat3" / "rat3_autoscored.exp"
+    rec = load_exp(str(res))
+    names = [t.name for t in J.epoch_tracks(rec)]
+    assert {"Automatic hypnogram", "Automatic hypnodensity", "Hypnogram (manual copy)"} <= set(names)
+    auto = next(t for t in J.epoch_tracks(rec) if t.name == "Automatic hypnogram")
+    man = next(t for t in J.epoch_tracks(rec) if t.name == "Hypnogram (manual copy)")
+    classes = ["AW", "QW", "SWS", "PS"]
+    ya, ym = J.track_labels(auto, 900, classes), J.track_labels(man, 900, classes)
+    assert np.mean(ya == ym) > 0.9
+    rows = (out / "rat3" / "rat3_autoscored_Automatic_hypnogram.csv").read_text(encoding="utf-8").splitlines()
+    assert rows[0].startswith("second,clock,state,probability,p_AW") and len(rows) == 901
+    assert {p: os.path.getmtime(p) for p in exps} == before          # données d'origine intactes
+    B.main(["score", model, exps[2], "--out-dir", str(out), "--cache", cache])
+    assert (out / "rat3" / "rat3_autoscored_2.exp").is_file()        # deuxième résultat : nouveau nom
+    assert len(os.listdir(cache)) == n_cache + 2                     # rat3 : descripteurs + mouvement, une fois

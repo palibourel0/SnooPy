@@ -40,6 +40,9 @@ doit être dans le code, dans `git log`, ou ici.
 - Version autonome : `Build_SnooPy.bat` (fermer SnooPy.exe avant)
 - Scorage automatique + micro-éveils d'un dossier d'animaux, avec rapport :
   `python tools/autoscore_rat.py <dossier> <dossier cache> [animaux scorés]`
+- Scorage automatique EN LOT sans interface (apprendre / scorer, même code et même .psmodel
+  que la fenêtre) : `python tools/autoscore_batch.py train|score|info …` ; guide
+  `docs/AUTOSCORE.md` (à tenir à jour avec l'outil et le plugin autoscore).
 
 ## Documentation : seulement sur demande
 
