@@ -295,6 +295,7 @@ class Navigator(QWidget):
     lockToggled = Signal(object)                     # groupe / caméra
     shiftReset = Signal(object)                      # groupe / caméra : retour à l'origine
     linkRequested = Signal(object, object, bool)     # groupe, autre groupe, lier (sinon délier)
+    undoSyncRequested = Signal()                     # annuler le dernier recalage (historique)
     videoRemoveRequested = Signal(object, object)    # caméra, fichier vidéo (None = toute la caméra)
 
     def __init__(self, ctx, parent=None):
@@ -656,6 +657,10 @@ class Navigator(QWidget):
             m.addAction(f"{tr('Dérive corrigée')} : {(target.scale - 1) * 3600:+.3f} s/h").setEnabled(False)
         a = m.addAction(tr("Revenir à la position d'origine"), lambda: self.shiftReset.emit(target))
         a.setEnabled(self._shifted(target, files))
+        last = self.ctx.sync.undo[-1] if self.ctx.sync.undo else None
+        a = m.addAction(tr("Annuler le dernier recalage") + (f"  ({last['label'][:50]})" if last else ""),
+                        self.undoSyncRequested.emit)
+        a.setEnabled(last is not None)
         from .timeaxis import fmt_clock
         ov = target.overlaps()
         if ov:

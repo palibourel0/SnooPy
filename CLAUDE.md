@@ -274,7 +274,8 @@ mettre à jour. Quand il le demande :
   fichiers corrigés aussi (option « Intervalles entre fichiers », cochée par défaut) ; groupes LIÉS
   (`SyncLink`, ex. AUX / IMU / EPHY du même enregistreur ; navigateur ▸ Lier à) recalés ensemble si la case
   est cochée ; le PREMIER groupe (référence du scorage) : décalage seul ; annuler le dernier recalage +
-  retour à l'origine par source. Heures d'origine jamais modifiées (paramètres TimeShift / TimeScale /
+  retour à l'origine par source ; historique des recalages (30) gardé dans le .pysleep (`sync_undo`),
+  annulable après une relance. Heures d'origine jamais modifiées (paramètres TimeShift / TimeScale /
   TimeAnchor / ScaleGaps dans le .exp). Vidéo à FICHIER TIMER + dérive : autorisée, les heures du timer sont
   étirées (dérive de l'horloge qui a écrit le timer) ; fichier par fichier pour les signaux : décalage seul.
 - **Calibration IMU** (plugin `snoopy/plugins/imucalib/calib.py`, Outils ▸ Calibration IMU) : jamais

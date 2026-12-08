@@ -412,6 +412,36 @@ def restore(rec, snap) -> None:
             g.apply_timing()
 
 
+def _dt_json(d):
+    return None if d is None else d.isoformat()
+
+
+def _dt_load(s):
+    return None if not s else datetime.fromisoformat(s)
+
+
+def snap_to_json(snap) -> dict:
+    """État de recalage -> JSON (historique gardé dans le .pysleep, survit à la relance)."""
+    return {
+        "groups": {n: [sh, sc, _dt_json(an), gp, files] for n, (sh, sc, an, gp, files) in snap["groups"].items()},
+        "cameras": {n: [sh, {f: list(v) for f, v in files.items()}] for n, (sh, files) in snap["cameras"].items()},
+        "gps": {n: [sh, sc, _dt_json(an)] for n, (sh, sc, an) in snap["gps"].items()},
+    }
+
+
+def snap_from_json(d) -> dict | None:
+    try:
+        return {
+            "groups": {n: (float(sh), float(sc), _dt_load(an), bool(gp), {f: float(v) for f, v in files.items()})
+                       for n, (sh, sc, an, gp, files) in d.get("groups", {}).items()},
+            "cameras": {n: (float(sh), {f: (float(a), float(b)) for f, (a, b) in files.items()})
+                        for n, (sh, files) in d.get("cameras", {}).items()},
+            "gps": {n: (float(sh), float(sc), _dt_load(an)) for n, (sh, sc, an) in d.get("gps", {}).items()},
+        }
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
 def reset(rec, key) -> None:
     """Source à sa position d'origine (recalages et dérive annulés ; heures d'origine gardées)."""
     from ..io.exp import reset_time_shifts
@@ -474,5 +504,6 @@ def upgrade_markers(data) -> list:
 
 
 __all__ = ["Action", "Fit", "Loc", "Move", "all_sources", "apply", "corrected", "fit", "fit_files", "key_of",
-           "linked_groups", "locate", "mark_for", "plan", "reset", "restore", "set_link", "snapshot", "source",
+           "linked_groups", "locate", "mark_for", "plan", "reset", "restore", "set_link", "snap_from_json",
+           "snap_to_json", "snapshot", "source",
            "upgrade_markers"]

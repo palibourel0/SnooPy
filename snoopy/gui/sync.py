@@ -29,6 +29,7 @@ from .i18n import tr
 from .theme import css
 
 SYNC_COLOR = "#bb9af7"
+UNDO_MAX = 30                    # recalages gardés dans l'historique
 
 
 def short_name(key: str) -> str:
@@ -49,7 +50,9 @@ class SyncMarkers(QObject):
         self.markers: list[dict] = []        # [{"marks": {clé de source: marque}}]
         self.visible = False                 # repères dessinés : en cours de marquage / fenêtre ouverte
         self._new = False                    # prochaine marque : nouveau repère
-        self.undo: list[tuple[str, dict]] = []     # [(chemin du .exp, état avant recalage)]
+        # historique des recalages : [{"path", "label", "when", "snap" (état AVANT)}] ; gardé dans le
+        # .pysleep : « Annuler le dernier recalage » marche aussi après une relance du logiciel
+        self.undo: list[dict] = []
 
     def set_visible(self, on):
         if bool(on) != self.visible:
@@ -108,10 +111,30 @@ class SyncMarkers(QObject):
         self.markers = []
         self.changed.emit()
 
-    def load(self, data):
+    def load(self, data, undo=None):
         self.markers = TS.upgrade_markers(data)
-        self.undo = [u for u in self.undo if self.ctx.rec is not None and u[0] == self.ctx.rec.path]
+        path = self.ctx.rec.path if self.ctx.rec is not None else None
+        if undo is not None:                     # historique enregistré (relance du logiciel)
+            out = []
+            for u in undo if isinstance(undo, list) else []:
+                snap = TS.snap_from_json(u.get("snap", {})) if isinstance(u, dict) else None
+                if snap is not None:
+                    out.append({"path": path, "label": str(u.get("label", "")), "when": str(u.get("when", "")),
+                                "snap": snap})
+            self.undo = out
+        else:
+            self.undo = [u for u in self.undo if u["path"] == path]
         self.changed.emit()
+
+    def push_undo(self, rec, label, snap=None):
+        """État d'avant un recalage ajouté à l'historique (par défaut : l'état actuel)."""
+        from datetime import datetime
+        self.undo.append({"path": rec.path, "label": label, "when": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                          "snap": snap if snap is not None else TS.snapshot(rec)})
+        del self.undo[:-UNDO_MAX]
+
+    def undo_json(self):
+        return [{"label": u["label"], "when": u["when"], "snap": TS.snap_to_json(u["snap"])} for u in self.undo]
 
     def to_json(self):
         return [m for m in self.markers if m.get("marks")]
@@ -300,6 +323,9 @@ class SyncDialog(QDialog):
             self.ref.setCurrentIndex(srcs.index(TS.key_of("group", rec.groups[0].name)))
         self.ref.blockSignals(False)
         self.b_undo.setEnabled(bool(self.sync.undo))
+        last = self.sync.undo[-1] if self.sync.undo else None
+        self.b_undo.setToolTip(f"{tr('Annule')} : {last['label']} ({last['when']})" if last else
+                               tr("Aucun recalage à annuler"))
         self._refresh_moves()
 
     def _refresh_moves(self):
