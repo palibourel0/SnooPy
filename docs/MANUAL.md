@@ -1,6 +1,6 @@
 # SnooPy — Manuel d'utilisation
 
-*Version 0.9.3. Ce manuel suit le code : il est mis à jour à chaque changement de
+*Version 0.9.7. Ce manuel suit le code : il est mis à jour à chaque changement de
 fonctionnalité (voir « Mettre à jour ce manuel » à la fin). Les captures d'écran sont
 prises sur un vrai enregistrement (manchot, 26ses04 : EEG, EMG, ECG, accéléromètre,
 gyroscope, vidéo).*
@@ -42,10 +42,10 @@ changement.
 | vidéos (`.avi`, `.mp4`…) + `_Timers.txt` | images et horodatage | la caméra — **jamais modifiées** |
 | `<nom>.exp` | description de l'enregistrement : groupes d'acquisition, voies, vidéos, fuseau horaire, recalages | import, ajout de .bin, Informations, Synchronisation |
 | `<nom>.exp.before_append_<date>.bak` | copie du `.exp` faite avant d'y ajouter des `.bin` | Fichier ▸ Ajouter des fichiers .bin à un .exp |
-| `*.pscalib` | une calibration IMU (accéléromètre, magnétomètre, gyroscope), réutilisable | Outils ▸ Calibration IMU |
+| `*.pscalib` | une calibration IMU (accéléromètre, magnétomètre, gyroscope) et, si elle est définie, la position de référence du logger ; réutilisable | Outils ▸ Calibration IMU |
 | `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | le scorage : une piste par fichier, avec ses états (`*_density.bin` : hypnodensité d'un scorage automatique) | Ctrl+S, sauvegarde automatique, outils de scorage automatique |
 | `<nom>_autoscored.exp` | un enregistrement scoré automatiquement dans un nouveau fichier (mêmes données) | Outils ▸ Scorage automatique |
-| `<nom>.pysleep` | l'analyse : ordre et réglages des voies, prétraitements, groupes d'affichage, lignes du navigateur, paires de synchronisation | automatique |
+| `<nom>.pysleep` | l'analyse : ordre et réglages des voies, prétraitements, groupes d'affichage, lignes du navigateur, repères et historique de synchronisation, réglages des plugins (orientation 3D…) | automatique |
 
 Les données ne sont **jamais copiées ni déplacées** : le `.exp` mémorise leur chemin.
 Tout **export** (définitions d'états, layouts, CSV des pistes, spectres par état,
@@ -186,7 +186,8 @@ le fichier a des positions (la barre s'interrompt après 2 min sans position).
 ### 5.1 Dans les signaux
 | Action | Effet |
 |---|---|
-| Molette | défiler dans le temps (le curseur et le cadre orange de l'époque gardent leur place à l'écran) |
+| Molette | époque suivante / précédente, un cran = une époque (le curseur et le cadre orange de l'époque gardent leur place à l'écran) |
+| Alt + molette | fenêtre suivante / précédente |
 | Ctrl + molette | zoom temporel |
 | Maj + molette | amplitude |
 | Glisser dans les tracés | se déplacer |
@@ -479,7 +480,8 @@ pistes, puis du **format** :
 **Pistes SnooPy** (par défaut) : une copie de chaque piste cochée, avec ses états et ses
 heures absolues, dans un dossier (`Export` à côté du `.exp` par défaut) : hypnogrammes
 (`.epochs.tsv` + `.H`, hypnodensité comprise), événements (`.events.tsv`), marqueurs
-(`.markers.tsv`). Rien n'est écrasé. Elles se relisent par *Importer ▸ Pistes SnooPy*,
+(`.markers.tsv`). Un `.H` est nommé `<nom de la piste>_<heure de sa première époque>.H`,
+au format des `.bin` (`2026-01-31_14-23-26-544`). Rien n'est écrasé. Elles se relisent par *Importer ▸ Pistes SnooPy*,
 sur cet enregistrement ou un autre.
 
 **CSV BORIS** : toutes les pistes cochées dans **un seul fichier CSV**, avec les colonnes
@@ -533,27 +535,44 @@ zoomée, **double-clic** = image entière ; clic droit ▸ *Réinitialiser l'ima
 *Masquer cette caméra*. Ces réglages sont mémorisés par caméra dans le `.pysleep`
 (retrouvés à la réouverture) et dans les layouts (*Fichier ▸ Layout*).
 
-## 9. Synchroniser vidéo et signaux
+## 9. Synchroniser les sources (signaux, vidéos, GPS)
 
-Quand une vidéo est décalée par rapport aux signaux :
+Quand une source est décalée par rapport aux autres (vidéo en retard, logger dont l'horloge
+dérive, trace GPS…), on la **recale** d'après des **repères** : un même événement vu dans
+plusieurs sources (un choc visible sur l'accéléromètre et dans la vidéo, par exemple).
 
-1. **Repères** : clic droit dans l'image vidéo ▸ *Synchro : marquer cette image*, puis
-   clic droit sur une voie au même instant ▸ *Synchro : marquer ici* (l'ordre n'importe
-   pas). Une **paire** relie ainsi une image à un instant des signaux.
-2. **Signaux ▸ Synchronisation vidéo ↔ signaux…** : la liste des paires et ce qu'il faut
-   déplacer.
+1. **Marquer le même événement dans chaque source** où il est visible :
+   - voie : clic droit sur la voie ▸ *Synchro : marquer ici* (marque le groupe d'acquisition
+     de la voie) ;
+   - vidéo : clic droit dans l'image ▸ *Synchro : marquer cette image* ;
+   - GPS : menu *GPS* ▸ trace ▸ *Synchro : marquer au curseur* ;
+   - toute source : bouton *Marquer au curseur* de la fenêtre.
 
-![Synchronisation vidéo ↔ signaux](manual/img/sync.png)
+   Une source déjà marquée dans le repère en cours commence le repère suivant (ou bouton
+   *Nouveau repère*). Plusieurs repères éloignés dans le temps permettent de corriger une
+   dérive.
+2. **Outils ▸ Synchronisation…** (*Tools ▸ Synchronisation…*, aussi par clic droit dans le
+   navigateur) : le tableau des repères (une colonne par source ; double-clic sur une
+   marque : y aller), puis :
+   - **Référence (ne bouge pas)** : la source qui sert d'horloge ;
+   - pour chaque autre source : *Recaler* (coché ou non), **Mode** *Groupe entier* ou
+     *Fichier par fichier*, **Dérive** (décalage + dérive, horloge trop rapide ou trop
+     lente : 2 repères éloignés ou plus), **Intervalles entre fichiers** (avec la dérive sur
+     le groupe entier : les intervalles sont corrigés aussi) ; la colonne *Résultat* donne
+     le décalage, la dérive et l'écart restant aux repères ;
+   - **Recaler aussi les groupes liés** : des groupes du même enregistreur, liés par clic
+     droit sur leur ligne dans le navigateur ▸ *Lier à (recalés ensemble)*, bougent
+     ensemble.
+3. **Recaler** applique. **Annuler le dernier recalage** (historique de 30 recalages,
+   gardé d'une session à l'autre) et **Revenir à l'origine ▾** (une source ou toutes)
+   réparent une erreur.
 
-- *La vidéo : chaque fichier repéré* : 1 paire = décalage ; ≥ 2 paires éloignées (sans
-  fichier timer) = décalage + correction de la dérive (cadence effective).
-- *La vidéo : toute la caméra* : un décalage commun.
-- *Les signaux* : tous les groupes d'acquisition du logger (décalage commun).
-- **Recaler** applique ; double-clic sur une paire : y aller.
+![Synchronisation](manual/img/sync.png)
 
-Les paires sont gardées dans le `.pysleep` : elles restent attachées à leur image et à
-leur échantillon après recalage. Les recalages sont écrits dans le `.exp` ; les fichiers
-de données ne changent pas.
+Le **premier groupe** d'acquisition porte le scorage : il ne reçoit qu'un décalage, jamais
+de dérive (elle décalerait les époques). Les recalages sont écrits dans le `.exp` ; les
+heures d'origine y restent toujours, et les fichiers de données ne changent pas. Les
+repères sont gardés dans le `.pysleep` et masqués quand la fenêtre est fermée.
 
 ## 10. Analyser
 
@@ -831,6 +850,16 @@ détaillé (matrices de confusion en %, kappa, sensibilité, spécificité, épi
 voir le script `tools/autoscore_rat.py` (il lit seulement le dossier des données et écrit
 tout dans un dossier de sortie).
 
+**Sans ouvrir SnooPy** : `tools/autoscore_batch.py` entraîne un modèle (`train`) et score des
+dizaines d'enregistrements (`score`) en ligne de commande, avec le même code et les mêmes
+fichiers `.psmodel` que la fenêtre (un modèle se passe de l'un à l'autre). Cache des mesures,
+calcul en parallèle, résultat en nouvelles pistes ou en nouveaux `.exp`, `.csv` à la seconde.
+Guide complet (en anglais) : `docs/AUTOSCORE.md`. Pour mesurer l'accord avec le scorage
+manuel : *Analyse ▸ Comparer des scorages…* (§ 10.8) ou `tools/scoring_report.py`.
+Exemple, 6 rats ISIKOU de 24 h, chacun scoré par un modèle appris sur les 5 autres
+(2026-12-08) : kappa **0,862** sur les époques de 5 s avec la convention ci-dessus (0,809
+avec le simple vote majoritaire).
+
 **Résultat** : deux pistes à la seconde, **Automatic hypnogram** et **Automatic
 hypnodensity** (aires empilées aux couleurs des états : passages ambigus et transitions
 progressives). On affiche l'une, l'autre ou les deux (case œil du panneau Voies ; cases du
@@ -934,25 +963,44 @@ micro-éveils à la main et comparer les deux pistes d'événements.
 **Outils ▸ Calibration IMU…** : calibration de l'accéléromètre, du magnétomètre et du
 gyroscope (reprise de l'outil AccMagnCalibration de SlipAnalysis).
 
+![Calibration IMU](manual/img/imucalib.png)
+
 1. **Données** : l'**enregistrement ouvert** (données collectées, sans phase de
-   calibration ; période choisie *de* … *à*) ou un **fichier de calibration** (`.exp` où
-   le boîtier a été tourné dans toutes les directions).
+   calibration ; période choisie *de* … *à*, en minutes) ou un **fichier de calibration**
+   (`.exp` où le boîtier a été tourné dans toutes les directions).
 2. **Voies** : les trois voies X, Y, Z de chaque capteur, devinées d'après leurs noms
-   (*AccX Onboard*, *MagnY*…) ; pour le magnétomètre, l'intensité du champ local (sinon
-   norme 1).
-3. **Calculer** : accéléromètre et magnétomètre ramenés d'un ellipsoïde à une sphère
-   (offset, gains, puis alignement des axes si assez d'orientations ont été vues) ;
-   gyroscope : offset (données collectées) ou calibration complète d'après les rotations
-   entre positions immobiles (fichier de calibration). Le tableau donne, par capteur,
-   la méthode, l'offset, les gains, la **couverture** (part des directions vues), l'écart à
-   la sphère et le nombre de points ; les graphiques montrent les mesures brutes (gris) et
-   calibrées (couleur). Avec les données collectées, l'accéléromètre n'est utilisé que
-   pendant les moments immobiles ; une faible couverture est signalée.
+   (*AccX Onboard*, *MagnY*…), et la **méthode** de chaque capteur :
+   - **Statique** : un offset et un gain par axe (comme avec le min et le max de chaque
+     axe) ; accéléromètre : moments calmes seulement ;
+   - **Dynamique** : ellipsoïde (Merayo) affiné ; corrige en plus l'alignement des axes ; tout
+     le signal ; il faut avoir tourné le boîtier dans presque toutes les directions ;
+   - gyroscope : *Automatique* (offset + gains + axes d'après les rotations entre positions
+     immobiles d'un fichier de calibration, ≥ 12 positions ; sinon offset seul) ou *Offset
+     seul*.
+
+   Pour le magnétomètre, l'intensité du champ local (sinon norme 1).
+3. **Calculer** : le tableau donne, par capteur, la méthode, l'offset, les gains, la
+   **couverture** (part des directions vues), l'écart à la sphère et le nombre de points ;
+   les graphiques (2D : norme et projections ; 3D : à tourner à la souris) montrent les
+   mesures brutes (gris) et calibrées (couleur), et la sphère visée (vert). Un capteur dont
+   les mesures ne dessinent pas une sphère (trop peu d'orientations, ou capteur perturbé :
+   sol ou objet magnétique pour le magnétomètre) est signalé par son nom ; les **autres
+   capteurs sont calibrés quand même**. Magnétomètre perturbé une partie du temps : le
+   calibrer sur une période propre (*de* … *à*).
+4. **Position de référence** (orientation du logger, facultatif) : l'**instant** (bouton
+   *Curseur* : celui de l'enregistrement ouvert) où le logger est dans la position voulue,
+   et le **mode** : *À plat (cap conservé)* — la pesanteur de la référence devient l'axe Z —
+   ou *Tout à zéro (cap compris)* — en plus, le cap de X devient 0 (magnétomètre calibré
+   nécessaire). **Définir la position de référence** calcule la correction (affichée en
+   roll / pitch / yaw) ; elle est retirée si la calibration est recalculée.
 
 **Enregistrer la calibration…** / **Charger une calibration…** : fichier `.pscalib`,
-réutilisable sur d'autres enregistrements. **Appliquer à l'enregistrement ouvert** crée
-des voies calibrées « … cal » (voies dérivées : les fichiers de données ne sont pas
-modifiés).
+réutilisable sur d'autres enregistrements ; la position de référence y est enregistrée
+aussi : tous les enregistrements faits avec le même logger reçoivent la même correction,
+sans la refaire. **Appliquer à l'enregistrement ouvert** crée des voies calibrées « … cal »
+(voies dérivées : les fichiers de données ne sont pas modifiés), exprimées dans le repère de
+référence s'il y en a un. À la réouverture de la fenêtre, la calibration déjà appliquée (et
+sa référence) est rechargée.
 
 ### 10.7 Scorage non supervisé
 **Outils ▸ Scorage non supervisé…** : découvre les états **sans scorage manuel ni seuil**, à
@@ -1099,6 +1147,64 @@ SWS). Pour ces rats, **UMAP avec la posture à 0** est le meilleur choix.
 - Avec des voies à haute fréquence (EMG, ephys à 1–20 kHz), l'étape 1 est longue mais ne se
   fait qu'une fois ; *Rééchantillonner* l'accélère au prix des hautes fréquences.
 
+### 10.8 Comparer des scorages
+**Analyse ▸ Comparer des scorages…** (*Analysis ▸ Compare scorings…*) : accord d'un ou
+plusieurs scorages (automatique, autre scoreur…) avec une **référence** (en général le
+scorage manuel).
+
+- **Référence**, **Comptage** : *À la seconde* (chaque seconde scorée des deux côtés) ou
+  *Par époque de la référence (vote majoritaire)* ; **Scorages à comparer** (cases).
+- **Autres enregistrements réunis** : *Ajouter des .exp…* ; leurs pistes de même nom sont
+  comptées avec celles de l'enregistrement ouvert (résultats réunis, puis par
+  enregistrement). Ces fichiers sont seulement lus.
+- **Calculer** : matrices de confusion, sensibilité, spécificité, VPP, F1 par état, kappa.
+  **Enregistrer le rapport…** : rapport Markdown (`.md`, à la seconde et par époque) et
+  tableau `.csv` à côté. Aucune piste n'est modifiée.
+
+Même calcul en ligne de commande : `tools/scoring_report.py`.
+
+### 10.9 Orientation 3D (IMU)
+**Outils ▸ Orientation 3D (IMU)…** : position du logger dans l'espace à l'instant du
+curseur (panneau **Orientation 3D**), et voies d'angles calculées avec les autres voies.
+
+![Orientation 3D : réglages](manual/img/imu3d.png)
+
+1. **Capteurs et axes** : les voies X, Y, Z de l'accéléromètre (obligatoire), du
+   **magnétomètre** (cap) et du **gyroscope** (fusion), avec un signe par axe (axe inversé
+   ou recâblé). Les voies calibrées « … cal » (§ 10.6) sont proposées d'abord. Repère du
+   logger : X vers l'avant, Z vers le haut (+ 1 g à plat).
+   Avec le gyroscope, l'orientation est **fusionnée** (filtre de Mahony ; *Filtre* : réactif
+   / équilibré / lisse) : juste même pendant les mouvements rapides. Elle est calculée
+   **une fois** sur tout l'enregistrement, en tâche de fond (progression dans le panneau),
+   et gardée en cache sur le PC.
+2. **Position de référence** : placer le curseur sur un moment où le logger est dans la
+   position voulue (animal immobile, à plat…) ; *Mise à plat* (le cap réel est gardé) ou
+   *Tout à zéro* (le cap de la référence devient 0). Les angles sont ensuite comptés depuis
+   elle.
+3. **Voies d'angles**, par famille (à cocher librement) :
+
+   | Famille | Voies |
+   |---|---|
+   | Angles d'Euler (Z-Y-X) | Roll, Pitch, cap |
+   | Inclinaison | *Tilt from vertical* (écart à la verticale, 0–180°, sans le problème des angles d'Euler vers ±90°), *Tilt direction* (vers où le logger penche : 0° = +X vers le bas, 90° = +Y vers le bas) |
+   | Élévation des axes | angle de X, Y et Z avec l'horizontale (+ = vers le haut) |
+   | Quaternion / rotation | quaternion w, x, y, z (corps → monde Est, Nord, Haut ; sans unité, pour l'export), *Rotation from reference* (référence *Tout à zéro*) |
+
+   **Signes** : *Biologging* (pitch + = nez vers le haut, roll + = côté droit vers le bas ;
+   défaut) ou *SnooPy* (pitch + = X vers le bas, comme *Signaux ▸ Accéléromètre*) ; seul le
+   pitch change, et son nom le dit : « Pitch (nose up +) » ou « Pitch (nose down +) ».
+   Le nom du **cap** dit ce qu'il est possible de calculer : avec le magnétomètre,
+   *Magnetic heading* (depuis le nord magnétique) ; avec le gyroscope seul, *Relative yaw
+   (gyroscope, drifts)* (pas de nord, dérive lentement) ; avec l'accéléromètre seul, pas de
+   cap ni de quaternion (cases grisées, la raison s'affiche au survol).
+
+Le **panneau** montre le logger (boîtier, ou un **modèle 3D** STL / OBJ : clic droit ▸
+*Modèle 3D* ▸ *Importer un modèle…*, aligné sur ses axes à l'import — le plus long vers
+l'avant, le plus court vers le haut —, *Orienter…*, *Couleur…*), ses axes X (rouge), Y
+(vert), Z (bleu), le nord (N) et l'est (E) au sol, et les angles au curseur. Clic droit ▸
+*Définir la position au curseur comme référence*, *Réglages…*. Le fichier du modèle n'est
+jamais modifié ; réglages et référence sont gardés dans le `.pysleep`.
+
 ## 11. Générer une vidéo
 **Outils ▸ Générer une vidéo…** (équivalent de VideoGeneration de SlipAnalysis) :
 
@@ -1128,8 +1234,9 @@ sont propres à chaque PC ; pour les transporter, exporter / importer les prér�
 
 ### Plugins
 Les imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), les outils (scorage automatique,
-scorage non supervisé, micro-éveils, artefacts, calibration IMU, génération de vidéo) et les analyses
-(quantification, spectres par état) sont des **plugins** : des modules qui ajoutent leurs
+scorage non supervisé, micro-éveils, artefacts, calibration IMU, orientation 3D, génération de
+vidéo) et les analyses (quantification, spectres par état, comparaison de scorages) sont des
+**plugins** : des modules qui ajoutent leurs
 entrées aux menus *Fichier*, *Signaux*, *Scorage ▸ Importer / Exporter*, *Analyse* et
 *Outils*, ou un panneau. **Outils ▸ Plugins…** (Tools ▸ Plugins…) les liste avec leur
 **type** (*Import*, *Export*, *Traitement de voie*, *Analyse*, *Outil*, *Menu*, *Panneau*,
@@ -1142,10 +1249,17 @@ erreur est signalé ici sans empêcher SnooPy de démarrer.
 
 ![Plugins](manual/img/plugins.png)
 
-**Ajouter un plugin** : copier son dossier (ou son fichier `.py`) dans le dossier des
-plugins de l'utilisateur, `%APPDATA%\SnooPy\plugins` (bouton *Ouvrir le dossier des
-plugins*), puis redémarrer. Écrire un plugin : guide `docs/PLUGINS.md` et modèle
-`docs/plugin_template/`.
+**Ajouter un plugin** : **Installer un plugin (.zip)…** (une archive de plugin, ou l'archive
+d'un dépôt GitHub qui en contient plusieurs) ; ou copier son dossier (ou son fichier `.py`)
+dans le dossier des plugins de l'utilisateur, `%APPDATA%\SnooPy\plugins` (bouton *Ouvrir le
+dossier des plugins*). Puis redémarrer. Une version déjà installée est gardée dans
+`plugins_backup`. **Désinstaller** (plugins installés seulement, pas ceux fournis avec
+SnooPy) le déplace dans `plugins_backup\<nom>_<date>_uninstalled` (récupérable) ; effet au
+prochain démarrage.
+
+Des plugins supplémentaires (import de profondeur / température d'un TDR…) sont publiés à
+part : https://github.com/palibourel0/snoopy.plugin. Écrire un plugin : guide
+`docs/PLUGINS.md` et modèle `docs/plugin_template/`.
 
 ## 13. Problèmes fréquents
 
@@ -1161,6 +1275,8 @@ plugins*), puis redémarrer. Écrire un plugin : guide `docs/PLUGINS.md` et mod�
 | Scorage automatique : trop d'éveil calme (QW) confondu | vérifier à l'écran (hypnodensité) ; ajouter des heures scorées de l'animal à l'apprentissage |
 | Beaucoup de micro-éveils en sommeil paradoxal | cocher PS dans *Exiger aussi une hausse de l'EMG ou du mouvement pendant* |
 | Scorage automatique / micro-éveils indisponibles | l'environnement doit contenir scikit-learn (`conda env update -f environment.yml`) |
+| Calibration IMU : « Ajustement impossible : les mesures ne dessinent pas une sphère » | trop peu d'orientations, ou capteur perturbé (magnétomètre près d'un sol ou d'un objet magnétique) : choisir une période propre (*de* … *à*), ou un fichier de calibration ; les autres capteurs sont calibrés quand même |
+| Un plugin installé et un plugin fourni ont le même identifiant (erreur « identifiant déjà utilisé par un autre plugin ») | *Outils ▸ Plugins…* ▸ *Désinstaller* la copie installée (ex. l'ancienne *Orientation 3D (IMU)*, fournie depuis la 0.9.7) |
 | Une entrée de menu (import, outil, analyse) a disparu | plugin désactivé ou en erreur : *Outils ▸ Plugins…*, le recocher (prochain démarrage) ou lire son erreur |
 
 ## 14. Raccourcis clavier (résumé)
@@ -1183,6 +1299,7 @@ plugins*), puis redémarrer. Écrire un plugin : guide `docs/PLUGINS.md` et mod�
 | touche d'état | scorer l'époque puis avancer · ouvrir / fermer un événement · marqueur |
 | Échap | abandonner un événement ouvert au clavier |
 | Maj+glisser · Maj+clic · Maj+clic droit | événement · marqueur · supprimer |
+| molette · Alt+molette · Ctrl+molette · Maj+molette | époque · fenêtre · zoom temporel · amplitude |
 | navigateur : molette · Ctrl+molette | défiler · zoom |
 | Ctrl+Z · Ctrl+S | annuler · enregistrer le scorage |
 | Ctrl+E · Ctrl+T · F6 | liste des événements · pistes · quantification |

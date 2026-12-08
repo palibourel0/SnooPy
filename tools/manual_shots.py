@@ -111,7 +111,8 @@ def action(text):
     refresh_menus()
     wanted = [text]
     if LANG == "en":
-        wanted = [v.replace("…", "").strip() for k, v in i18n.EN.items()
+        table = {**i18n.EN, **i18n.EXTRA["en"]}             # plugins included
+        wanted = [v.replace("…", "").strip() for k, v in table.items()
                   if k.replace("&", "").replace("…", "").strip().startswith(text)] or wanted
     for a in w.findChildren(QAction):
         t = a.text().replace("&", "").replace("…", "").strip()
@@ -181,7 +182,7 @@ for text, name in (("Importer (Phynitty", "import_phynitty"),
                    ("Convertir", "convert_v1"),
                    ("Options", "options"),
                    ("Plugins", "plugins"),
-                   ("Synchronisation vidéo", "sync"),
+                   ("Synchronisation", "sync"),
                    ("Gestionnaire des groupes", "groups"),
                    ("Gestionnaire des pistes", "tracks"),
                    ("Définitions des événements", "eventdefs"),
@@ -190,6 +191,9 @@ for text, name in (("Importer (Phynitty", "import_phynitty"),
                    ("Détection d'artefacts", "artefacts"),
                    ("Scorage automatique", "autoscore"),
                    ("Détection des micro-éveils", "microarousal"),
+                   ("Calibration IMU", "imucalib"),
+                   ("Orientation 3D (IMU)", "imu3d"),
+                   ("Comparer des scorages", "scorecompare"),
                    ("À propos", "about")):
     shot_action(text, name)
 
