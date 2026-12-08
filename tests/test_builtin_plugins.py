@@ -27,8 +27,6 @@ EXPECTED = {
     "phynitty": ([(Menu.FILE_IMPORT, "Importer (Phynitty : .bin + .cfg)…", None),
                   (Menu.FILE_IMPORT, "Ajouter des fichiers .bin à un .exp…", None)],
                  ["importer", "appendbin", "import_dialog", "append_dialog"]),
-    "tdr": ([(Menu.FILE_IMPORT, "Ajouter des données TDR (profondeur, température) à un .exp…", None)],
-            ["reader", "importer", "dialog"]),
     "boris": ([(Menu.TRACK_IMPORT, "Projet BORIS (.boris)…", "recording"),
                (Menu.TRACK_IMPORT, "Événements BORIS (.csv)…", "recording")],
               ["project", "project_dialog", "csvrows", "csv_dialog"]),
@@ -99,7 +97,6 @@ def test_menu_order(manager):
 DIALOGS = {
     "phynitty": [("import_dialog", lambda m, ctx: m.ImportDialog(None)),
                  ("append_dialog", lambda m, ctx: m.AppendBinDialog("", "", None))],
-    "tdr": [("dialog", lambda m, ctx: m.TdrImportDialog(ctx.rec.path, None))],
     "videogen": [("dialog", lambda m, ctx: m.VideoGenDialog(ctx, None))],
     "artefacts": [("dialog", lambda m, ctx: m.ArtefactDialog(ctx, None))],
     "activity": [("dialog", lambda m, ctx: m.ActivityDialog(ctx, None))],
@@ -160,7 +157,7 @@ def test_builtin_dialogs(ctx, pid):
         d.deleteLater()
 
 
-KINDS = {"phynitty": ["import"], "tdr": ["import"], "gps": ["menu", "panel"], "videogen": ["tool"],
+KINDS = {"phynitty": ["import"], "gps": ["menu", "panel"], "videogen": ["tool"],
          "artefacts": ["tool"], "activity": ["tool"], "autoscore": ["tool"], "microarousal": ["tool"], "unsupervised": ["tool"], "imucalib": ["tool"],
          "quantif": ["analysis"], "statespectrum": ["analysis"], "scorecompare": ["analysis"], "boris": ["import"],
          "sleepworks": ["import"], "yousleep": ["import"]}

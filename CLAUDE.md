@@ -256,7 +256,8 @@ mettre à jour. Quand il le demande :
   sinon celle de l'enregistrement. Les .bin ne sont jamais touchés ; copie
   `<nom>.exp.before_append_<date>.bak` avant réécriture ; hypnogrammes prolongés (.H vides)
   sur les plages non couvertes. Décalage entre enregistreurs : recalage du groupe.
-- **Import TDR** (plugin `snoopy/plugins/tdr/`, 2026-12-05 ; Fichier ▸ Importer des signaux ▸ Ajouter des
+- **Import TDR** (plugin EXTERNE depuis le 2026-12-08 : dépôt snoopy.plugin, dossier `tdr/` ; n'utilise que l'API,
+  `add_signal_group` ; 2026-12-05 ; Fichier ▸ Importer des signaux ▸ Ajouter des
   données TDR (profondeur, température) à un .exp) : CSV (ex. `W12_TD.csv` : `Date_Time,Temperature,Depth,
   Depth_Filt`, 1 Hz) CONVERTI une fois en `.bin` float32 dans `Bin/` du .exp (format .exp inchangé, lecture
   rapide en memmap ; le CSV n'est jamais touché), NOUVEAU groupe « Time-depth recorder » placé d'après
@@ -264,7 +265,18 @@ mettre à jour. Quand il le demande :
   script Matlab `DisplayWeatherAndTDRMap.m` de l'utilisateur, 2026-12-07) ; un .bin par morceau régulier ;
   voies en anglais sans abréviation (« Depth filtered »), unités : profondeur en **m** (2026-12-07, d'après le script Matlab `DisplayWeatherAndTDRMap.m` : axe « Depth (m) », 0–100 ; remplace « bar » du 2026-12-05), température °C ; option « Seulement pendant
   l'enregistrement » ; ré-import du même CSV refusé ; même sauvegarde .bak et prolongation des
-  hypnogrammes que l'ajout de .bin (réutilise `phynitty/appendbin.py`, plugin requis).
+  hypnogrammes que l'ajout de .bin (`snoopy/io/expedit.py`, cœur, partagé avec phynitty).
+- **Synchronisation générique** (2026-12-08 ; `snoopy/core/timesync.py` sans Qt + `snoopy/gui/sync.py`,
+  Outils ▸ Synchronisation…) : n'importe quelle source (groupe d'acquisition, caméra, trace GPS, groupes
+  ajoutés par plugin) ; repères MULTI-SOURCES (un repère = un événement marqué dans plusieurs sources, attaché
+  au fichier de chaque source) ; référence choisie (ne bouge pas) ; par source : groupe entier ou fichier par
+  fichier, décalage seul ou décalage + dérive linéaire ; dérive sur un groupe entier : intervalles entre
+  fichiers corrigés aussi (option « Intervalles entre fichiers », cochée par défaut) ; groupes LIÉS
+  (`SyncLink`, ex. AUX / IMU / EPHY du même enregistreur ; navigateur ▸ Lier à) recalés ensemble si la case
+  est cochée ; le PREMIER groupe (référence du scorage) : décalage seul ; annuler le dernier recalage +
+  retour à l'origine par source. Heures d'origine jamais modifiées (paramètres TimeShift / TimeScale /
+  TimeAnchor / ScaleGaps dans le .exp). Vidéo à FICHIER TIMER + dérive : autorisée, les heures du timer sont
+  étirées (dérive de l'horloge qui a écrit le timer) ; fichier par fichier pour les signaux : décalage seul.
 - **Calibration IMU** (plugin `snoopy/plugins/imucalib/calib.py`, Outils ▸ Calibration IMU) : jamais
   de modification des données ; la calibration (.pscalib) crée des voies dérivées « … cal »
   (spec `imucal`). Deux méthodes seulement (accéléromètre / magnétomètre), gains toujours
@@ -294,7 +306,7 @@ mettre à jour. Quand il le demande :
   (local `D:\Python\snoopy.plugin`, à côté de SnooPy ; un dossier par plugin + tests ; développement avec
   `SNOOPY_PLUGIN_PATH`). Un plugin n'importe QUE `snoopy.plugin` (API élargie : pistes, fichiers, temps,
   voies, thème) ; `tests/test_plugin_api.py` le vérifie pour les plugins fournis, sauf ceux « du cœur »
-  (`CORE_INTERNAL` : autoscore, microarousal, unsupervised, phynitty, tdr, gps, statespectrum, videogen),
+  (`CORE_INTERNAL` : autoscore, microarousal, unsupervised, phynitty, gps, statespectrum, videogen),
   qui restent dans SnooPy. Une fonction interne utile à un plugin : l'ajouter à `snoopy.plugin` (ne plus la
   casser sans changer `API_VERSION`). Distribution : Outils ▸ Plugins ▸ Installer un plugin (.zip) (plugin
   seul ou archive du dépôt ; ancienne version gardée dans `%APPDATA%\SnooPy\plugins_backup`).

@@ -294,6 +294,7 @@ class Navigator(QWidget):
     shiftRequested = Signal(object, object, float)   # groupe / caméra, fichier (ou None), recalage (s)
     lockToggled = Signal(object)                     # groupe / caméra
     shiftReset = Signal(object)                      # groupe / caméra : retour à l'origine
+    linkRequested = Signal(object, object, bool)     # groupe, autre groupe, lier (sinon délier)
     videoRemoveRequested = Signal(object, object)    # caméra, fichier vidéo (None = toute la caméra)
 
     def __init__(self, ctx, parent=None):
@@ -569,12 +570,12 @@ class Navigator(QWidget):
     # ------------------------------------------------------------------ recalage (resynchronisation)
     @staticmethod
     def _shifted(target, files):
-        return bool(getattr(target, "shift", 0.0)) or any(getattr(f, "shift", 0.0) or getattr(f, "scale", 1.0) != 1.0
-                                                          for f in files)
+        return bool(getattr(target, "shift", 0.0)) or getattr(target, "scale", 1.0) != 1.0             or any(getattr(f, "shift", 0.0) or getattr(f, "scale", 1.0) != 1.0 for f in files)
 
     def _sync_label(self, target, name, files):
         lock = "🔒" if getattr(target, "locked", True) else "🔓"
-        return f"{lock} {name[:10]}{' Δ' if self._shifted(target, files) else ''}"
+        link = " 🔗" if getattr(target, "link", "") else ""
+        return f"{lock} {name[:10]}{' Δ' if self._shifted(target, files) else ''}{link}"
 
     def sync_row_at(self, y):
         return next((r for r in self._sync_rows if r[0] <= y <= r[1]), None)
@@ -641,8 +642,18 @@ class Navigator(QWidget):
         if one is not None:
             m.addAction(f"{tr('Recalage du fichier')} {os.path.basename(one.path)[:40]}…  "
                         f"({fmt_shift(getattr(one, 'shift', 0.0))})", lambda: self._ask_shift(target, one))
-        if is_video:
-            m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.ctx.sync.dialogRequested.emit)
+        m.addAction(tr("Synchronisation…"), self.ctx.sync.dialogRequested.emit)
+        if not is_video and self.ctx.rec is not None and len(self.ctx.rec.groups) > 1:
+            sub = m.addMenu(tr("Lier à (recalés ensemble)"))
+            for g in self.ctx.rec.groups:
+                if g is target:
+                    continue
+                on = bool(target.link) and g.link == target.link
+                a = sub.addAction(g.name, lambda g=g, on=on: self.linkRequested.emit(target, g, not on))
+                a.setCheckable(True)
+                a.setChecked(on)
+        if not is_video and getattr(target, "scale", 1.0) != 1.0:
+            m.addAction(f"{tr('Dérive corrigée')} : {(target.scale - 1) * 3600:+.3f} s/h").setEnabled(False)
         a = m.addAction(tr("Revenir à la position d'origine"), lambda: self.shiftReset.emit(target))
         a.setEnabled(self._shifted(target, files))
         from .timeaxis import fmt_clock

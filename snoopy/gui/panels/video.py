@@ -455,7 +455,7 @@ class VideoPanel(Panel):
         vp = video_point(self, gi) if gi < len(self.decoders) else None
         a = m.addAction("⟷ " + tr("Synchro : marquer cette image"), lambda: self.ctx.sync.add_video(*vp))
         a.setEnabled(vp is not None)
-        m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.ctx.sync.dialogRequested.emit)
+        m.addAction(tr("Synchronisation…"), self.ctx.sync.dialogRequested.emit)
         m.addSeparator()
         m.addAction(tr("Réinitialiser l'image (zoom, luminosité, contraste)"), lambda: self.reset_opts(gi))
         m.addAction(tr("Masquer cette caméra"), lambda: self.set_opts(gi, visible=False))

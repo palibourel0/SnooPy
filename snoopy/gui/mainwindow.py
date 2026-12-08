@@ -77,6 +77,7 @@ class MainWindow(QMainWindow):
         self.nav.shiftRequested.connect(self.apply_time_shift)
         self.nav.lockToggled.connect(self.toggle_sync_lock)
         self.nav.shiftReset.connect(lambda t: self.apply_time_shift(t, None, None))
+        self.nav.linkRequested.connect(self.link_groups)
         self.nav.videoRemoveRequested.connect(self.remove_video)
         self.ctx.sync.dialogRequested.connect(self.open_sync)
         self.setCorner(Qt.BottomLeftCorner, Qt.BottomDockWidgetArea)
@@ -436,8 +437,8 @@ class MainWindow(QMainWindow):
         m.clear()
         self.plugins.fill_menu(m, self.Menu.TOOLS)                     # outils des plugins (ordre BUILTIN)
         m.addSeparator()
-        a = m.addAction(tr("Synchronisation vidéo ↔ signaux…"), self.open_sync)
-        a.setEnabled(bool(self.ctx.rec is not None and self.ctx.rec.videos))
+        a = m.addAction(tr("Synchronisation…"), self.open_sync)
+        a.setEnabled(self.ctx.rec is not None)
         m.addSeparator()
         m.addAction(tr("Plugins…"), self.plugin_manager)
 
@@ -1295,6 +1296,20 @@ class MainWindow(QMainWindow):
                                    tr("déverrouillé — glisser sa ligne dans le navigateur pour le recaler "
                                       "(Maj : un seul fichier)")), 6000)
 
+    def link_groups(self, a, b, on):
+        """Lie / délie deux groupes d'acquisition (recalés ensemble ; mémorisé dans le .exp)."""
+        if not self._sync_writable():
+            return
+        from ..core import timesync as TS
+        from ..io.exp import save_exp
+        TS.set_link(self.ctx.rec, a, b, on)
+        save_exp(self.ctx.rec, save_tracks=False)
+        self.nav._draw()
+        self.ctx.sync.changed.emit()
+        names = ", ".join(g.name for g in [a] + TS.linked_groups(self.ctx.rec, a))
+        self.statusBar().showMessage((f"{tr('Groupes liés')} : {names}" if on else
+                                      f"{b.name} : {tr('n’est plus lié')}"), 8000)
+
     def apply_time_shift(self, target, one, value):
         """Recale un groupe d'acquisition ou une caméra (ou un de ses fichiers) ; value=None :
         retour à la position d'origine. Les heures d'origine restent dans le .exp."""
@@ -1312,12 +1327,25 @@ class MainWindow(QMainWindow):
             if r != QMessageBox.Yes:
                 self.nav._draw()
                 return
+        from ..core import timesync as TS
+        linked = [] if video or one is not None else TS.linked_groups(rec, target)
+        drifted = not video and getattr(target, "scale", 1.0) != 1.0
         if value is None:
             delta = reset_time_shifts(rec, target)
+            if not video:
+                target.scale, target.anchor, target.scale_gaps = 1.0, None, True
+            for g in linked:                             # groupes liés : remis à l'origine avec lui
+                reset_time_shifts(rec, g)
+                g.scale, g.anchor, g.scale_gaps = 1.0, None, True
         else:
             delta = set_time_shift(rec, target, value, one)
-        if abs(delta) < 1e-9:
+            for g in linked:                             # groupes liés : même déplacement
+                set_time_shift(rec, g, g.shift + delta)
+        if abs(delta) < 1e-9 and not drifted:
             return
+        if linked:
+            what_linked = ", ".join(g.name for g in linked)
+            self.statusBar().showMessage(f"{tr('Groupes liés déplacés aussi')} : {what_linked}", 8000)
         what = target.name + (f" ({os.path.basename(one.path)})" if one is not None else "")
         msg = f"{what} : {tr('recalé de')} {fmt_shift(delta)}" if value is not None else \
             f"{what} : {tr('position d origine')}"
@@ -1415,59 +1443,109 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"{what} {tr('retirée de l enregistrement')}", 8000)
 
     def open_sync(self):
-        """Signals ▸ Synchronisation (non modale : on continue à marquer pendant qu'elle est ouverte)."""
+        """Outils ▸ Synchronisation (non modale : on continue à marquer pendant qu'elle est ouverte)."""
         if self.ctx.rec is None:
             return
         from .sync import SyncDialog
         if getattr(self, "_sync_dlg", None) is None:
-            self._sync_dlg = SyncDialog(self.ctx, self.apply_sync, self)
+            self._sync_dlg = SyncDialog(self.ctx, self.apply_sync, self, reset_fn=self.reset_sync,
+                                        undo_fn=self.undo_sync)
         self._sync_dlg.show()
         self._sync_dlg.raise_()
 
-    def apply_sync(self, actions):
-        """Applique un plan de la fenêtre Synchronisation (recalages enregistrés dans le .exp,
-        heures d'origine gardées ; « Revenir à la position d'origine » dans le navigateur)."""
-        if not self._sync_writable():
-            return
-        from ..io.exp import calibrate_video_file, save_exp, set_time_shift
+    def _commit_timing(self, keys, msg) -> bool:
+        """Enregistre des recalages déjà appliqués en mémoire. Groupes d'acquisition / GPS : .exp
+        enregistré puis rouvert (fichiers replacés) ; caméras seules : affichage rafraîchi."""
+        from ..core import timesync as TS
+        from ..io.exp import save_exp
         rec = self.ctx.rec
-        logger = [a for a in actions if a[0] == "logger"]
-        if logger:
-            if self.ctx.scoring.dirty() and QMessageBox.question(
-                    self, tr("Recalage"),
-                    tr("Le recalage d'un groupe d'acquisition enregistre aussi le scorage "
-                       "(les pistes suivent le groupe de référence). Continuer ?"),
-                    QMessageBox.Yes | QMessageBox.Cancel) != QMessageBox.Yes:
-                return
-            d = logger[0][3]
-            for g in rec.groups:                    # le logger : tous ses groupes bougent ensemble
-                set_time_shift(rec, g, g.shift + d)
+        if TS.touches_groups(keys):
             try:
-                save_exp(rec)
+                save_exp(rec)                            # pistes du premier groupe décalées avec lui
             except OSError as e:
                 QMessageBox.critical(self, tr("Recalage"), str(e))
-                return
+                return False
             self.save_view()
             self.open_file(rec.path, save_current=False)
-            self.statusBar().showMessage(f"{tr('Signaux recalés de')} {d:+.3f} s", 10000)
+        else:
+            save_exp(rec, save_tracks=False)
+            d = self.docks.get("VideoPanel")
+            if d is not None:
+                d.widget()._on_open(rec)
+            self.nav._draw()
+            self.ctx.sync.changed.emit()
+            self.ctx.cursorMoved.emit(self.ctx.cursor)
+            self.save_view()                             # repères mémorisés
+        self.statusBar().showMessage(msg, 10000)
+        return True
+
+    def _confirm_group_move(self, keys) -> bool:
+        from ..core import timesync as TS
+        if TS.touches_groups(keys) and self.ctx.scoring.dirty() and QMessageBox.question(
+                self, tr("Recalage"),
+                tr("Le recalage d'un groupe d'acquisition enregistre aussi le scorage "
+                   "(les pistes suivent le groupe de référence). Continuer ?"),
+                QMessageBox.Yes | QMessageBox.Cancel) != QMessageBox.Yes:
+            return False
+        return True
+
+    def apply_sync(self, actions):
+        """Applique les recalages de la fenêtre Synchronisation (enregistrés dans le .exp, heures
+        d'origine gardées) ; l'état d'avant est gardé pour « Annuler le dernier recalage »."""
+        if not actions or not self._sync_writable():
             return
-        msgs = []
-        for kind, cam, f, shift, scale in actions:
-            if kind == "file":
-                calibrate_video_file(rec, cam, f, shift, scale)
-                msgs.append(os.path.basename(f.path))
-            else:
-                set_time_shift(rec, cam, shift)
-                msgs.append(cam.name)
-        save_exp(rec, save_tracks=False)
-        d = self.docks.get("VideoPanel")
-        if d is not None:
-            d.widget()._on_open(rec)
-        self.nav._draw()
-        self.ctx.sync.changed.emit()
-        self.ctx.cursorMoved.emit(self.ctx.cursor)
-        self.save_view()                             # paires mémorisées
-        self.statusBar().showMessage(f"{tr('Recalé')} : " + ", ".join(msgs), 10000)
+        from ..core import timesync as TS
+        keys = [a.key for a in actions]
+        if not self._confirm_group_move(keys):
+            return
+        rec = self.ctx.rec
+        self.ctx.sync.undo.append((rec.path, TS.snapshot(rec)))
+        TS.apply(rec, actions)
+        names = ", ".join(a.key.partition(":")[2] for a in actions)
+        self._commit_timing(keys, f"{tr('Recalé')} : {names}")
+
+    def undo_sync(self):
+        """Revient à l'état d'avant le dernier recalage de la fenêtre Synchronisation."""
+        rec = self.ctx.rec
+        undo = self.ctx.sync.undo
+        if rec is None or not undo or not self._sync_writable():
+            return
+        path, snap = undo[-1]
+        if path != rec.path:
+            undo.clear()
+            return
+        from ..core import timesync as TS
+        keys = TS.all_sources(rec)
+        if not self._confirm_group_move(keys):
+            return
+        undo.pop()
+        TS.restore(rec, snap)
+        self._commit_timing(keys, tr("Dernier recalage annulé"))
+
+    def reset_sync(self, keys, linked=True):
+        """Sources remises à leur position d'origine (et leurs groupes liés si demandé)."""
+        if not keys or not self._sync_writable():
+            return
+        from ..core import timesync as TS
+        rec = self.ctx.rec
+        keys = list(keys)
+        if linked:
+            for k in list(keys):
+                kind, src = TS.source(rec, k)
+                if kind == "group" and src is not None:
+                    keys += [TS.key_of("group", g.name) for g in TS.linked_groups(rec, src)
+                             if TS.key_of("group", g.name) not in keys]
+        if QMessageBox.question(self, tr("Revenir à l'origine"),
+                                tr("Remettre à leur position d'origine (heures des fichiers)") + " :\n"
+                                + ", ".join(k.partition(":")[2] for k in keys) + " ?",
+                                QMessageBox.Yes | QMessageBox.Cancel) != QMessageBox.Yes:
+            return
+        if not self._confirm_group_move(keys):
+            return
+        self.ctx.sync.undo.append((rec.path, TS.snapshot(rec)))
+        for k in keys:
+            TS.reset(rec, k)
+        self._commit_timing(keys, f"{tr('Position d’origine')} : " + ", ".join(k.partition(":")[2] for k in keys))
 
     def _maybe_save_scoring(self) -> bool:
         if self.ctx.rec is None or not self.ctx.scoring.dirty():

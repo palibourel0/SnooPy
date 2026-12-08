@@ -10,7 +10,7 @@ connaître Python et numpy ; Qt (PySide6) n'est nécessaire que pour les fenêtr
 - API publique : `snoopy/plugin.py` (**le seul module de SnooPy qu'un plugin importe**)
 - Plugin modèle, à copier : `docs/plugin_template/`
 - Exemples réels : `snoopy/plugins/` — `yousleep` (import simple), `boris` (deux imports),
-  `phynitty` (création d'un `.exp`), `tdr` (voies d'un CSV TDR ajoutées à un `.exp`), `gps` (menu propre + panneau carte), `artefacts`
+  `phynitty` (création d'un `.exp`), `gps` (menu propre + panneau carte), `artefacts`
   (outil qui crée une piste d'événements), `quantif` et `statespectrum` (analyses),
   `microarousal` (outil qui dépend d'un autre plugin : `requires`)
 - Version actuelle de l'API : **1**
@@ -239,6 +239,7 @@ Tout ce dont un plugin a besoin est importé de `snoopy.plugin` (et rien d'autre
 | Stades | `stage_states(libellés)` (états d'un hypnogramme d'après « W », « N2 », « R »…), `STAGE_ORDER`, `STAGE_COLORS`, `UNSCORED` |
 | Temps | `wall_seconds(rec, datetime)` (heure murale -> s depuis le début), `fmt_clock(rec.start, t)`, `fmt_duration(s)` |
 | Fichiers | `open_recording(chemin)` (lecture d'un autre .exp / .edf), `recording_dir()` (dossier du .exp ouvert, pour les exports), `unique_path(chemin)` (jamais d'écrasement), `write_xlsx(chemin, feuilles)` |
+| Ajout de signaux | `add_signal_group(exp, nom, fs, fichiers, voies, dtype)` (nouveau groupe d'acquisition fait de .bin écrits par le plugin : copie .bak du .exp, hypnogrammes prolongés), `exp_problems(exp)` (ajout possible ?), `free_group_name(nom, pris)` |
 | Voies | `channel_key(voie)`, `base_channel_names(voie)`, `acquisition_range(voie)`, `parse_unit(unité)`, `frequency_bands()`, `new_lane(ctx, spec, after, nom)` |
 | Interface | `css(style)`, `ink(couleur)` (adaptées au thème clair / sombre), `colormap(nom)` |
 
@@ -367,11 +368,12 @@ On peut écrire les libellés en anglais et fournir le français dans `"fr"`.
 
 - **Dans SnooPy** (`snoopy/plugins/`, liste `BUILTIN`, inclus dans `SnooPy.exe`) : les plugins
   utiles à tous. Certains sont « du cœur » (scorage automatique et non supervisé,
-  micro-éveils, import Phynitty / TDR, GPS, spectres par état, génération de vidéo) : ils
+  micro-éveils, import Phynitty, GPS, spectres par état, génération de vidéo) : ils
   réutilisent la chaîne de calcul interne et restent dans SnooPy.
 - **Dans le dépôt des plugins** (https://github.com/palibourel0/snoopy.plugin) : les plugins
   en développement, propres à un projet ou à un laboratoire. Un dossier par plugin, avec ses
-  tests. Un plugin mûr et utile à tous peut entrer dans SnooPy : on déplace son dossier dans
+  tests. Exemple complet : `tdr` (voies d'un CSV TDR ajoutées à un `.exp` avec
+  `add_signal_group`). Un plugin mûr et utile à tous peut entrer dans SnooPy : on déplace son dossier dans
   `snoopy/plugins/` et on l'ajoute à `BUILTIN`.
 - **Dans un dépôt privé** : les plugins qui ne doivent pas être publiés, même organisation.
 

@@ -33,6 +33,8 @@ class GpsPlugin(Plugin):
                 sm = m.addMenu(g.name)
                 sm.addAction(f"{tr('Heure du fichier…')}  ({tz_lab.get(g.tz, 'UTC ' + g.tz + ' h')})",
                              lambda g=g: self.edit_time(app, g))
+                sm.addAction("⟷ " + tr("Synchro : marquer au curseur"),
+                             lambda g=g: app.ctx.sync.add_at("gps:" + g.name, app.ctx.cursor))
                 sm.addAction(tr("Retirer…"), lambda g=g: self.remove(app, g))
 
     def import_gps(self, app):
