@@ -40,6 +40,7 @@ Noms des voies : clic = sélection · Ctrl+clic = multi-sélection (menu au rel�
 Ctrl+A : tout sélectionner · Échap : désélectionner
 Ctrl+L / Ctrl+Maj+L : charger / enregistrer un layout
 Scorage : touche d'un état = scorer l'époque puis avancer · Alt+E : fenêtre = 1 époque
+  Retour arrière = effacer l'époque précédente et y revenir
   Ctrl+Maj+touche d'un état = scorer TOUTE la fenêtre affichée (la vue ne bouge pas)
   (les touches de scorage sont prioritaires sur les raccourcis sans modificateur)
   touche d'un état d'événement = ouvrir au curseur, même touche = fermer · touche de marqueur = marqueur
@@ -1125,6 +1126,16 @@ class MainWindow(QMainWindow):
             fw = QApplication.focusWidget()
             if not isinstance(fw, (QLineEdit, QTextEdit, QAbstractSpinBox)) and \
                     not (ev.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)):
+                if ev.key() == Qt.Key_Backspace and not (ev.modifiers() & Qt.ShiftModifier):
+                    if t == QEvent.ShortcutOverride:
+                        ev.accept()
+                        return False
+                    import time as _time               # touche maintenue : au plus toutes les 60 ms
+                    now = _time.perf_counter()
+                    if not (ev.isAutoRepeat() and now - getattr(self, "_last_score_t", 0.0) < 0.06):
+                        self.ctx.scoring.unscore_previous()
+                        self._last_score_t = _time.perf_counter()
+                    return True
                 hit = self.ctx.scoring.state_for_key(ev.text())
                 if hit is not None:
                     if t == QEvent.ShortcutOverride:
