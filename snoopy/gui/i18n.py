@@ -1721,6 +1721,9 @@ EN.update({
     "n’est plus lié": "is no longer linked",
     "pas de données à cet instant": "no data at this time",
     "écart restant max": "max remaining gap",
+    "Aucun recalage à annuler": "No resync to undo",
+    "Annule": "Undoes",
+    "recalage à la main": "manual resync",
 })
 
 

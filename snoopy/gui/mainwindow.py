@@ -78,6 +78,7 @@ class MainWindow(QMainWindow):
         self.nav.lockToggled.connect(self.toggle_sync_lock)
         self.nav.shiftReset.connect(lambda t: self.apply_time_shift(t, None, None))
         self.nav.linkRequested.connect(self.link_groups)
+        self.nav.undoSyncRequested.connect(self.undo_sync)
         self.nav.videoRemoveRequested.connect(self.remove_video)
         self.ctx.sync.dialogRequested.connect(self.open_sync)
         self.setCorner(Qt.BottomLeftCorner, Qt.BottomDockWidgetArea)
@@ -762,7 +763,7 @@ class MainWindow(QMainWindow):
         self.ctx.trace_hidden_tracks = set(sess.get("trace_hidden_tracks", []))
         self.ctx.tracksChanged.emit()
         self.nav.set_rows(sess.get("nav_rows", []))
-        self.ctx.sync.load(sess.get("sync_pairs", []))
+        self.ctx.sync.load(sess.get("sync_pairs", []), sess.get("sync_undo"))
         self._video_settings(sess.get("video", {}))
         if sess.get("state"):
             self.restoreState(QByteArray(base64.b64decode(sess["state"])))
@@ -839,6 +840,7 @@ class MainWindow(QMainWindow):
                 "track_display": dict(self.ctx.scoring.styles),
                 "track_heights": dict(self.ctx.scoring.heights),
                 "sync_pairs": self.ctx.sync.to_json(),
+                "sync_undo": self.ctx.sync.undo_json(),          # historique des recalages
                 "video": self._video_settings(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),
                 "geometry": base64.b64encode(bytes(self.saveGeometry())).decode()}
@@ -1328,6 +1330,7 @@ class MainWindow(QMainWindow):
                 self.nav._draw()
                 return
         from ..core import timesync as TS
+        before = TS.snapshot(rec)                        # historique des recalages (annulable)
         linked = [] if video or one is not None else TS.linked_groups(rec, target)
         drifted = not video and getattr(target, "scale", 1.0) != 1.0
         if value is None:
@@ -1343,6 +1346,9 @@ class MainWindow(QMainWindow):
                 set_time_shift(rec, g, g.shift + delta)
         if abs(delta) < 1e-9 and not drifted:
             return
+        what0 = target.name + (f" ({os.path.basename(one.path)})" if one is not None else "")
+        self.ctx.sync.push_undo(rec, f"{what0} : " + (tr("position d origine") if value is None
+                                                      else tr("recalage à la main")), before)
         if linked:
             what_linked = ", ".join(g.name for g in linked)
             self.statusBar().showMessage(f"{tr('Groupes liés déplacés aussi')} : {what_linked}", 8000)
@@ -1356,6 +1362,7 @@ class MainWindow(QMainWindow):
                 d.widget()._on_open(rec)                 # décodeurs reconstruits avec les nouvelles positions
             self.nav._draw()
             self.ctx.cursorMoved.emit(self.ctx.cursor)
+            self.save_view()                             # historique des recalages mémorisé
         else:
             try:
                 save_exp(rec)                            # pistes du groupe de référence décalées avec lui
@@ -1499,9 +1506,9 @@ class MainWindow(QMainWindow):
         if not self._confirm_group_move(keys):
             return
         rec = self.ctx.rec
-        self.ctx.sync.undo.append((rec.path, TS.snapshot(rec)))
-        TS.apply(rec, actions)
         names = ", ".join(a.key.partition(":")[2] for a in actions)
+        self.ctx.sync.push_undo(rec, f"{tr('Recalé')} : {names}")
+        TS.apply(rec, actions)
         self._commit_timing(keys, f"{tr('Recalé')} : {names}")
 
     def undo_sync(self):
@@ -1510,7 +1517,7 @@ class MainWindow(QMainWindow):
         undo = self.ctx.sync.undo
         if rec is None or not undo or not self._sync_writable():
             return
-        path, snap = undo[-1]
+        path, snap = undo[-1]["path"], undo[-1]["snap"]
         if path != rec.path:
             undo.clear()
             return
@@ -1518,9 +1525,9 @@ class MainWindow(QMainWindow):
         keys = TS.all_sources(rec)
         if not self._confirm_group_move(keys):
             return
-        undo.pop()
+        undo_label = undo.pop()["label"]
         TS.restore(rec, snap)
-        self._commit_timing(keys, tr("Dernier recalage annulé"))
+        self._commit_timing(keys, f"{tr('Dernier recalage annulé')} : {undo_label}")
 
     def reset_sync(self, keys, linked=True):
         """Sources remises à leur position d'origine (et leurs groupes liés si demandé)."""
@@ -1542,7 +1549,7 @@ class MainWindow(QMainWindow):
             return
         if not self._confirm_group_move(keys):
             return
-        self.ctx.sync.undo.append((rec.path, TS.snapshot(rec)))
+        self.ctx.sync.push_undo(rec, f"{tr('Position d’origine')} : " + ", ".join(k.partition(":")[2] for k in keys))
         for k in keys:
             TS.reset(rec, k)
         self._commit_timing(keys, f"{tr('Position d’origine')} : " + ", ".join(k.partition(":")[2] for k in keys))

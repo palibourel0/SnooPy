@@ -136,7 +136,12 @@ recalage* / *Revenir à l'origine*. Les repères sont mémorisés dans le `.pysl
 ```
 
 Anciennes paires `{"video": {"cam", "file", "v"}, "signal": {"group", "file", "i"}}` : converties
-à la lecture. Les pistes de scorage suivent le groupe de référence (le premier groupe
+à la lecture. Historique des recalages (30 derniers, pour *Annuler le dernier recalage* même après
+une relance) : clé `"sync_undo"` du `.pysleep`, `[{"label", "when", "snap"}]`, `snap` = état
+d'AVANT le recalage (`groups` : nom -> [TimeShift, TimeScale, TimeAnchor, ScaleGaps, {fichier:
+TimeShift}] ; `cameras` : nom -> [TimeShift, {fichier: [TimeShift, TimeScale]}] ; `gps` : nom ->
+[TimeShift, TimeScale, TimeAnchor]). Effacer le `.pysleep` perd l'historique, pas le recalage :
+*Revenir à l'origine* reste possible (heures d'origine dans le `.exp`). Les pistes de scorage suivent le groupe de référence (le premier groupe
 d'acquisition) ; recaler un autre groupe, une caméra ou une trace GPS ne les déplace pas. En rouge dans le navigateur :
 deux fichiers d'un même groupe (ou d'une même caméra) qui se superposent.
 

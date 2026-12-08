@@ -156,6 +156,43 @@ def test_undo_and_reset(tmp_path):
     assert g.scale == 1.0 and g.shift == 0.0 and g.anchor is None
 
 
+def test_reset_after_reload(tmp_path):
+    """Retour à l'origine après une relance : les heures d'origine sont dans le .exp."""
+    rec = _make(tmp_path)
+    orig = [(s.tstart, s.start_sample) for s in T.source(rec, "group:B")[1].segments]
+    mk = _markers(rec)
+    acts, _e = T.plan(rec, mk, "group:A", [T.Move("group:B", drift=True)])
+    T.apply(rec, acts)
+    save_exp(rec)
+    rec = load_exp(rec.path)                                   # « relance du logiciel »
+    acts, _e = T.plan(rec, mk, "group:A", [T.Move("group:B", "file")])
+    T.apply(rec, acts)                                         # + décalages fichier par fichier
+    save_exp(rec)
+    rec = load_exp(rec.path)
+    g = T.source(rec, "group:B")[1]
+    assert g.scale != 1.0 and g.shift != 0.0
+    T.reset(rec, "group:B")
+    save_exp(rec)
+    rec = load_exp(rec.path)                                   # nouvelle relance
+    g = T.source(rec, "group:B")[1]
+    assert g.scale == 1.0 and g.shift == 0.0 and g.anchor is None and g.fs == FS
+    assert all(s.shift == 0.0 for s in g.segments)
+    assert [(s.tstart, s.start_sample) for s in g.segments] == orig
+    assert _gap(rec, mk, "group:B") > 4                         # décalage d'origine retrouvé
+
+
+def test_snapshot_json_roundtrip(tmp_path):
+    """Historique des recalages gardé dans le .pysleep : l'état passe par du JSON."""
+    import json
+    rec = _make(tmp_path)
+    acts, _e = T.plan(rec, _markers(rec), "group:A", [T.Move("group:B", drift=True)])
+    T.apply(rec, acts)
+    snap = T.snapshot(rec)
+    back = T.snap_from_json(json.loads(json.dumps(T.snap_to_json(snap))))
+    assert back == snap
+    assert T.snap_from_json({"groups": {"B": "abîmé"}}) is None
+
+
 def test_gps_offset_and_drift(tmp_path):
     from snoopy.io.gps import GpsTrack
     rec = _make(tmp_path, ("A",))
