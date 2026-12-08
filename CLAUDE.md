@@ -283,9 +283,17 @@ mettre à jour. Quand il le demande :
   conventions que Signaux ▸ Accéléromètre (roll = atan2(ay, az), pitch = atan2(−ax, √(ay²+az²))) ; cap
   0–360° depuis le nord magnétique ; axes : voie + signe par axe, voies « … cal » proposées d'abord.
   Référence au curseur (moyenne ± 0,5 s) : « mise à plat » (défaut, cap réel gardé) ou « tout à zéro ».
-  Phase 1 : accéléromètre (+ magnétomètre), sans mémoire (calcul à la volée) ; à venir : gyroscope
-  (fusion, calcul de fond + cache), modèles 3D STL / OBJ. API ajoutée pour lui : `add_combine`,
-  `recording_state` (clé `plugin_state` du .pysleep), `save_view`, `channel(spec)`.
+  Phase 1 : accéléromètre (+ magnétomètre), sans mémoire (calcul à la volée). Modèles 3D STL (binaire
+  little endian ou texte) / OBJ : lus sans dépendance, simplifiés au-delà de 150 000 faces, rotations par
+  90° pour aligner sur les axes du logger ; chemin + rotation dans le .pysleep, dernier modèle proposé aux
+  autres enregistrements ; le fichier du modèle n'est jamais modifié. Phase 2 : gyroscope (case
+  « Gyroscope (fusion) », deviné d'après le nom) : filtre de Mahony (numba, sans cache disque de numba :
+  le nom du module change entre SnooPy et les tests), gains Réactif / Équilibré (défaut) / Lisse ; calculé
+  UNE fois sur tout l'enregistrement dans un fil de fond, quaternions int16 dans `app.cache_dir()` (clé :
+  .exp + date, voies, signes, gain) ; voies « imu3d.fused » ; biais du gyroscope = médiane des secondes
+  immobiles, le terme intégral corrige le reste. Sans gyroscope : calcul instantané (phase 1). API ajoutée
+  pour lui : `add_combine` (+ `index=True`), `recording_state` (clé `plugin_state` du .pysleep),
+  `save_view`, `channel(spec)`, `cache_dir`.
 - **Calibration IMU** (plugin `snoopy/plugins/imucalib/calib.py`, Outils ▸ Calibration IMU) : jamais
   de modification des données ; la calibration (.pscalib) crée des voies dérivées « … cal »
   (spec `imucal`). Deux méthodes seulement (accéléromètre / magnétomètre), gains toujours
