@@ -16,6 +16,7 @@ class ScoreComparePlugin(Plugin):
     name = "Scoring comparison"
     version = "1.0"
     author = "SnooPy"
+    requires = ("autoscore",)            # métriques et conversion en époques : autoscore.job
     description = ("Concordance de scorages avec un scorage de référence : matrices, sensibilité, "
                    "spécificité, kappa ; à la seconde ou par époque.")
     translations = {"en": {

@@ -15,8 +15,8 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpin
                                QListWidgetItem, QMessageBox, QProgressDialog, QSpinBox, QVBoxLayout)
 
 from .detect import REASONS, ArtefactParams, detect, write_csv
-from snoopy.scoring.tracks import Event, EventTrack, State
-from snoopy.gui.i18n import tr
+from snoopy.plugin import Event, EventTrack, State
+from snoopy.plugin import tr
 
 
 class _Worker(QThread):
@@ -252,7 +252,7 @@ class ArtefactDialog(QDialog):
         if out is None:
             return                                     # annulé
         win, F, R, ev = out
-        from snoopy.io.exp import new_event_track
+        from snoopy.plugin import new_event_track
         rec = self.rec
         base = self.name.text().strip() or "Artefacts"
         states = [State(c, lab, "", col, desc) for c, lab, _sh, col, desc, _sc in REASONS]

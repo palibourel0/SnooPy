@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QTableWidgetItem, QVBoxLayout)
 
 from .project import POINT, STATE, TIME_REFS, TimeMapper, behavior_states, default_ref, read_boris, split_events
-from snoopy.gui.i18n import tr
-from snoopy.gui.theme import css
+from snoopy.plugin import tr
+from snoopy.plugin import css
 
 
 def _dt(rec, r):
@@ -190,12 +190,12 @@ class ImportBorisDialog(QDialog):
 
 def save_ethogram_presets(project, name):
     """Éthogramme -> préréglages d'états (événements : comportements State ; marqueurs : Point)."""
-    from snoopy.gui.presets import save_preset, states_to_data
+    from snoopy.plugin import save_states_preset
     saved = []
     for kind, bkind in (("Event", STATE), ("Marker", POINT)):
         st = behavior_states(project, bkind)
         if st:
-            save_preset(kind, name, states_to_data(st))
+            save_states_preset(kind, name, st)
             saved.append(kind)
     return saved
 

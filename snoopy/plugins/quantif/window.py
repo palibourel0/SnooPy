@@ -24,10 +24,10 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
                                QVBoxLayout, QWidget)
 
 from .stats import PARAMS, SCOPE_PARAMS, QuantSettings, analyse, default_settings, export
-from snoopy.scoring.tracks import EpochTrack
+from snoopy.plugin import EpochTrack
 from . import plots as QP
-from snoopy.gui.i18n import tr
-from snoopy.gui.theme import css, ink
+from snoopy.plugin import tr
+from snoopy.plugin import css, ink
 
 BIN_CHOICES = [(900, "15 min"), (1800, "30 min"), (3600, "1 h"), (7200, "2 h"), (3 * 3600, "3 h"),
                (6 * 3600, "6 h"), (12 * 3600, "12 h")]
@@ -36,7 +36,7 @@ GROUP_COLORS = ["#7aa2f7", "#f7768e", "#9ece6a", "#e0af68", "#bb9af7", "#2ac3de"
 
 def load_with_tracks(path):
     """Ouvre un enregistrement avec ses pistes (dossier Events/ à côté du fichier)."""
-    from snoopy.io import open_recording
+    from snoopy.plugin import open_recording
     return open_recording(path)
 
 
@@ -268,7 +268,7 @@ class QuantWindow(QMainWindow):
     def export_dialog(self):
         if self.res is None:
             return
-        from snoopy.gui.presets import current_rec_dir
+        from snoopy.plugin import recording_dir as current_rec_dir
         d = QFileDialog.getExistingDirectory(self, tr("Dossier d'export"), current_rec_dir(
             os.path.dirname(self.subjects[0]["path"]) if self.subjects else ""))
         if not d:

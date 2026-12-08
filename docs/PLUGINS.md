@@ -225,10 +225,26 @@ Chaque action reçoit `app` (`snoopy.plugin.PluginAPI`) :
 | `app.message(texte)` | message dans la barre d'état |
 | `app.tr(texte)` | traduction (§ 8) |
 
-Fonctions du module : `tr(texte)`, `css(style)` (feuille de style adaptée au thème clair
-ou sombre), `stage_states(libellés)` (états d'un hypnogramme à partir de libellés de stades
-« W », « N2 », « R »…), `wall_seconds(rec, datetime)` (heure murale -> secondes depuis le
-début de l'enregistrement) ; classes `Plugin`, `Menu`, `Panel`, `State`.
+`app.new_lane(spec, after=None, nom=None)` ajoute à l'affichage une voie dérivée décrite
+par `spec` (voir `add_process`).
+
+### Fonctions et classes du module `snoopy.plugin`
+
+Tout ce dont un plugin a besoin est importé de `snoopy.plugin` (et rien d'autre de SnooPy) :
+
+| Domaine | Noms |
+|---|---|
+| Base | `Plugin`, `Menu`, `Panel`, `PluginAPI`, `API_VERSION`, `tr` |
+| Pistes | `State`, `Event`, `EventTrack`, `EpochTrack`, `MarkerTrack`, `new_event_track(rec, nom, états)`, `new_marker_track(rec, nom, états)`, `new_epoch_track(rec, nom, états, epoch=30)`, `unique_track_name(rec, nom)`, `save_tracks(rec)`, `save_states_preset(type, nom, états)` |
+| Stades | `stage_states(libellés)` (états d'un hypnogramme d'après « W », « N2 », « R »…), `STAGE_ORDER`, `STAGE_COLORS`, `UNSCORED` |
+| Temps | `wall_seconds(rec, datetime)` (heure murale -> s depuis le début), `fmt_clock(rec.start, t)`, `fmt_duration(s)` |
+| Fichiers | `open_recording(chemin)` (lecture d'un autre .exp / .edf), `recording_dir()` (dossier du .exp ouvert, pour les exports), `unique_path(chemin)` (jamais d'écrasement), `write_xlsx(chemin, feuilles)` |
+| Voies | `channel_key(voie)`, `base_channel_names(voie)`, `acquisition_range(voie)`, `parse_unit(unité)`, `frequency_bands()`, `new_lane(ctx, spec, after, nom)` |
+| Interface | `css(style)`, `ink(couleur)` (adaptées au thème clair / sombre), `colormap(nom)` |
+
+Un test de SnooPy (`tests/test_plugin_api.py`) vérifie que les plugins fournis (hors plugins
+« du cœur ») n'importent rien d'autre : ces noms ne changent pas sans changer
+`API_VERSION`.
 
 ---
 
@@ -345,12 +361,44 @@ On peut écrire les libellés en anglais et fournir le français dans `"fr"`.
 
 ---
 
-## 10. Distribuer un plugin
+## 10. Développer et distribuer hors de SnooPy
 
-- **Le plus simple** : un `.zip` du dossier du plugin ; l'utilisateur le décompresse dans
-  `%APPDATA%\SnooPy\plugins\` et relance SnooPy.
-- **Paquet Python** (pip), pour une installation dans l'environnement de SnooPy : déclarer
-  la classe dans le groupe d'entry points `snoopy.plugins` :
+### Où vivent les plugins
+
+- **Dans SnooPy** (`snoopy/plugins/`, liste `BUILTIN`, inclus dans `SnooPy.exe`) : les plugins
+  utiles à tous. Certains sont « du cœur » (scorage automatique et non supervisé,
+  micro-éveils, import Phynitty / TDR, GPS, spectres par état, génération de vidéo) : ils
+  réutilisent la chaîne de calcul interne et restent dans SnooPy.
+- **Dans le dépôt des plugins** (https://github.com/palibourel0/snoopy.plugin) : les plugins
+  en développement, propres à un projet ou à un laboratoire. Un dossier par plugin, avec ses
+  tests. Un plugin mûr et utile à tous peut entrer dans SnooPy : on déplace son dossier dans
+  `snoopy/plugins/` et on l'ajoute à `BUILTIN`.
+- **Dans un dépôt privé** : les plugins qui ne doivent pas être publiés, même organisation.
+
+### Développer
+
+Le dépôt des plugins se place à côté de SnooPy (`D:\Python\SnooPy` et
+`D:\Python\snoopy.plugin`), avec l'environnement `pysleep` :
+
+```powershell
+$env:SNOOPY_PLUGIN_PATH = "D:\Python\snoopy.plugin"; python -m snoopy     # depuis D:\Python\SnooPy
+python -m pytest D:\Python\snoopy.plugin                                # tests des plugins
+```
+
+SnooPy charge alors les plugins directement depuis le dépôt : une modification prend
+effet au prochain démarrage, sans rien copier. Les tests trouvent SnooPy dans le dossier
+voisin `../SnooPy` (ou dans le dossier donné par la variable `SNOOPY_SRC`).
+
+### Distribuer
+
+- **Outils ▸ Plugins… ▸ Installer un plugin (.zip)…** : un `.zip` d'un plugin (son dossier
+  ou son fichier `.py`) ou l'archive d'un dépôt entier (GitHub ▸ Code ▸ Download ZIP : on
+  choisit le plugin, ou tous). Ils sont copiés dans `%APPDATA%\SnooPy\plugins\` ; une version
+  déjà installée est gardée dans `%APPDATA%\SnooPy\plugins_backup\`. Prend effet au prochain
+  démarrage, y compris avec `SnooPy.exe`.
+- À la main : décompresser dans `%APPDATA%\SnooPy\plugins\`.
+- **Paquet Python** (pip), pour ceux qui lancent SnooPy depuis Python : déclarer la classe
+  dans le groupe d'entry points `snoopy.plugins` :
 
   ```toml
   # pyproject.toml
@@ -358,9 +406,12 @@ On peut écrire les libellés en anglais et fournir le français dans `"fr"`.
   spindles = "snoopy_spindles:SpindlePlugin"
   ```
 
-Indiquer dans le README la version de l'API (`api = 1`) et celle de SnooPy testée.
+**Bibliothèques** : `SnooPy.exe` contient numpy, scipy, scikit-learn, umap-learn, PySide6,
+pyqtgraph, h5py. Un plugin qui a besoin d'une autre bibliothèque (torch, opencv…) ne
+fonctionne qu'avec SnooPy lancé depuis Python où elle est installée, ou après l'ajout de
+cette bibliothèque à la version autonome.
 
----
+Indiquer dans le README du plugin la version de l'API (`api = 1`) et celle de SnooPy testée.
 
 ## 11. Versions de l'API
 

@@ -10,9 +10,9 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog
                                QLineEdit, QMessageBox, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from .csvrows import behaviors, import_rows, merge_boris_csv, read_boris_csv
-from snoopy.scoring.tracks import EventTrack, MarkerTrack
-from snoopy.gui.i18n import tr
-from snoopy.gui.theme import css
+from snoopy.plugin import EventTrack, MarkerTrack
+from snoopy.plugin import tr
+from snoopy.plugin import css
 
 
 class BorisCsvDialog(QDialog):
@@ -105,7 +105,7 @@ class BorisCsvDialog(QDialog):
         self.resize(760, 520)
 
     def _ok(self):
-        from snoopy.io.exp import new_event_track, new_marker_track
+        from snoopy.plugin import new_event_track, new_marker_track
         keep = {(self.bs[i][0], self.bs[i][1]) for i in range(self.table.rowCount())
                 if self.table.item(i, 0).checkState() == Qt.Checked}
         rec, sc = self.rec, self.sc
