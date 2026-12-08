@@ -1,445 +1,437 @@
-# Écrire un plugin SnooPy
+# Writing a SnooPy plugin
 
-SnooPy est une **plateforme de visualisation** : un cœur (ouvrir un enregistrement,
-afficher signaux, vidéos, GPS et pistes de scorage, naviguer, scorer à la main) et des
-**plugins** qui ajoutent des formats, des traitements, des analyses et des outils.
+SnooPy is a **viewing platform**: a core (open a recording, show signals, videos, GPS and
+scoring tracks, navigate, score by hand) and **plugins** that add formats, processing,
+analyses and tools.
 
-Ce guide s'adresse à toute personne qui veut écrire son propre plugin. Il suffit de
-connaître Python et numpy ; Qt (PySide6) n'est nécessaire que pour les fenêtres.
+This guide is for anyone who wants to write their own plugin. Python and numpy are enough;
+Qt (PySide6) is only needed for windows.
 
-- API publique : `snoopy/plugin.py` (**le seul module de SnooPy qu'un plugin importe**)
-- Plugin modèle, à copier : `docs/plugin_template/`
-- Exemples réels : `snoopy/plugins/` — `yousleep` (import simple), `boris` (deux imports),
-  `phynitty` (création d'un `.exp`), `gps` (menu propre + panneau carte), `artefacts`
-  (outil qui crée une piste d'événements), `quantif` et `statespectrum` (analyses),
-  `microarousal` (outil qui dépend d'un autre plugin : `requires`)
-- Version actuelle de l'API : **1**
+- Public API: `snoopy/plugin.py` (**the only SnooPy module a plugin imports**)
+- Template plugin, to copy: `docs/plugin_template/`
+- Real examples: `snoopy/plugins/` — `yousleep` (simple import), `boris` (two imports),
+  `phynitty` (creating an `.exp`), `gps` (own menu + map panel), `artefacts` (tool that creates
+  an event track), `quantif` and `statespectrum` (analyses), `microarousal` (tool that depends on
+  another plugin: `requires`), `imu3d` (panel + multi-input channels + background computation)
+- Current API version: **1**
 
 ---
 
-## 1. Démarrage rapide
+## 1. Quick start
 
-1. Copier le dossier `docs/plugin_template` dans le dossier des plugins de l'utilisateur :
-   `%APPDATA%\SnooPy\plugins\` (sous Windows ; **Outils ▸ Plugins… ▸ Ouvrir le dossier des
-   plugins** l'ouvre et le crée au besoin).
-2. Le renommer, par exemple `mon_plugin`, puis dans `__init__.py` changer `id`, `name`,
-   `author`, `description`.
-3. Relancer SnooPy. Le plugin apparaît dans **Outils ▸ Plugins…**, avec son état
-   (actif / désactivé / erreur) et, en cas d'erreur, le message complet. Sa colonne *Type*
-   (import, export, traitement de voie, analyse, outil, menu, panneau, lecteur) est déduite
-   de ce que `activate` enregistre (`snoopy.plugin.KINDS`) : rien à déclarer.
+1. Copy the `docs/plugin_template` folder into the user's plugin folder:
+   `%APPDATA%\SnooPy\plugins\` (on Windows; **Tools ▸ Plugins… ▸ Open the plugin folder**
+   opens it and creates it if needed).
+2. Rename it, e.g. `my_plugin`, then in `__init__.py` change `id`, `name`, `author`,
+   `description`.
+3. Restart SnooPy. The plugin appears in **Tools ▸ Plugins…**, with its state (enabled /
+   disabled / error) and, on error, the full message. Its *Type* column (import, export, channel
+   processing, analysis, tool, menu, panel, reader) is deduced from what `activate` registers
+   (`snoopy.plugin.KINDS`): nothing to declare.
 
-Pendant le développement, plutôt que de copier le dossier à chaque modification, on peut
-pointer SnooPy vers le dossier de travail avec la variable d'environnement
-`SNOOPY_PLUGIN_PATH` (plusieurs dossiers séparés par `;`), puis relancer SnooPy :
+During development, rather than copying the folder after each change, point SnooPy to the
+working folder with the `SNOOPY_PLUGIN_PATH` environment variable (several folders separated
+by `;`), then restart SnooPy:
 
 ```powershell
-$env:SNOOPY_PLUGIN_PATH = "D:\dev\mes_plugins"; python -m snoopy
+$env:SNOOPY_PLUGIN_PATH = "D:\dev\my_plugins"; python -m snoopy
 ```
 
-La version autonome (`SnooPy.exe`) charge aussi les plugins du dossier de l'utilisateur.
-Ils peuvent utiliser les bibliothèques incluses : **numpy, scipy, scikit-learn, PySide6,
-pyqtgraph, h5py**. Une autre bibliothèque nécessite de lancer SnooPy depuis Python
-(environnement `pysleep`) où elle est installée.
+The standalone version (`SnooPy.exe`) also loads the plugins of the user folder. They can use
+the bundled libraries: **numpy, scipy, scikit-learn, umap-learn, numba, PySide6, pyqtgraph,
+PyOpenGL, h5py**. Another library requires running SnooPy from Python (environment `pysleep`)
+where it is installed.
 
 ---
 
-## 2. Structure d'un plugin
+## 2. Structure of a plugin
 
-Un plugin est **un fichier `.py`** (petit plugin) ou **un dossier avec `__init__.py`**
-(recommandé). Organisation conseillée :
+A plugin is **a `.py` file** (small plugin) or **a folder with `__init__.py`** (recommended).
+Suggested layout:
 
 ```
-mon_plugin/
-    __init__.py      la classe Plugin : métadonnées + activate() (déclarations seulement)
-    compute.py       les calculs, SANS interface (numpy/scipy) : testables seuls
-    dialog.py        les fenêtres (PySide6), importées seulement quand on en a besoin
-    tests/           tests pytest des calculs (facultatif, recommandé)
-    README.md        ce que fait le plugin, ses réglages, ses références
+my_plugin/
+    __init__.py      the Plugin class: metadata + activate() (declarations only)
+    compute.py       the computations, WITHOUT GUI (numpy/scipy): testable on their own
+    dialog.py        the windows (PySide6), imported only when needed
+    tests/           pytest tests of the computations (optional, recommended)
+    README.md        what the plugin does, its settings, its references
 ```
 
-Séparer calcul et interface : le calcul se teste sans ouvrir SnooPy et peut servir dans
-un script (traitement d'un dossier entier). Dans un dossier, les imports relatifs
-fonctionnent (`from .compute import detect`).
+Separate computation and GUI: the computation is tested without opening SnooPy and can be used
+in a script (processing a whole folder). In a folder, relative imports work
+(`from .compute import detect`).
 
-### La classe Plugin
+### The Plugin class
 
 ```python
 from snoopy.plugin import Menu, Plugin
 
 class SpindlePlugin(Plugin):
-    id = "spindles"                  # unique, minuscules, sans espace ; ne plus le changer
-    name = "Spindle detection"       # nom affiché
+    id = "spindles"                  # unique, lowercase, no space; never change it afterwards
+    name = "Spindle detection"       # displayed name
     version = "1.0"
-    author = "Nom, laboratoire"
-    description = "Détecte les fuseaux du sommeil sur une voie EEG."
-    api = 1                          # version de l'API pour laquelle il est écrit
-    requires = ()                    # id des plugins nécessaires, ex. ("autoscore",)
-    translations = {"en": {"Détection des fuseaux…": "Spindle detection…"}}
+    author = "Name, lab"
+    description = "Detects sleep spindles on an EEG channel."
+    api = 1                          # API version it is written for
+    requires = ()                    # ids of required plugins, e.g. ("autoscore",)
+    translations = {"fr": {"Spindle detection…": "Détection des fuseaux…"}}
 
     def activate(self, app):
-        app.add_action(Menu.TOOLS, "Détection des fuseaux…", self.run, needs="recording")
+        app.add_action(Menu.TOOLS, "Spindle detection…", self.run, needs="recording")
 
     def run(self, app):
-        from .dialog import SpindleDialog       # import tardif : démarrage rapide
+        from .dialog import SpindleDialog       # late import: fast start-up
         SpindleDialog(app).exec()
 ```
 
-- `activate(app)` est appelé **une fois**, au démarrage. Il ne fait que **déclarer** ce que
-  le plugin apporte (menus, traitements, panneaux, formats) : aucun calcul, aucune fenêtre.
-- Les actions reçoivent `app` (voir § 4) : `def run(self, app)`.
-- Un fichier peut contenir plusieurs classes `Plugin` ; toutes sont chargées.
-- `requires` : si un plugin nécessaire est absent, désactivé ou en erreur, celui-ci n'est
-  pas activé (message dans Outils ▸ Plugins). Il peut alors importer les modules de l'autre
-  (`from snoopy.plugins.autoscore import job`, ou `snoopy_user_plugins.<nom>` pour un
-  plugin de l'utilisateur).
+- `activate(app)` is called **once**, at start-up. It only **declares** what the plugin brings
+  (menus, processing, panels, formats): no computation, no window.
+- Actions receive `app` (see § 4): `def run(self, app)`.
+- A file may contain several `Plugin` classes; all are loaded.
+- `requires`: if a required plugin is missing, disabled or in error, this one is not activated
+  (message in Tools ▸ Plugins). It may then import the other's modules
+  (`from snoopy.plugins.autoscore import job`, or `snoopy_user_plugins.<name>` for a user plugin).
 
 ---
 
-## 3. Les niveaux de branchement
+## 3. Hook levels
 
-Un plugin se branche à un ou plusieurs niveaux. Un même plugin peut en combiner plusieurs
-(ex. GPS : lecteur + panneau carte + menu ; calibration IMU : outil + traitement de voie).
+A plugin hooks in at one or more levels. One plugin can combine several (e.g. GPS: reader + map
+panel + menu; IMU calibration: tool + channel processing).
 
-| Niveau | Déclaration | Où ça apparaît | Exemples |
+| Level | Declaration | Where it appears | Examples |
 |---|---|---|---|
-| **Lecteur d'enregistrement** | `app.add_reader(".ext", ouvrir, "Libellé")` | Fichier ▸ Ouvrir | EDF, autres formats d'acquisition |
-| **Création / conversion** | `app.add_action(Menu.FILE_IMPORT, …)` | menu Fichier | import Phynitty, conversion d'anciens fichiers |
-| **Import de pistes** | `app.add_action(Menu.TRACK_IMPORT, …)` | Scorage ▸ Importer | YouSleep, SleepWorks, BORIS |
-| **Export de pistes** | `app.add_action(Menu.TRACK_EXPORT, …)` | Scorage ▸ Exporter | CSV, formats d'autres logiciels |
-| **Traitement de voie** | `app.add_process(op, f)` + action `Menu.SIGNALS` | menu Signaux | filtres, enveloppes, angles |
-| **Voie à plusieurs entrées** | `app.add_combine(op, f)` + `app.new_lane(spec)` | voies affichées | angles d'une centrale inertielle (imu3d) |
-| **Analyse** | `app.add_action(Menu.ANALYSIS, …)` | menu Analyse | quantification, spectres par état, SWA |
-| **Outil** | `app.add_action(Menu.TOOLS, …)` | menu Outils | détections, scorage automatique, calibration |
-| **Panneau** | `app.add_panel(Classe)` | fenêtre ancrable (menu Vue) | carte GPS, vidéo, spectre |
-| **Menu propre** | `app.add_menu("Titre", remplir)` | menu principal, avant Outils | GPS (une entrée par trace) |
+| **Recording reader** | `app.add_reader(".ext", open, "Label")` | File ▸ Open | EDF, other acquisition formats |
+| **Creation / conversion** | `app.add_action(Menu.FILE_IMPORT, …)` | File menu | Phynitty import, conversion of old files |
+| **Track import** | `app.add_action(Menu.TRACK_IMPORT, …)` | Scoring ▸ Import | YouSleep, SleepWorks, BORIS |
+| **Track export** | `app.add_action(Menu.TRACK_EXPORT, …)` | Scoring ▸ Export | CSV, other software formats |
+| **Channel processing** | `app.add_process(op, f)` + action `Menu.SIGNALS` | Signals menu | filters, envelopes, angles |
+| **Multi-input channel** | `app.add_combine(op, f)` + `app.new_lane(spec)` | displayed channels | angles of an inertial unit (imu3d) |
+| **Analysis** | `app.add_action(Menu.ANALYSIS, …)` | Analysis menu | quantification, state spectra, SWA |
+| **Tool** | `app.add_action(Menu.TOOLS, …)` | Tools menu | detections, automatic scoring, calibration |
+| **Panel** | `app.add_panel(Class)` | dockable window (View menu) | GPS map, video, spectrum, 3D orientation |
+| **Own menu** | `app.add_menu("Title", fill)` | main menu, before Tools | GPS (one entry per track) |
 
-### add_action — une entrée de menu
+### add_action — a menu entry
 
 ```python
-app.add_action(Menu.TOOLS, "Mon outil…", callback, needs="recording", shortcut="Ctrl+Alt+M",
-               tooltip="Ce que fait l'outil")
+app.add_action(Menu.TOOLS, "My tool…", callback, needs="recording", shortcut="Ctrl+Alt+M",
+               tooltip="What the tool does")
 ```
 
-`needs` grise l'entrée tant que la condition n'est pas remplie :
-`None` (toujours active), `"recording"` (un enregistrement ouvert), `"tracks"` (au moins une
-piste de scorage), `"selection"` (des voies sélectionnées), `"videos"` (des vidéos).
-Libellés : terminer par « … » quand l'action ouvre une fenêtre.
+`needs` greys the entry out until the condition holds: `None` (always enabled), `"recording"`
+(a recording is open), `"tracks"` (at least one scoring track), `"selection"` (channels
+selected), `"videos"` (videos). Labels: end with "…" when the action opens a window.
 
-### add_process — un traitement de voie (voie dérivée)
+### add_process — a channel processing (derived channel)
 
-Une voie dérivée n'est **jamais écrite sur le disque** : elle est recalculée à la volée sur
-la portion affichée. SnooPy mémorise seulement sa description (dans l'affichage et les
-layouts), par exemple `{"op": "spindles.sigma_env", "p": {"win": 0.5}, "args": [voie]}`.
+A derived channel is **never written to disk**: it is recomputed on the fly on the displayed
+portion. SnooPy only stores its description (in the display and layouts), for example
+`{"op": "spindles.sigma_env", "p": {"win": 0.5}, "args": [channel]}`.
 
 ```python
-def sigma_envelope(x, fs, win=0.5):          # fonction pure : x (float), fs (Hz), paramètres
-    ...                                       # renvoie un tableau de MÊME longueur que x
+def sigma_envelope(x, fs, win=0.5):          # pure function: x (float), fs (Hz), parameters
+    ...                                       # returns an array of the SAME length as x
     return y
 
 app.add_process("spindles.sigma_env", sigma_envelope,
-                label=lambda p: f"σ env {p.get('win', 0.5):g}s",       # texte affiché sur la voie
-                pad=lambda p, fs: int(2 * fs))   # marge (échantillons) lue de chaque côté
-app.add_action(Menu.SIGNALS, "Enveloppe sigma", lambda app: app.apply_process(
+                label=lambda p: f"σ env {p.get('win', 0.5):g}s",       # text shown on the channel
+                pad=lambda p, fs: int(2 * fs))   # margin (samples) read on each side
+app.add_action(Menu.SIGNALS, "Sigma envelope", lambda app: app.apply_process(
                app.selected, "spindles.sigma_env", win=0.5), needs="selection")
 ```
 
-- **Nom de l'opération préfixé par l'`id` du plugin** (`spindles.…`) : pas de collision.
-- `pad` : marge nécessaire pour que le résultat soit juste au bord de la fenêtre
-  (filtres : quelques périodes de la fréquence de coupure ; moyenne glissante : la moitié
-  de la fenêtre).
-- La fonction doit être **rapide** : elle est appelée à chaque déplacement de la vue.
-  Un calcul long (sur tout l'enregistrement) relève d'un outil, pas d'un traitement de voie.
-- Les paramètres doivent être des valeurs JSON simples (nombres, textes, listes).
+- **Operation name prefixed by the plugin `id`** (`spindles.…`): no collision.
+- `pad`: margin needed for the result to be correct at the window edge (filters: a few periods
+  of the cut-off frequency; moving mean: half the window).
+- The function must be **fast**: it is called at each view move. A long computation (over the
+  whole recording) belongs to a tool, not to a channel processing.
+- Parameters must be plain JSON values (numbers, strings, lists).
 
-### add_combine — une voie calculée à partir de plusieurs voies
+### add_combine — a channel computed from several channels
 
-Comme `add_process`, mais avec plusieurs entrées (même fréquence : les plus lentes sont
-rééchantillonnées) et sans marge : chaque échantillon ne dépend que des entrées au même instant.
+Like `add_process`, but with several inputs (same rate: slower ones are resampled) and no
+margin: each sample depends only on the inputs at the same instant.
 
 ```python
-def angle(ys, fs, out="roll", **p):          # ys : liste des voies d'entrée (même longueur)
+def angle(ys, fs, out="roll", **p):          # ys: list of input channels (same length)
     return np.degrees(np.arctan2(ys[1], ys[2]))
 
-app.add_combine("imu3d.angle", angle, label=lambda p, noms: p.get("name", "angle"), unit="°")
-app.new_lane({"op": "imu3d.angle", "args": [spec_x, spec_y, spec_z], "p": {"out": "roll"}}, nom="Roll")
+app.add_combine("imu3d.angle", angle, label=lambda p, names: p.get("name", "angle"), unit="°")
+app.new_lane({"op": "imu3d.angle", "args": [spec_x, spec_y, spec_z], "p": {"out": "roll"}}, name="Roll")
 ```
 
-`unit` : texte, ou `unit(p, unité commune des entrées)`. Pour lire une voie (brute ou
-dérivée, par ex. « AccX cal ») : `ch = app.channel(spec)`, puis `ch.read(s0, s1)`, `ch.fs`.
+`unit`: text, or `unit(p, common unit of the inputs)`. To read a channel (raw or derived, e.g.
+"AccX cal"): `ch = app.channel(spec)`, then `ch.read(s0, s1)`, `ch.fs`.
 
-`index=True` : la fonction reçoit aussi `s0` (premier échantillon lu) et `step` (pas de
-décimation de l'affichage), pour lire un résultat **précalculé** au bon endroit — par ex.
-l'orientation calculée une fois sur tout l'enregistrement par un fil de fond (imu3d).
+`index=True`: the function also receives `s0` (first sample read) and `step` (decimation step of
+the display), to read a **precomputed** result at the right place — e.g. the orientation computed
+once over the whole recording by a background thread (imu3d).
 
-### Cache du plugin
+### Plugin cache
 
-`app.cache_dir()` : dossier propre au plugin sur ce poste
-(`%LOCALAPPDATA%\PySleep\cache\plugins\<id>`), créé au besoin. Pour les résultats longs à
-recalculer ; jamais dans les dossiers de données de l'utilisateur.
+`app.cache_dir()`: a folder of the plugin on this computer
+(`%LOCALAPPDATA%\PySleep\cache\plugins\<id>`), created if needed. For results that take long to
+recompute; never in the user's data folders.
 
-### Réglages par enregistrement
+### Per-recording settings
 
-`app.recording_state()` : un dict propre au plugin **pour l'enregistrement ouvert**, gardé dans
-le `.pysleep` avec l'affichage (vide pour un nouvel enregistrement, rechargé avant
-`recordingOpened`). Valeurs JSON simples. `app.save_view()` l'enregistre tout de suite.
-Pour des préférences générales (toutes les données) : `app.settings` (QSettings).
+`app.recording_state()`: a dict of the plugin **for the open recording**, kept in the `.pysleep`
+with the display (empty for a new recording, reloaded before `recordingOpened`). Plain JSON
+values. `app.save_view()` saves it right away. For general preferences (all data):
+`app.settings` (QSettings).
 
-### add_reader — un format d'enregistrement
+### add_reader — a recording format
 
 ```python
-app.add_reader([".abc"], open_abc, "Format ABC")
+app.add_reader([".abc"], open_abc, "ABC format")
 ```
 
-`open_abc(path)` renvoie un objet `Recording` (voir `snoopy/io/base.py` et l'exemple
-`snoopy/io/edf.py`). Les extensions déjà prises en charge (`.exp`, `.edf`) sont refusées.
-Pour un format qu'on veut **convertir** une fois pour toutes en `.exp` (et garder ses
-pistes, vidéos…), préférer une action `Menu.FILE_IMPORT` qui écrit un `.exp`.
+`open_abc(path)` returns a `Recording` object (see `snoopy/io/base.py` and the example
+`snoopy/io/edf.py`). Extensions already supported (`.exp`, `.edf`) are refused. For a format to
+**convert** once and for all into an `.exp` (keeping its tracks, videos…), prefer a
+`Menu.FILE_IMPORT` action that writes an `.exp`.
 
-### add_menu — un menu principal propre au plugin
+### add_menu — a main menu of the plugin
 
-Pour une modalité ou un domaine qui a plusieurs commandes, dont certaines dépendent de
-l'enregistrement ouvert (ex. le menu GPS : importer, puis un sous-menu par trace).
+For a modality or a domain with several commands, some depending on the open recording (e.g. the
+GPS menu: import, then one sub-menu per track).
 
 ```python
 app.add_menu("GPS", self.fill_menu)
 
-def fill_menu(self, app, m):           # appelé à chaque ouverture ; m : QMenu vidé
-    a = m.addAction(tr("Importer une trace GPS (CSV)…"), lambda: self.import_gps(app))
+def fill_menu(self, app, m):           # called at each opening; m: emptied QMenu
+    a = m.addAction(tr("Import a GPS track (CSV)…"), lambda: self.import_gps(app))
     a.setEnabled(app.rec is not None)
     for g in (app.rec.gps if app.rec else []):
-        m.addMenu(g.name).addAction(tr("Retirer…"), lambda g=g: self.remove(app, g))
+        m.addMenu(g.name).addAction(tr("Remove…"), lambda g=g: self.remove(app, g))
 ```
 
-À réserver aux vrais besoins : une seule commande va dans un emplacement existant
-(`add_action`).
+Keep it for real needs: a single command goes to an existing place (`add_action`).
 
-### add_panel — une fenêtre ancrable
+### add_panel — a dockable window
 
 ```python
 from snoopy.plugin import Panel
 
-class MonPanneau(Panel):
-    title = "Mon panneau"
+class MyPanel(Panel):
+    title = "My panel"
     area = "right"                 # left | right | bottom | float
     visible_by_default = False
 
     def __init__(self, ctx, parent=None):
         super().__init__(ctx, parent)
-        ctx.viewChanged.connect(self.on_view)       # s'abonner au bus (§ 5)
+        ctx.viewChanged.connect(self.on_view)       # subscribe to the bus (§ 5)
 
     def on_view(self, t0, t1):
         ...
 ```
 
-Le panneau peut être déplacé, détaché, masqué (menu Vue) ; sa position est mémorisée.
+The panel can be moved, detached, hidden (View menu); its position is remembered.
 
 ---
 
-## 4. L'objet `app`
+## 4. The `app` object
 
-Chaque action reçoit `app` (`snoopy.plugin.PluginAPI`) :
+Each action receives `app` (`snoopy.plugin.PluginAPI`):
 
-| Membre | Rôle |
+| Member | Role |
 |---|---|
-| `app.rec` | enregistrement ouvert (`Recording`) ou `None` |
-| `app.scoring.tracks` | pistes de scorage (hypnogrammes, événements, marqueurs) |
-| `app.selected` | voies sélectionnées dans la vue des signaux |
-| `app.view` | `(t0, t1)` fenêtre affichée, en s depuis le début |
-| `app.window` | fenêtre principale : parent des dialogues |
-| `app.ctx` | bus de l'application (§ 5) |
-| `app.settings` | réglages du plugin gardés d'une séance à l'autre : `value(clé, défaut, type=float)`, `setValue(clé, v)` |
-| `app.apply_process(voies, op, **p)` | applique un traitement de voie |
-| `app.new_event_track(nom, états)` | crée une **nouvelle** piste d'événements (§ 6) |
-| `app.tracks_changed(piste)` | signale une piste ajoutée / modifiée ; elle devient active |
-| `app.recording_changed()` | signale une autre modification de l'enregistrement (trace GPS, vidéo…) : réaffichage, .exp à réenregistrer |
-| `app.panel("NomDeClasse", show=True)` | le panneau (widget) d'un plugin, affiché au premier plan |
-| `app.save_current()` | enregistre le scorage (après confirmation) et l'affichage ; `False` si annulé — avant de réécrire un `.exp` |
-| `app.open_recording(chemin, ask_save=True)` | ouvre un enregistrement (par ex. celui qu'un import vient de créer) |
-| `app.message(texte)` | message dans la barre d'état |
-| `app.tr(texte)` | traduction (§ 8) |
+| `app.rec` | open recording (`Recording`) or `None` |
+| `app.scoring.tracks` | scoring tracks (hypnograms, events, markers) |
+| `app.selected` | channels selected in the signal view |
+| `app.view` | `(t0, t1)` displayed window, in s from the start |
+| `app.window` | main window: parent of dialogs |
+| `app.ctx` | application bus (§ 5) |
+| `app.settings` | plugin settings kept between sessions: `value(key, default, type=float)`, `setValue(key, v)` |
+| `app.apply_process(channels, op, **p)` | applies a channel processing |
+| `app.new_event_track(name, states)` | creates a **new** event track (§ 6) |
+| `app.tracks_changed(track)` | reports a track added / modified; it becomes active |
+| `app.recording_changed()` | reports another change of the recording (GPS track, video…): redisplay, .exp to save again |
+| `app.panel("ClassName", show=True)` | a plugin's panel (widget), brought to the front |
+| `app.save_current()` | saves the scoring (after confirmation) and the display; `False` if cancelled — before rewriting an `.exp` |
+| `app.open_recording(path, ask_save=True)` | opens a recording (e.g. the one an import just created) |
+| `app.message(text)` | message in the status bar |
+| `app.tr(text)` | translation (§ 8) |
 
-`app.new_lane(spec, after=None, nom=None)` ajoute à l'affichage une voie dérivée décrite
-par `spec` (voir `add_process`).
+`app.new_lane(spec, after=None, name=None)` adds to the display a derived channel described by
+`spec` (see `add_process`).
 
-### Fonctions et classes du module `snoopy.plugin`
+### Functions and classes of the `snoopy.plugin` module
 
-Tout ce dont un plugin a besoin est importé de `snoopy.plugin` (et rien d'autre de SnooPy) :
+Everything a plugin needs is imported from `snoopy.plugin` (and nothing else from SnooPy):
 
-| Domaine | Noms |
+| Domain | Names |
 |---|---|
 | Base | `Plugin`, `Menu`, `Panel`, `PluginAPI`, `API_VERSION`, `tr` |
-| Pistes | `State`, `Event`, `EventTrack`, `EpochTrack`, `MarkerTrack`, `new_event_track(rec, nom, états)`, `new_marker_track(rec, nom, états)`, `new_epoch_track(rec, nom, états, epoch=30)`, `unique_track_name(rec, nom)`, `save_tracks(rec)`, `save_states_preset(type, nom, états)` |
-| Stades | `stage_states(libellés)` (états d'un hypnogramme d'après « W », « N2 », « R »…), `STAGE_ORDER`, `STAGE_COLORS`, `UNSCORED` |
-| Temps | `wall_seconds(rec, datetime)` (heure murale -> s depuis le début), `fmt_clock(rec.start, t)`, `fmt_duration(s)` |
-| Fichiers | `open_recording(chemin)` (lecture d'un autre .exp / .edf), `recording_dir()` (dossier du .exp ouvert, pour les exports), `unique_path(chemin)` (jamais d'écrasement), `write_xlsx(chemin, feuilles)` |
-| Ajout de signaux | `add_signal_group(exp, nom, fs, fichiers, voies, dtype)` (nouveau groupe d'acquisition fait de .bin écrits par le plugin : copie .bak du .exp, hypnogrammes prolongés), `exp_problems(exp)` (ajout possible ?), `free_group_name(nom, pris)` |
-| Voies | `channel_key(voie)`, `base_channel_names(voie)`, `acquisition_range(voie)`, `parse_unit(unité)`, `frequency_bands()`, `new_lane(ctx, spec, after, nom)` |
-| Interface | `css(style)`, `ink(couleur)` (adaptées au thème clair / sombre), `colormap(nom)` |
+| Tracks | `State`, `Event`, `EventTrack`, `EpochTrack`, `MarkerTrack`, `new_event_track(rec, name, states)`, `new_marker_track(rec, name, states)`, `new_epoch_track(rec, name, states, epoch=30)`, `unique_track_name(rec, name)`, `save_tracks(rec)`, `save_states_preset(type, name, states)` |
+| Stages | `stage_states(labels)` (hypnogram states from "W", "N2", "R"…), `STAGE_ORDER`, `STAGE_COLORS`, `UNSCORED` |
+| Time | `wall_seconds(rec, datetime)` (wall-clock time -> s from the start), `fmt_clock(rec.start, t)`, `fmt_duration(s)` |
+| Files | `open_recording(path)` (reads another .exp / .edf), `recording_dir()` (folder of the open .exp, for exports), `unique_path(path)` (never overwrite), `write_xlsx(path, sheets)` |
+| Adding signals | `add_signal_group(exp, name, fs, files, channels, dtype)` (new acquisition group made of .bin files written by the plugin: .bak copy of the .exp, hypnograms extended), `exp_problems(exp)` (can signals be added?), `free_group_name(name, taken)` |
+| Channels | `channel_key(channel)`, `base_channel_names(channel)`, `acquisition_range(channel)`, `parse_unit(unit)`, `frequency_bands()`, `new_lane(ctx, spec, after, name)` |
+| GUI | `css(style)`, `ink(colour)` (adapted to the light / dark theme), `colormap(name)` |
 
-Un test de SnooPy (`tests/test_plugin_api.py`) vérifie que les plugins fournis (hors plugins
-« du cœur ») n'importent rien d'autre : ces noms ne changent pas sans changer
-`API_VERSION`.
+A SnooPy test (`tests/test_plugin_api.py`) checks that the built-in plugins (except the "core"
+ones) import nothing else: these names do not change without changing `API_VERSION`.
 
 ---
 
-## 5. Le bus de l'application (`app.ctx`)
+## 5. The application bus (`app.ctx`)
 
-Les briques de SnooPy ne se connaissent pas : elles communiquent par les signaux Qt de
-`ctx`. Un plugin s'y abonne (`ctx.viewChanged.connect(f)`) :
+SnooPy's building blocks do not know each other: they communicate through the Qt signals of
+`ctx`. A plugin subscribes (`ctx.viewChanged.connect(f)`):
 
-| Signal | Quand |
+| Signal | When |
 |---|---|
-| `recordingOpened(rec)` / `recordingClosed()` | ouverture / fermeture d'un enregistrement |
-| `viewChanged(t0, t1)` | la fenêtre affichée change |
-| `cursorMoved(t)` | curseur, lecture vidéo |
-| `selectionChanged()` | sélection de voies |
-| `channelsChanged()` | voies ajoutées, masquées, traitées |
-| `tracksChanged()` | pistes de scorage modifiées |
-| `settingsChanged()` | options modifiées |
+| `recordingOpened(rec)` / `recordingClosed()` | a recording is opened / closed |
+| `viewChanged(t0, t1)` | the displayed window changes |
+| `cursorMoved(t)` | cursor, video playback |
+| `selectionChanged()` | channel selection |
+| `channelsChanged()` | channels added, hidden, processed |
+| `tracksChanged()` | scoring tracks modified |
+| `settingsChanged()` | options modified |
 
-Les fonctions abonnées doivent être **rapides** (pas de calcul sur tout l'enregistrement à
-chaque déplacement de la vue).
+Subscribed functions must be **fast** (no computation over the whole recording at each view
+move).
 
 ---
 
-## 6. Les données
+## 6. The data
 
-### Enregistrement, groupes, voies
+### Recording, groups, channels
 
 ```
 Recording           rec.path, rec.start (datetime), rec.duration (s)
- ├─ groups          un groupe = un enregistreur / une fréquence d'échantillonnage
- │   └─ channels    Channel : name, unit, fs
- ├─ videos          vidéos synchronisées
- ├─ gps             traces GPS
- └─ tracks          pistes de scorage
+ ├─ groups          a group = a logger / a sampling rate
+ │   └─ channels    Channel: name, unit, fs
+ ├─ videos          synchronised videos
+ ├─ gps             GPS tracks
+ └─ tracks          scoring tracks
 ```
 
-Lire un signal (unités physiques, float32, `NaN` là où il n'y a pas de données) :
+Reading a signal (physical units, float32, `NaN` where there is no data):
 
 ```python
-ch = app.rec.channel("EEG1")                     # ou: for ch in app.rec.channels
-s0, x = ch.read_time(t0, t1)                     # entre deux temps (s)
-x = ch.read(s0, s1)                              # entre deux indices d'échantillons
+ch = app.rec.channel("EEG1")                     # or: for ch in app.rec.channels
+s0, x = ch.read_time(t0, t1)                     # between two times (s)
+x = ch.read(s0, s1)                              # between two sample indices
 ```
 
-Les fichiers peuvent dépasser la mémoire : lire **par blocs** (par ex. une heure à la fois)
-pour un calcul sur tout l'enregistrement.
+Files can exceed memory: read **in blocks** (e.g. one hour at a time) for a computation over the
+whole recording.
 
-### Pistes de scorage
+### Scoring tracks
 
-- **Hypnogramme** (`EpochTrack`) : un état par époque ; `value_at(t)`, `segments(t0, t1)`.
-- **Événements** (`EventTrack`) : intervalles `Event(start, end, code, comment)` ;
+- **Hypnogram** (`EpochTrack`): one state per epoch; `value_at(t)`, `segments(t0, t1)`.
+- **Events** (`EventTrack`): intervals `Event(start, end, code, comment)`;
   `in_window(t0, t1)`, `add(start, end, code, comment)`.
-- **Marqueurs** (`MarkerTrack`) : instants.
-- Les états d'une piste : `track.states`, liste de `State(code, label, key, color, description)`.
+- **Markers** (`MarkerTrack`): instants.
+- A track's states: `track.states`, list of `State(code, label, key, color, description)`.
 
-Créer une piste de résultats :
+Creating a result track:
 
 ```python
 from snoopy.plugin import State
 t = app.new_event_track("Spindle", [State(1, "Spindle", color="#e0af68")])
 for a, b, p in detections:
     t.add(a, b, 1, f"p={p:.2f}")
-app.tracks_changed(t)          # affichée ; enregistrée avec le scorage (Ctrl+S)
+app.tracks_changed(t)          # displayed; saved with the scoring (Ctrl+S)
 ```
 
 ---
 
-## 7. Règles à respecter
+## 7. Rules
 
-1. **Ne jamais modifier les données de l'utilisateur** (`.bin`, vidéos, `.exp`, pistes
-   existantes). Un plugin crée de NOUVELLES pistes ou de NOUVEAUX fichiers, jamais
-   d'écrasement (`app.new_event_track` rend le nom unique).
-2. **Ne pas bloquer l'interface.** Un calcul de plus d'une ou deux secondes tourne dans un
-   fil d'exécution (`QThread` / `QThreadPool`) avec une barre de progression et un bouton
-   Annuler ; le résultat revient à l'interface par un signal Qt.
-3. **Rester rapide là où l'utilisateur navigue** : traitements de voie, panneaux, signaux
-   du bus.
-4. **Noms écrits dans les fichiers en anglais, sans abréviation** (pistes, états,
-   événements : « Spindle », « Micro-arousal »).
-5. **Libellés de l'interface traduits** (§ 8).
-6. **Importer seulement `snoopy.plugin`** dans SnooPy. Le reste est interne et peut
-   changer sans prévenir ; si une fonction manque à l'API, demander qu'elle y soit ajoutée.
-7. Les dépendances lourdes s'importent **dans les fonctions** qui en ont besoin, pas en
-   tête de fichier : le démarrage de SnooPy reste rapide.
+1. **Never modify the user's data** (`.bin`, videos, `.exp`, existing tracks). A plugin creates
+   NEW tracks or NEW files, never overwrites (`app.new_event_track` makes the name unique).
+2. **Do not block the GUI.** A computation of more than a second or two runs in a worker thread
+   (`QThread` / `QThreadPool`) with a progress bar and a Cancel button; the result comes back to
+   the GUI through a Qt signal.
+3. **Stay fast where the user navigates**: channel processing, panels, bus signals.
+4. **Names written into files in English, without abbreviation** (tracks, states, events:
+   "Spindle", "Micro-arousal").
+5. **GUI labels translated** (§ 8); documentation and messages in English.
+6. **Import only `snoopy.plugin`** from SnooPy. The rest is internal and may change without
+   notice; if a function is missing from the API, ask for it to be added.
+7. Heavy dependencies are imported **inside the functions** that need them, not at the top of
+   the file: SnooPy's start-up stays fast.
 
 ---
 
-## 8. Traductions
+## 8. Translations
 
-L'interface existe en français et en anglais (Fichier ▸ Options). Chaque libellé passe par
-`tr()` / `app.tr()`. Le plugin fournit ses traductions dans `translations` :
+The GUI exists in English and French (File ▸ Options). Each label goes through `tr()` /
+`app.tr()`. The plugin provides its translations in `translations`:
 
 ```python
 translations = {
-    "en": {"Détection des fuseaux…": "Spindle detection…"},   # libellés écrits en français
-    "fr": {},                                                  # ou l'inverse
+    "fr": {"Spindle detection…": "Détection des fuseaux…"},   # labels written in English
+    "en": {},                                                  # or the other way round
 }
 ```
 
-On peut écrire les libellés en anglais et fournir le français dans `"fr"`.
+The built-in plugins write their labels in French and provide the English in `"en"`; either
+way works.
 
 ---
 
-## 9. Erreurs et débogage
+## 9. Errors and debugging
 
-- Un plugin qui échoue (erreur à l'import, dans `activate`, version d'API trop récente) est
-  **isolé** : ses déclarations sont retirées, SnooPy démarre normalement, l'erreur
-  complète est dans **Outils ▸ Plugins…**.
-- Une erreur dans une action affiche un message avec le détail (traceback) ; SnooPy
-  continue.
-- `print()` s'affiche dans la console quand SnooPy est lancé depuis Python
-  (`python -m snoopy`).
-- Activer / désactiver un plugin (Outils ▸ Plugins) prend effet au prochain démarrage.
+- A plugin that fails (error at import, in `activate`, API version too recent) is **isolated**:
+  its declarations are removed, SnooPy starts normally, the full error is in
+  **Tools ▸ Plugins…**.
+- An error in an action shows a message with the details (traceback); SnooPy carries on.
+- `print()` shows in the console when SnooPy is run from Python (`python -m snoopy`).
+- Enabling / disabling a plugin (Tools ▸ Plugins) takes effect at the next start.
 
 ---
 
-## 10. Développer et distribuer hors de SnooPy
+## 10. Developing and distributing outside SnooPy
 
-### Où vivent les plugins
+### Where plugins live
 
-- **Dans SnooPy** (`snoopy/plugins/`, liste `BUILTIN`, inclus dans `SnooPy.exe`) : les plugins
-  utiles à tous. Certains sont « du cœur » (scorage automatique et non supervisé,
-  micro-éveils, import Phynitty, GPS, spectres par état, génération de vidéo) : ils
-  réutilisent la chaîne de calcul interne et restent dans SnooPy.
-- **Dans le dépôt des plugins** (https://github.com/palibourel0/snoopy.plugin) : les plugins
-  en développement, propres à un projet ou à un laboratoire. Un dossier par plugin, avec ses
-  tests. Exemple complet : `tdr` (voies d'un CSV TDR ajoutées à un `.exp` avec
-  `add_signal_group`). Un plugin mûr et utile à tous peut entrer dans SnooPy : on déplace son dossier dans
-  `snoopy/plugins/` et on l'ajoute à `BUILTIN`.
-- **Dans un dépôt privé** : les plugins qui ne doivent pas être publiés, même organisation.
+- **In SnooPy** (`snoopy/plugins/`, list `BUILTIN`, included in `SnooPy.exe`): plugins useful to
+  everyone. Some are "core" (automatic and unsupervised scoring, micro-arousals, Phynitty import,
+  GPS, state spectra, video generation): they reuse the internal computation chain and stay in
+  SnooPy.
+- **In the plugin repository** (https://github.com/palibourel0/snoopy.plugin): plugins in
+  development, or specific to a project or a lab. One folder per plugin, with its tests. Full
+  example: `tdr` (channels of a TDR CSV added to an `.exp` with `add_signal_group`). A mature
+  plugin useful to everyone can move into SnooPy: move its folder into `snoopy/plugins/` and add
+  it to `BUILTIN` (done for `imu3d` on 2026-12-08).
+- **In a private repository**: plugins that must not be published, same layout.
 
-### Développer
+### Developing
 
-Le dépôt des plugins se place à côté de SnooPy (`D:\Python\SnooPy` et
-`D:\Python\snoopy.plugin`), avec l'environnement `pysleep` :
+The plugin repository sits next to SnooPy (`D:\Python\SnooPy` and `D:\Python\snoopy.plugin`),
+with the `pysleep` environment:
 
 ```powershell
-$env:SNOOPY_PLUGIN_PATH = "D:\Python\snoopy.plugin"; python -m snoopy     # depuis D:\Python\SnooPy
-python -m pytest D:\Python\snoopy.plugin                                # tests des plugins
+$env:SNOOPY_PLUGIN_PATH = "D:\Python\snoopy.plugin"; python -m snoopy     # from D:\Python\SnooPy
+python -m pytest D:\Python\snoopy.plugin                                # plugin tests
 ```
 
-SnooPy charge alors les plugins directement depuis le dépôt : une modification prend
-effet au prochain démarrage, sans rien copier. Les tests trouvent SnooPy dans le dossier
-voisin `../SnooPy` (ou dans le dossier donné par la variable `SNOOPY_SRC`).
+SnooPy then loads the plugins directly from the repository: a change takes effect at the next
+start, without copying anything. Note: a plugin installed in `%APPDATA%\SnooPy\plugins\` with the
+same id is loaded first; uninstall it to test the repository version. The tests find SnooPy in
+the neighbouring folder `../SnooPy` (or in the folder given by the `SNOOPY_SRC` variable).
 
-### Distribuer
+### Distributing
 
-- **Outils ▸ Plugins… ▸ Installer un plugin (.zip)…** : un `.zip` d'un plugin (son dossier
-  ou son fichier `.py`) ou l'archive d'un dépôt entier (GitHub ▸ Code ▸ Download ZIP : on
-  choisit le plugin, ou tous). Ils sont copiés dans `%APPDATA%\SnooPy\plugins\` ; une version
-  déjà installée est gardée dans `%APPDATA%\SnooPy\plugins_backup\`. Prend effet au prochain
-  démarrage, y compris avec `SnooPy.exe`.
-- **Mettre à jour** : réinstaller le `.zip` de la nouvelle version (l'ancienne est mise de côté,
-  pas besoin de la désinstaller avant).
-- **Outils ▸ Plugins… ▸ Désinstaller** : retire le plugin choisi (installé dans
-  `%APPDATA%\SnooPy\plugins\` seulement) ; il est déplacé dans `plugins_backup\<nom>_<date>_uninstalled`
-  (récupérable). Prend effet au prochain démarrage. Pour seulement le désactiver : décocher « Actif ».
-- À la main : décompresser dans `%APPDATA%\SnooPy\plugins\`.
-- **Paquet Python** (pip), pour ceux qui lancent SnooPy depuis Python : déclarer la classe
-  dans le groupe d'entry points `snoopy.plugins` :
+- **Tools ▸ Plugins… ▸ Install a plugin (.zip)…**: a `.zip` of a plugin (its folder or its `.py`
+  file) or the archive of a whole repository (GitHub ▸ Code ▸ Download ZIP: pick the plugin, or
+  all). They are copied into `%APPDATA%\SnooPy\plugins\`; a version already installed is kept in
+  `%APPDATA%\SnooPy\plugins_backup\`. Takes effect at the next start, including with `SnooPy.exe`.
+- **Updating**: install the `.zip` of the new version (the old one is set aside, no need to
+  uninstall it first).
+- **Tools ▸ Plugins… ▸ Uninstall**: removes the selected plugin (installed in
+  `%APPDATA%\SnooPy\plugins\` only); it is moved to `plugins_backup\<name>_<date>_uninstalled`
+  (recoverable). Takes effect at the next start. To only disable it: untick "Enabled".
+- By hand: unzip into `%APPDATA%\SnooPy\plugins\`.
+- **Python package** (pip), for those who run SnooPy from Python: declare the class in the
+  `snoopy.plugins` entry-point group:
 
   ```toml
   # pyproject.toml
@@ -447,37 +439,34 @@ voisin `../SnooPy` (ou dans le dossier donné par la variable `SNOOPY_SRC`).
   spindles = "snoopy_spindles:SpindlePlugin"
   ```
 
-**Bibliothèques** : `SnooPy.exe` contient numpy, scipy, scikit-learn, umap-learn, PySide6,
-pyqtgraph, h5py. Un plugin qui a besoin d'une autre bibliothèque (torch, opencv…) ne
-fonctionne qu'avec SnooPy lancé depuis Python où elle est installée, ou après l'ajout de
-cette bibliothèque à la version autonome.
+**Libraries**: `SnooPy.exe` contains numpy, scipy, scikit-learn, umap-learn, numba, PySide6,
+pyqtgraph, PyOpenGL, h5py. A plugin that needs another library (torch, opencv…) only works with
+SnooPy run from Python where it is installed, or after adding that library to the standalone
+build.
 
-Indiquer dans le README du plugin la version de l'API (`api = 1`) et celle de SnooPy testée.
+State in the plugin's README the API version (`api = 1`) and the SnooPy version tested.
 
-## 11. Versions de l'API
+## 11. API versions
 
-`snoopy.plugin.API_VERSION` augmente quand l'API change de façon incompatible. Un plugin
-déclarant une version plus récente que celle de SnooPy est marqué « incompatible » (il
-faut mettre SnooPy à jour). Les ajouts compatibles (nouvelles fonctions) ne changent pas
-la version : un plugin écrit pour l'API 1 reste valable.
+`snoopy.plugin.API_VERSION` increases when the API changes in an incompatible way. A plugin
+declaring a newer version than SnooPy's is marked "incompatible" (SnooPy must be updated).
+Compatible additions (new functions) do not change the version: a plugin written for API 1 stays
+valid.
 
 ---
 
-## 12. Feuille de route : au-delà des signaux
+## 12. Roadmap: beyond signals
 
-Les voies (courbes) ne sont pas toujours la donnée première : un projet peut réunir
-électrophysiologie, GPS et vidéo, ou **seulement de la vidéo**, et des plugins de
-traitement d'image en extraire des courbes (position, mouvement, posture…). Prévu dans
-une prochaine version de l'API :
+Channels (curves) are not always the primary data: a project can combine electrophysiology, GPS
+and video, or **video only**, with image-processing plugins extracting curves from it (position,
+movement, posture…). Planned for a next API version:
 
-- **Producteurs de voies** : un plugin calcule de nouvelles voies (ex. à partir d'une
-  vidéo) et SnooPy les écrit comme un **nouveau groupe** de l'enregistrement (nouveaux
-  fichiers, jamais d'écrasement), affiché, traité et scoré comme n'importe quel signal.
-- **Enregistrement sans signaux** : créer un `.exp` à partir de vidéos seules (ou de GPS
-  seul) ; la vidéo, le GPS et les signaux deviennent des modalités de même rang.
-- **Accès aux images d'une vidéo** pour les plugins (lecture d'une image à un instant
-  donné, par blocs).
-- **Tâches en arrière-plan** fournies par l'API (progression, annulation) pour les longs
-  calculs.
+- **Channel producers**: a plugin computes new channels (e.g. from a video) and SnooPy writes
+  them as a **new group** of the recording (new files, never overwriting), displayed, processed
+  and scored like any signal.
+- **Recording without signals**: create an `.exp` from videos only (or GPS only); video, GPS and
+  signals become modalities of equal rank.
+- **Access to video frames** for plugins (reading a frame at a given time, in blocks).
+- **Background tasks** provided by the API (progress, cancellation) for long computations.
 
-Les plugins écrits pour l'API 1 resteront valables.
+Plugins written for API 1 will stay valid.

@@ -294,6 +294,10 @@ _ALIAS = {"static": "diag", "dynamic": "full"}
 DEFAULT_METHOD = {"acc": "static", "mag": "dynamic"}
 
 
+FIT_FAILED = ("Ajustement impossible : les mesures ne dessinent pas une sphère (orientations trop peu "
+              "variées, ou capteur perturbé). Tournez le boîtier dans toutes les directions, ou utilisez une "
+              "autre période.")
+
 GYRO_METHODS = (("auto", "Automatique (complet si ≥ 12 positions, sinon offset)"), ("offset", "Offset seul"))
 
 
@@ -331,8 +335,7 @@ def calibrate_ellipsoid(X, kind, channels, norm=1.0, unit="", balanced=True, geo
     prior = (ACC_OFFSET_PRIOR if (geometric and kind == "acc" and not positions and 0.5 < med_n / norm < 2.0)
              else None)
     if fit is None and prior is None:
-        raise ValueError("Ajustement impossible : orientations trop peu variées (tournez le boîtier "
-                         "dans toutes les directions, ou utilisez une autre période).")
+        raise ValueError(FIT_FAILED)
     if fit is not None:
         c, A = fit
         M = _sqrtm_spd(A)
@@ -354,7 +357,7 @@ def calibrate_ellipsoid(X, kind, channels, norm=1.0, unit="", balanced=True, geo
             method = MODELS[model] + (" (positions immobiles)" if positions else "")
         except (ValueError, np.linalg.LinAlgError):
             if fit is None:
-                raise ValueError("Ajustement impossible : orientations trop peu variées.") from None
+                raise ValueError(FIT_FAILED) from None
     M = norm * np.asarray(M)
     cal = SensorCal(kind, list(channels), np.asarray(c).tolist(), M.tolist(), unit, method, float(norm),
                     coverage=cov, n_points=int(len(used)))
@@ -622,21 +625,27 @@ def calibrate_recording(acc=None, mag=None, gyro=None, t0=0.0, t1=None, source="
             sel = np.all(np.isfinite(med), axis=1) if dynamic else still
             info["acc_all"] = bool(dynamic)
             X = fit_points("acc", sel)
-            out["acc"] = calibrate_ellipsoid(X, "acc", [c.name for c in acc], 1.0, "g", method=meth("acc"))
-            pts["acc"] = X
+            try:
+                out["acc"] = calibrate_ellipsoid(X, "acc", [c.name for c in acc], 1.0, "g", method=meth("acc"))
+                pts["acc"] = X
+            except ValueError as e:                   # les autres capteurs sont calibrés quand même
+                info.setdefault("failed", {})["acc"] = str(e)
     if "mag" in stats:
         med, _sd, _t = stats["mag"]
         X = fit_points("mag", np.all(np.isfinite(med), axis=1))
-        out["mag"] = calibrate_ellipsoid(X, "mag", [c.name for c in mag], float(mag_norm), mag_unit,
-                                         method=meth("mag"))
-        pts["mag"] = X
+        try:
+            out["mag"] = calibrate_ellipsoid(X, "mag", [c.name for c in mag], float(mag_norm), mag_unit,
+                                             method=meth("mag"))
+            pts["mag"] = X
+        except ValueError as e:
+            info.setdefault("failed", {})["mag"] = str(e)
     info["dense"] = sorted(dense)
     for k, v in pts.items():                          # au plus PLOT_POINTS points par graphe
         v = v[np.all(np.isfinite(v), axis=1)]
         pts[k] = v[:: max(1, -(-len(v) // PLOT_POINTS))]
     info["points"] = pts
     full_gyro = meth("gyro") != "offset"            # « offset » : offset seul même avec des positions
-    if ("gyro" in stats and full_gyro and positions is not None
+    if ("gyro" in stats and full_gyro and positions is not None and "acc" in out
             and len(stats["gyro"][0]) == len(stats["acc"][0])):
         iv, means, ta = positions
         out["gyro"] = calibrate_gyro_positions(gyro, stats["gyro"][0], out["acc"], means, iv, ta, gyro[0].unit)
@@ -650,38 +659,164 @@ def calibrate_recording(acc=None, mag=None, gyro=None, t0=0.0, t1=None, source="
             sel = still
         else:                                        # sans accéléromètre : le gyroscope le plus calme
             sel = still_windows(sd, 0.3)
-        out["gyro"] = calibrate_gyro(med[sel], [c.name for c in gyro], gyro[0].unit)
+        try:
+            out["gyro"] = calibrate_gyro(med[sel], [c.name for c in gyro], gyro[0].unit)
+        except ValueError as e:
+            info.setdefault("failed", {})["gyro"] = str(e)
     out["info"] = info
     return out
 
 
 # ---------------------------------------------------------------------------
+# position de référence : correction d'orientation (montage du logger)
+# Même convention que le plugin imu3d (orientation.mounting) : C (3×3) fait passer du repère
+# du capteur (voies calibrées) au repère choisi, w' = C · w. « level » : plus petite rotation
+# qui amène la pesanteur de la référence sur +Z (l'accéléromètre mesure le Haut au repos) ;
+# « full » : en plus, cap de X à la référence = 0 (magnétomètre requis, sinon = « level »).
+# Copié ici (quelques lignes) : un plugin n'importe pas un autre plugin.
+REF_MODES = (("level", "À plat (cap conservé)"), ("full", "Tout à zéro (cap compris)"))
+REF_HALF_S = 0.5                    # référence : médiane sur ± 0,5 s autour de l'instant choisi
+
+
+@dataclass
+class Orientation:
+    """Correction d'orientation enregistrée avec la calibration (repère choisi par l'utilisateur)."""
+    matrix: list                                # 3×3 : w_repère = matrix · w_calibré
+    mode: str = "level"                         # "level" | "full"
+    time: float = 0.0                           # instant de la référence (s depuis le début)
+    source: str = ""                            # enregistrement où la référence a été prise
+    acc: list = None                            # accéléromètre calibré à la référence (3)
+    mag: list = None                            # magnétomètre calibré à la référence (3) ou None
+
+    def angles(self):
+        """(roll, pitch, yaw) en degrés de la correction (Z-Y-X), pour l'affichage."""
+        R = np.asarray(self.matrix, np.float64)
+        yaw = np.degrees(np.arctan2(R[1, 0], R[0, 0]))
+        pitch = np.degrees(-np.arcsin(np.clip(R[2, 0], -1, 1)))
+        roll = np.degrees(np.arctan2(R[2, 1], R[2, 2]))
+        return float(roll), float(pitch), float(yaw)
+
+
+def _rot_between(u, v):
+    """Plus petite rotation amenant u sur v (Rodrigues)."""
+    u, v = u / np.linalg.norm(u), v / np.linalg.norm(v)
+    c = float(np.dot(u, v))
+    w = np.cross(u, v)
+    s = float(np.linalg.norm(w))
+    if s < 1e-12:
+        if c > 0:
+            return np.eye(3)
+        a = np.array([1.0, 0.0, 0.0]) if abs(u[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+        k = np.cross(u, a)
+        k /= np.linalg.norm(k)
+        return 2 * np.outer(k, k) - np.eye(3)                 # demi-tour
+    K = np.array([[0, -w[2], w[1]], [w[2], 0, -w[0]], [-w[1], w[0], 0]]) / s
+    return np.eye(3) + s * K + (1 - c) * (K @ K)
+
+
+def mounting(acc_ref, mag_ref=None, mode="level"):
+    """Correction C d'après les mesures CALIBRÉES à la référence (accéléromètre, magnétomètre)."""
+    a = np.asarray(acc_ref, np.float64)
+    if not (np.all(np.isfinite(a)) and np.linalg.norm(a) > 0):
+        raise ValueError("Pas de mesure de l'accéléromètre à la référence.")
+    C = _rot_between(a, np.array([0.0, 0.0, 1.0]))
+    if mode == "full" and mag_ref is not None and np.all(np.isfinite(mag_ref)):
+        up = C @ a
+        up /= np.linalg.norm(up)
+        m = C @ np.asarray(mag_ref, np.float64)
+        E = np.cross(m, up)
+        if np.linalg.norm(E) > 1e-9:
+            E /= np.linalg.norm(E)
+            N = np.cross(up, E)
+            h = np.arctan2(E[0], N[0])                        # cap de X (composantes Est, Nord)
+            ch, sh = np.cos(h), np.sin(h)
+            C = np.array([[ch, sh, 0.0], [-sh, ch, 0.0], [0.0, 0.0, 1.0]]) @ C
+    return C
+
+
+def reference_vectors(cals, channels_of, t, half=REF_HALF_S):
+    """Mesures calibrées (accéléromètre, magnétomètre) autour de t : médiane sur ± half s.
+    channels_of(cal) -> les 3 voies de l'enregistrement de la référence (ou None)."""
+    out = {}
+    for k in ("acc", "mag"):
+        cal = cals.get(k)
+        chans = channels_of(cal) if cal is not None else None
+        if not chans:
+            continue
+        fs = chans[0].fs
+        n = min(c.n_samples for c in chans)
+        s0, s1 = max(0, int((t - half) * fs)), min(n, int((t + half) * fs) + 1)
+        if s1 <= s0:
+            continue
+        V = np.stack([np.asarray(c.read(s0, s1), np.float64) for c in chans], axis=1)
+        with np.errstate(all="ignore"):
+            v = cal.apply(np.nanmedian(V, axis=0)[None])[0]
+        if np.all(np.isfinite(v)):
+            out[k] = v
+    return out
+
+
+def reference_orientation(cals, channels_of, t, mode="level", source=""):
+    """Orientation de référence prise à l'instant t (voir mounting)."""
+    v = reference_vectors(cals, channels_of, t)
+    if "acc" not in v:
+        raise ValueError("Pas de mesure de l'accéléromètre calibré à cet instant.")
+    C = mounting(v["acc"], v.get("mag"), mode)
+    return Orientation(C.tolist(), mode, float(t), source, v["acc"].tolist(),
+                       v["mag"].tolist() if "mag" in v else None)
+
+
+# ---------------------------------------------------------------------------
 # fichier .pscalib
-def to_json(cals, source_path="", note=""):
-    return {"format": FORMAT, "version": 1, "source": source_path, "note": note,
-            "sensors": {k: asdict(v) for k, v in cals.items() if isinstance(v, SensorCal)}}
+def to_json(cals, source_path="", note="", orientation=None):
+    d = {"format": FORMAT, "version": 1, "source": source_path, "note": note,
+         "sensors": {k: asdict(v) for k, v in cals.items() if isinstance(v, SensorCal)}}
+    if orientation is not None:
+        d["orientation"] = asdict(orientation)
+    return d
 
 
-def save(path, cals, source_path="", note=""):
+def save(path, cals, source_path="", note="", orientation=None):
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(to_json(cals, source_path, note), f, indent=1, ensure_ascii=False)
+        json.dump(to_json(cals, source_path, note, orientation), f, indent=1, ensure_ascii=False)
 
 
-def load(path):
+def read(path):
+    """(capteurs {"acc": SensorCal, ...}, Orientation ou None)."""
     with open(path, encoding="utf-8") as f:
         d = json.load(f)
     if d.get("format") != FORMAT:
         raise ValueError("Ce fichier n'est pas une calibration SnooPy (.pscalib).")
     fields_ = SensorCal.__dataclass_fields__
-    return {k: SensorCal(**{a: b for a, b in v.items() if a in fields_}) for k, v in d.get("sensors", {}).items()}
+    cals = {k: SensorCal(**{a: b for a, b in v.items() if a in fields_}) for k, v in d.get("sensors", {}).items()}
+    return cals, _orientation(d.get("orientation"))
+
+
+def load(path):
+    return read(path)[0]
+
+
+def _orientation(o):
+    if not isinstance(o, dict) or "matrix" not in o:
+        return None
+    R = np.asarray(o["matrix"], np.float64)
+    if R.shape != (3, 3) or not np.all(np.isfinite(R)):
+        return None
+    of = Orientation.__dataclass_fields__
+    return Orientation(**{a: b for a, b in o.items() if a in of})
 
 
 # ---------------------------------------------------------------------------
 # application : voies dérivées « imucal » (une par axe)
-def calibrated_specs(cal: SensorCal, specs):
+def calibrated_specs(cal: SensorCal, specs, orientation: Orientation | None = None):
     """specs : les 3 specs des voies X, Y, Z de l'enregistrement visé ->
-    [(nom, spec)] des 3 voies calibrées."""
+    [(nom, spec)] des 3 voies calibrées. Avec une orientation de référence, les voies sont
+    exprimées dans le repère choisi : lignes de (orientation · M) ; la correction est gardée
+    à part dans la spec (« orientation ») pour retrouver M à la réouverture."""
     M = np.asarray(cal.matrix, np.float64)
+    R = None if orientation is None else np.asarray(orientation.matrix, np.float64)
+    if R is not None:
+        M = R @ M
     out = []
     for i, name in enumerate(cal.channels):
         p = {"row": [float(v) for v in M[i]], "offset": [float(v) for v in cal.offset], "unit": cal.unit,
@@ -689,6 +824,8 @@ def calibrated_specs(cal: SensorCal, specs):
              # pour retrouver la calibration à la réouverture de la fenêtre (cals_from_specs)
              "kind": cal.kind, "method": cal.method, "error_before": _num(cal.error_before),
              "error_after": _num(cal.error_after), "coverage": _num(cal.coverage), "n_points": int(cal.n_points)}
+        if orientation is not None:
+            p["orientation"] = {k: v for k, v in asdict(orientation).items()}
         out.append((f"{name} cal", {"op": "imucal", "args": list(specs), "p": p}))
     return out
 
@@ -744,11 +881,25 @@ def cals_from_specs(items):
         def f(key, default=float("nan")):
             v = p0.get(key)
             return default if v is None else v
+        M = np.array([[float(v) for v in rows[i].get("row", [0, 0, 0])] for i in range(3)])
+        o = _orientation(p0.get("orientation"))
+        if o is not None:                                # voies dans le repère de référence : M = Rᵀ · lignes
+            M = np.asarray(o.matrix, np.float64).T @ M
         out[kind] = SensorCal(kind=kind, channels=chans, offset=[float(v) for v in p0.get("offset", [0, 0, 0])],
-                              matrix=[[float(v) for v in rows[i].get("row", [0, 0, 0])] for i in range(3)],
+                              matrix=M.tolist(),
                               unit=p0.get("unit", ""), method=p0.get("method", "") or "",
                               norm=float(p0.get("norm", 1.0) or 1.0), error_before=float(f("error_before")),
                               error_after=float(f("error_after")), coverage=float(f("coverage")),
                               n_points=int(f("n_points", 0)))
     return dict(sorted(out.items(), key=lambda kv: ("acc", "mag", "gyro").index(kv[0])
                        if kv[0] in ("acc", "mag", "gyro") else 9))
+
+
+def orientation_from_specs(items):
+    """Orientation de référence des voies « imucal » déjà appliquées (la première trouvée)."""
+    for _name, spec in items:
+        if isinstance(spec, dict) and spec.get("op") == "imucal":
+            o = _orientation(spec.get("p", {}).get("orientation"))
+            if o is not None:
+                return o
+    return None

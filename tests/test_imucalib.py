@@ -239,3 +239,78 @@ def test_applied_calibration_found_from_lanes():
            for n, s in items[:3]]
     g = C.cals_from_specs(old)
     assert list(g) == ["mag"] and np.allclose(g["mag"].matrix, mag.matrix)
+
+
+def _rot(axis, deg):
+    from scipy.spatial.transform import Rotation
+    return Rotation.from_rotvec(np.radians(deg) * np.asarray(axis, float)).as_matrix()
+
+
+def test_reference_orientation_level_and_full():
+    """Logger penché dans son boîtier : « à plat » ramène la pesanteur sur +Z sans toucher au cap ;
+    « tout à zéro » met en plus le cap de X à 0 (X vers le nord magnétique)."""
+    tilt = _rot([1, 0, 0], 25) @ _rot([0, 1, 0], -15) @ _rot([0, 0, 1], 40)   # capteur <- monde
+    up = tilt @ [0, 0, 1.0]
+    mag = tilt @ np.array([0.0, 0.6, -0.8])                    # champ : vers le nord et vers le bas
+    C_level = C.mounting(up, mag, "level")
+    np.testing.assert_allclose(C_level @ up, [0, 0, 1], atol=1e-9)
+    assert np.allclose(C_level @ C_level.T, np.eye(3)) and np.linalg.det(C_level) > 0
+    C_full = C.mounting(up, mag, "full")
+    np.testing.assert_allclose(C_full @ up, [0, 0, 1], atol=1e-9)
+    m = C_full @ mag                                            # champ : horizontal sur +X (cap de X = 0)
+    assert m[0] > 0.5 and abs(m[1]) < 1e-9
+    np.testing.assert_allclose(C.mounting(up, None, "full"), C_level)      # sans magnétomètre : = à plat
+
+
+def test_reference_saved_in_pscalib_and_applied(tmp_path):
+    rng = np.random.default_rng(11)
+    tilt = _rot([1, 0, 0], 30) @ _rot([0, 1, 0], 10)
+    n = 400                                                     # 40 s à 10 Hz, logger immobile et penché
+    true = np.repeat((tilt @ [0, 0, 1.0])[None], n, 0)
+    D = np.diag([1.05, 0.95, 1.02])
+    off = np.array([0.03, -0.02, 0.05])
+    raw = true @ D.T + off + rng.normal(scale=0.001, size=true.shape)
+    chans = _fake_rec(["AccX", "AccY", "AccZ"], raw, 10.0, ["g"] * 3)
+    cal = C.SensorCal("acc", ["AccX", "AccY", "AccZ"], off.tolist(), np.linalg.inv(D).tolist(), "g", "test")
+    o = C.reference_orientation({"acc": cal}, lambda c: chans, 20.0, "level", "logger.exp")
+    np.testing.assert_allclose(np.asarray(o.matrix) @ cal.apply(raw[:1])[0], [0, 0, 1], atol=0.01)
+    assert o.mag is None and o.time == 20.0 and o.source == "logger.exp"
+
+    p = tmp_path / "logger.pscalib"
+    C.save(p, {"acc": cal}, "calib.exp", orientation=o)
+    cals, o2 = C.read(p)
+    np.testing.assert_allclose(o2.matrix, o.matrix)
+    assert o2.mode == "level" and C.load(p)["acc"].channels == cal.channels
+    C.save(tmp_path / "plain.pscalib", {"acc": cal})
+    assert C.read(tmp_path / "plain.pscalib")[1] is None              # ancien fichier : pas d'orientation
+
+    # voies « … cal » dans le repère de référence : Z = 1 g, X = Y = 0 ; calibration retrouvée
+    from snoopy.core.derived import DerivedFactory as DF
+
+    class Rec:
+        channels = chans
+    fac = DF(Rec())
+    specs = [{"op": "ch", "key": f"Imu/{c.name}"} for c in chans]
+    out = C.calibrated_specs(cals["acc"], specs, o2)
+    ys = np.stack([fac.channel(s).read(0, n) for _n, s in out], 1)
+    np.testing.assert_allclose(ys.mean(0), [0, 0, 1], atol=0.01)
+    got = C.cals_from_specs(out)
+    np.testing.assert_allclose(got["acc"].matrix, cal.matrix, atol=1e-9)
+    np.testing.assert_allclose(C.orientation_from_specs(out).matrix, o.matrix)
+    assert C.orientation_from_specs(C.calibrated_specs(cal, specs)) is None
+
+
+def test_failed_sensor_does_not_stop_the_others():
+    """Magnétomètre inexploitable (mesures qui ne dessinent pas une sphère) : l'accéléromètre et
+    le gyroscope sont calibrés quand même, l'échec est signalé par capteur."""
+    rng = np.random.default_rng(2)
+    n = 600 * 10
+    U = _sphere(n, rng)
+    acc = U + rng.normal(scale=0.002, size=U.shape)
+    mag = np.array([5.0, 0.5, 0.8]) + rng.normal(scale=0.6, size=U.shape)     # offset fort, champ noyé
+    gyr = np.array([0.5, -1.0, 0.2]) + rng.normal(scale=0.05, size=U.shape)
+    ch = _fake_rec(["AccX", "AccY", "AccZ", "MagX", "MagY", "MagZ", "GyroX", "GyroY", "GyroZ"],
+                   np.concatenate([acc, mag, gyr], 1), 10.0, ["g"] * 3 + ["uT"] * 3 + ["deg/s"] * 3)
+    res = C.calibrate_recording(ch[:3], ch[3:6], ch[6:], method={"acc": "dynamic", "mag": "dynamic"})
+    assert "acc" in res and "gyro" in res and "mag" not in res
+    assert res["info"]["failed"]["mag"] == C.FIT_FAILED

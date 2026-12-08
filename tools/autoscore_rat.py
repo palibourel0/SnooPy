@@ -1,25 +1,25 @@
-"""Scorage automatique d'un dossier d'animaux (un sous-dossier par animal), avec rapport de
-comparaison au scorage manuel. Ne fait que LIRE le dossier des données : tout est écrit dans
-<dossier de sortie> (hors du dossier des données).
+"""Automatic scoring of a folder of animals (one sub-folder per animal), with a report comparing it
+with the manual scoring. Only READS the data folder: everything is written into <output folder>
+(outside the data folder).
 
-Même code que Outils ▸ Scorage automatique (plugin snoopy.plugins.autoscore), réglages par défaut :
-  1. descripteurs à 1 s (chaîne commune, fenêtre spectrale de 2 s) ; cache dans <sortie>/cache ;
-  2. piste d'activité (Outils ▸ Détection de l'activité, défauts : VeDBA > 0,05 g, ≥ 1 s) ;
-  3. apprentissage : 2 h au milieu de la phase claire + 2 h au milieu de la phase sombre de chaque
-     animal ENTIÈREMENT scoré (phase claire = 12 h les plus riches en sommeil) ;
-  4. hypnogramme écrit : animal entièrement scoré -> modèle appris sur les AUTRES animaux
-     (transfert : comparaison honnête aux 24 h du scorage manuel) ; autres animaux -> modèle appris
-     sur tous les animaux entièrement scorés ;
-  5. <sortie>/<n>/<n>_autoscore.exp : NOUVEL enregistrement qui lit les .bin d'origine sur place
-     (rien n'est copié ni modifié) ; pistes : « Hypnogram (manual copy) » si scoré, « Automatic
-     hypnogram », « Automatic hypnodensity » (probabilité de chaque état), « Activity » ;
-     <sortie>/<n>/<n>_hypnogram.csv : seconde par seconde, manuel, automatique, probabilités ;
-  6. <sortie>/autoscoring_report.md + autoscoring_metrics.csv : matrices de confusion,
-     sensibilité / spécificité par état, kappa (secondes scorées à la main).
+Same code as Tools > Automatic scoring (plugin snoopy.plugins.autoscore), default settings:
+  1. features at 1 s (common chain, 2 s spectral window); cache in <output>/cache;
+  2. activity track (Tools > Activity detection, defaults: VeDBA > 0.05 g, >= 1 s);
+  3. training: 2 h in the middle of the light phase + 2 h in the middle of the dark phase of each
+     FULLY scored animal (light phase = the 12 h richest in sleep);
+  4. hypnogram written: fully scored animal -> model trained on the OTHER animals (transfer: honest
+     comparison with the 24 h of manual scoring); other animals -> model trained on all the fully
+     scored animals;
+  5. <output>/<n>/<n>_autoscore.exp: NEW recording reading the original .bin in place (nothing is
+     copied or modified); tracks: "Hypnogram (manual copy)" if scored, "Automatic hypnogram",
+     "Automatic hypnodensity" (probability of each state), "Activity";
+     <output>/<n>/<n>_hypnogram.csv: second by second, manual, automatic, probabilities;
+  6. <output>/autoscoring_report.md + autoscoring_metrics.csv: confusion matrices,
+     sensitivity / specificity per state, kappa (seconds scored by hand).
 
-Usage : python tools/autoscore_rat.py <dossier des animaux> <dossier de sortie> [animaux, ex. 1,2,3]
-Un sous-dossier par animal : <n>/<n>_v2.exp, <n>/Rat<n>.exp ou <n>/<n>.exp (format actuel).
-Animal « entièrement scoré » : au moins 95 % de l'enregistrement scoré dans « Hypnogram ».
+Usage: python tools/autoscore_rat.py <animals folder> <output folder> [animals, e.g. 1,2,3]
+One sub-folder per animal: <n>/<n>_v2.exp, <n>/Rat<n>.exp or <n>/<n>.exp (current format).
+"Fully scored" animal: at least 95 % of the recording scored in "Hypnogram".
 """
 import csv
 import os
@@ -43,7 +43,7 @@ from snoopy.scoring.tracks import State  # noqa: E402
 
 ROOT, OUT = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 if os.path.normcase(OUT).startswith(os.path.normcase(ROOT) + os.sep) or os.path.normcase(OUT) == os.path.normcase(ROOT):
-    sys.exit("le dossier de sortie doit être HORS du dossier des données")
+    sys.exit("the output folder must be OUTSIDE the data folder")
 CACHE = os.path.join(OUT, "cache")
 os.makedirs(CACHE, exist_ok=True)
 CLASSES = ["AW", "QW", "SWS", "PS"]
@@ -84,12 +84,12 @@ for a in animals:
         X[a], names = A.features(recs[a], (*cm.resolve(recs[a]), cm.ppg_channel(recs[a])),
                                  norm=J.norm_of(rules))
         np.savez(cp, X=X[a], names=np.array(names, dtype=object))
-        say(f"descripteurs rat {a} : {X[a].shape} en {time.perf_counter() - t:.0f} s")
+        say(f"features rat {a}: {X[a].shape} in {time.perf_counter() - t:.0f} s")
     t = next((t for t in J.epoch_tracks(recs[a]) if t.name == MANUAL), None)
     man[a] = t if t is not None and np.any(np.asarray(t.values) != t.default) else None
     Y[a] = J.track_labels(man[a], len(X[a]), CLASSES)
 SCORED = [a for a in animals if np.mean(Y[a] >= 0) >= FULL]
-say("animaux :", animals, "| entièrement scorés :", SCORED, "| partiellement :",
+say("animals:", animals, "| fully scored:", SCORED, "| partly:",
     [f"{a} ({np.mean(Y[a] >= 0):.0%})" for a in animals if a not in SCORED and np.any(Y[a] >= 0)])
 TRAIN = {a: J.train_mask(Y[a], "phases", 2.0, sleep_idx=[CLASSES.index(c) for c in SLEEP]) for a in SCORED}
 ref_man = next(man[a] for a in animals if man[a] is not None)
@@ -101,7 +101,7 @@ EV, REF = {}, {}
 for a in animals:
     acc = D.find_channels(recs[a])[0]
     if acc is None:
-        raise SystemExit(f"rat {a} : pas d'accéléromètre pour la piste d'activité")
+        raise SystemExit(f"rat {a}: no accelerometer for the activity track")
     thr = {"acc": float(np.log10(D.DEFAULT_ACC_THRESHOLD_G / V.acc_to_g(acc[0].unit)))}
     EV[a], _info = D.detect(recs[a], D.ActivityParams(), thresholds=thr)
     n = len(X[a])
@@ -116,7 +116,7 @@ def fit(train_animals):
 
 
 model_all = fit(SCORED)
-say(f"modèle (tous) : {sum(int(TRAIN[a].sum()) for a in SCORED) / 3600:.1f} h de {'+'.join(SCORED)}")
+say(f"model (all): {sum(int(TRAIN[a].sum()) for a in SCORED) / 3600:.1f} h of {'+'.join(SCORED)}")
 PRED, HOW = {}, {}
 for a in animals:
     if a in SCORED:
@@ -126,7 +126,7 @@ for a in animals:
     else:
         PRED[a] = model_all.predict(X[a], full=True, ref=REF[a])
         HOW[a] = f"trained on rats {', '.join(SCORED)}"
-    say(f"rat {a} : {HOW[a]}")
+    say(f"rat {a}: {HOW[a]}")
 # comparaison sur les époques du scorage manuel (époque d'éveil = AW si ≥ 1 s d'AW) : J.to_epochs
 EP = {a: J.to_epochs(PRED[a][0], CLASSES, *J.track_grid(man[a])) if man[a] is not None else PRED[a][0] for a in animals}
 METRICS = {a: J.scoring_metrics(Y[a], EP[a], CLASSES) for a in animals if np.sum(Y[a] >= 0) >= 3600}   # ≥ 1 h scoré
@@ -173,7 +173,7 @@ for a in animals:
             w.writerow([i, lab[Y[a][i]] if Y[a][i] >= 0 else "", CLASSES[pred[i]]] +
                        [f"{p:.3f}" for p in post[i]] + [f"{REF[a]['active_s'][i]:.2f}"])
     OUTS[a] = (out, csv_p)
-    say("écrit :", out)
+    say("written:", out)
 
 # ---------------------------------------------------------------- 6. rapport
 L = []
@@ -237,4 +237,4 @@ with open(os.path.join(OUT, "autoscoring_metrics.csv"), "w", newline="", encodin
         for i, c in enumerate(CLASSES):
             for j, c2 in enumerate(CLASSES):
                 w.writerow([a, c, f"confusion_pct_to_{c2}", f"{m['confusion_pct'][i][j]:.2f}"])
-say(f"rapport : {os.path.join(OUT, 'autoscoring_report.md')} | durée {time.perf_counter() - t_start:.0f} s")
+say(f"report: {os.path.join(OUT, 'autoscoring_report.md')} | duration {time.perf_counter() - t_start:.0f} s")

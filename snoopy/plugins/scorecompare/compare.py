@@ -137,11 +137,11 @@ def _f(x, d=3):
 
 def unit_label(unit, epoch_s):
     if unit == "second":
-        return "à la seconde"
-    return f"par époque de {epoch_s:g} s" if epoch_s else "par époque de la référence"
+        return "per second"
+    return f"per {epoch_s:g} s epoch" if epoch_s else "per reference epoch"
 
 
-def markdown(cmp: Comparison, units=UNITS, title="Concordance des scorages", note="", ref_name=""):
+def markdown(cmp: Comparison, units=UNITS, title="Scoring agreement", note="", ref_name=""):
     """Rapport Markdown : résumé, puis pour chaque scorage et chaque comptage la matrice de
     concordance (effectifs et %), les métriques par état et le détail par enregistrement."""
     cl = cmp.classes()
@@ -150,18 +150,19 @@ def markdown(cmp: Comparison, units=UNITS, title="Concordance des scorages", not
     L = [f"# {title}\n"]
     if note:
         L.append(note + "\n")
-    L.append(f"Référence : **{ref_name}**" + (f" (époques de {ep:g} s)" if ep else "") + ". "
-             f"Enregistrements : {', '.join(cmp.recordings())}. États : {', '.join(cl)}.\n")
-    L.append("Comptage **à la seconde** : chaque seconde scorée des deux côtés. **Par époque** : une valeur "
-             "par époque de la référence, l'état comparé étant celui de la majorité de ses secondes "
-             "(égalité : le premier état dans l'ordre ci-dessus).\n")
-    L.append("Pour chaque état (« positif » = cet état) : **sensibilité** = part de cet état (référence) "
-             "retrouvée ; **spécificité** = part des autres états (référence) non classés dans cet état ; "
-             "**VPP** (précision) = part de cet état (comparé) confirmée par la référence ; **F1** = moyenne "
-             "harmonique de la sensibilité et de la VPP ; **kappa** de Cohen : accord corrigé du hasard.\n")
-    L.append("## Résumé (enregistrements réunis)\n")
-    L.append("| Scorage | Comptage | kappa | exactitude | exactitude équilibrée | "
-             + " | ".join(f"sens. {c} | spéc. {c}" for c in cl) + " |")
+    L.append(f"Reference: **{ref_name}**" + (f" ({ep:g} s epochs)" if ep else "") + ". "
+             f"Recordings: {', '.join(cmp.recordings())}. States: {', '.join(cl)}.\n")
+    L.append("Counting **per second**: each second scored on both sides. **Per epoch**: one value per "
+             "reference epoch, the compared state being the majority of its seconds (tie: the first state "
+             "in the order above).\n")
+    L.append("For each state (\"positive\" = this state): **sensitivity** = fraction of this state "
+             "(reference) found; **specificity** = fraction of the other states (reference) not classified "
+             "as this state; **PPV** (precision) = fraction of this state (compared) confirmed by the "
+             "reference; **F1** = harmonic mean of sensitivity and PPV; Cohen's **kappa**: agreement "
+             "corrected for chance.\n")
+    L.append("## Summary (recordings pooled)\n")
+    L.append("| Scoring | Counting | kappa | accuracy | balanced accuracy | "
+             + " | ".join(f"sens. {c} | spec. {c}" for c in cl) + " |")
     L.append("|---|---|---|---|---|" + "---|---|" * S)
     for sc in cmp.scorings():
         for u in units:
@@ -181,21 +182,21 @@ def markdown(cmp: Comparison, units=UNITS, title="Concordance des scorages", not
                 continue
             C = np.array(m["confusion"])
             P = np.array(m["confusion_pct"])
-            what = "secondes" if u == "second" else "époques"
+            what = "seconds" if u == "second" else "epochs"
             step = 1.0 if u == "second" else (ep or 1.0)
-            L.append(f"### Comptage {unit_label(u, ep)} ({m['n']} {what}, {m['n'] * step / 3600:.1f} h)\n")
-            L.append(f"kappa **{_f(m['kappa'])}**, exactitude {_f(m['accuracy'])}, exactitude équilibrée "
-                     f"{_f(m['balanced_accuracy'])}, F1 moyen {_f(m['macro_f1'])}.\n")
-            L.append("Matrice de concordance (lignes = référence, colonnes = scorage comparé ; effectifs et % "
-                     "de chaque état de référence) :\n")
-            L.append("| référence \\ comparé | " + " | ".join(cl) + " | total |")
+            L.append(f"### Counting {unit_label(u, ep)} ({m['n']} {what}, {m['n'] * step / 3600:.1f} h)\n")
+            L.append(f"kappa **{_f(m['kappa'])}**, accuracy {_f(m['accuracy'])}, balanced accuracy "
+                     f"{_f(m['balanced_accuracy'])}, mean F1 {_f(m['macro_f1'])}.\n")
+            L.append("Confusion matrix (rows = reference, columns = compared scoring; counts and % of each "
+                     "reference state):\n")
+            L.append("| reference \\ compared | " + " | ".join(cl) + " | total |")
             L.append("|---|" + "---|" * (S + 1))
             for i, c in enumerate(cl):
                 cells = [f"{C[i, j]} ({P[i][j]:.1f} %)" for j in range(S)]
                 cells[i] = f"**{cells[i]}**"
                 L.append(f"| **{c}** | " + " | ".join(cells) + f" | {C[i].sum()} |")
             L.append("| total | " + " | ".join(str(C[:, j].sum()) for j in range(S)) + f" | {C.sum()} |\n")
-            L.append("| État | sensibilité | spécificité | VPP | F1 | % du temps (référence) | % du temps (comparé) |")
+            L.append("| State | sensitivity | specificity | PPV | F1 | % of time (reference) | % of time (compared) |")
             L.append("|---|---|---|---|---|---|---|")
             for c in cl:
                 p = m["per_class"][c]
@@ -203,8 +204,8 @@ def markdown(cmp: Comparison, units=UNITS, title="Concordance des scorages", not
                          f"{_f(p['f1'])} | {p['time_pct_ref']:.1f} | {p['time_pct_test']:.1f} |")
             L.append("")
             if len(cmp.recordings()) > 1:
-                L.append("Par enregistrement (kappa ; sensibilité / spécificité de chaque état) :\n")
-                L.append("| Enregistrement | kappa | " + " | ".join(f"{c} sens. / spéc." for c in cl) + " |")
+                L.append("Per recording (kappa; sensitivity / specificity of each state):\n")
+                L.append("| Recording | kappa | " + " | ".join(f"{c} sens. / spec." for c in cl) + " |")
                 L.append("|---|---|" + "---|" * S)
                 for r in cmp.recordings():
                     ma = cmp.metrics(sc, u, r)

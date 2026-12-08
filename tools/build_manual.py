@@ -1,8 +1,8 @@
-﻿"""Génère docs/MANUAL.pdf (français) et docs/MANUAL_en.pdf (anglais) à partir de
-docs/MANUAL.md et docs/MANUAL_en.md (Qt seul, rien à installer).
+﻿"""Generate docs/MANUAL.pdf (French) and docs/MANUAL_en.pdf (English) from
+docs/MANUAL.md and docs/MANUAL_en.md (Qt only, nothing to install).
 
-Usage : python tools/build_manual.py [--preview DOSSIER]
-  --preview : écrit aussi chaque page en PNG (contrôle visuel sans lecteur PDF)."""
+Usage: python tools/build_manual.py [--preview FOLDER]
+  --preview: also writes each page as PNG (visual check without a PDF reader)."""
 import os
 import re
 import sys
@@ -125,7 +125,7 @@ def build(preview=None, SRC=None, OUT=None, title=""):
             doc.drawContents(p, QRectF(0, i * ps.height(), ps.width(), ps.height()))
             p.end()
             img.save(os.path.join(preview, f"page_{i + 1:02d}.png"))
-        print("aperçu :", preview)
+        print("preview:", preview)
 
 
 if __name__ == "__main__":

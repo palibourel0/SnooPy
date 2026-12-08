@@ -20,6 +20,7 @@ EXPECTED = {
     "microarousal": ([(Menu.TOOLS, "Détection des micro-éveils…", None)], ["detect", "dialog"]),
     "unsupervised": ([(Menu.TOOLS, "Scorage non supervisé…", "recording")], ["features", "model", "job", "dialog"]),
     "imucalib": ([(Menu.TOOLS, "Calibration IMU…", None)], ["calib", "dialog"]),
+    "imu3d": ([(Menu.TOOLS, "Orientation 3D (IMU)…", "recording")], ["orientation", "state", "model", "fusion", "panel", "dialog"]),
     "videogen": ([(Menu.TOOLS, "Générer une vidéo…", "recording")], ["render", "layout", "dialog"]),
     "artefacts": ([(Menu.TOOLS, "Détection d'artefacts…", "recording")], ["detect", "dialog"]),
     "activity": ([(Menu.TOOLS, "Détection de l'activité…", "recording")], ["detect", "dialog"]),
@@ -159,6 +160,7 @@ def test_builtin_dialogs(ctx, pid):
 
 KINDS = {"phynitty": ["import"], "gps": ["menu", "panel"], "videogen": ["tool"],
          "artefacts": ["tool"], "activity": ["tool"], "autoscore": ["tool"], "microarousal": ["tool"], "unsupervised": ["tool"], "imucalib": ["tool"],
+         "imu3d": ["panel", "process", "tool"],
          "quantif": ["analysis"], "statespectrum": ["analysis"], "scorecompare": ["analysis"], "boris": ["import"],
          "sleepworks": ["import"], "yousleep": ["import"]}
 

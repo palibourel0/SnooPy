@@ -204,6 +204,40 @@ class ImuCalibrationDialog(QDialog):
         l3.addWidget(self.tabs, 1)
         l3.addWidget(self.msg)
 
+        # --- 4. position de référence (correction d'orientation, enregistrée avec la calibration)
+        self.orient = None                      # C.Orientation ou None
+        g4 = QGroupBox(tr("4. Position de référence (orientation du logger)"))
+        g4.setToolTip(tr(
+            "Repère choisi pour les voies calibrées : placez le curseur (ou entrez l'instant) où le logger est "
+            "dans la position de référence, puis « Définir ». La correction est enregistrée dans le fichier de "
+            "calibration et s'applique à tous les enregistrements faits avec ce logger."))
+        self.ref_t = QDoubleSpinBox(decimals=2, minimum=0, maximum=1e8, suffix=" s")
+        self.ref_t.setValue(float(getattr(ctx, "cursor", 0.0) or 0.0))
+        self.ref_t.setToolTip(tr("Instant de la référence dans les données choisies en 1 (médiane sur ± 0,5 s)"))
+        b_cur = QPushButton(tr("Curseur"))
+        b_cur.setToolTip(tr("Instant du curseur de l'enregistrement ouvert"))
+        b_cur.clicked.connect(lambda: self.ref_t.setValue(float(getattr(self.ctx, "cursor", 0.0) or 0.0)))
+        self.ref_mode = QComboBox()
+        for key, lbl in C.REF_MODES:
+            self.ref_mode.addItem(tr(lbl), key)
+        self.ref_mode.setToolTip(tr("À plat : la pesanteur de la référence devient l'axe Z, le cap réel est gardé. "
+                                    "Tout à zéro : en plus, le cap de X à la référence devient 0 (magnétomètre "
+                                    "calibré nécessaire)."))
+        self.b_ref = QPushButton(tr("Définir la position de référence"))
+        self.b_ref.clicked.connect(self.set_reference)
+        self.b_ref_clear = QPushButton(tr("Retirer"))
+        self.b_ref_clear.clicked.connect(self.clear_reference)
+        self.ref_lbl = QLabel()
+        self.ref_lbl.setWordWrap(True)
+        l4 = QHBoxLayout(g4)
+        l4.addWidget(QLabel(tr("Instant")))
+        l4.addWidget(self.ref_t)
+        l4.addWidget(b_cur)
+        l4.addWidget(self.ref_mode)
+        l4.addWidget(self.b_ref)
+        l4.addWidget(self.b_ref_clear)
+        l4.addWidget(self.ref_lbl, 1)
+
         # --- boutons
         b_run = QPushButton(tr("Calculer"))
         b_run.setDefault(True)
@@ -238,6 +272,7 @@ class ImuCalibrationDialog(QDialog):
         top.addWidget(g2, 1)
         lay.addLayout(top)
         lay.addWidget(g3, 1)
+        lay.addWidget(g4)
         lay.addWidget(note)
         lay.addLayout(bl)
         self.resize(1150, 760)
@@ -254,6 +289,7 @@ class ImuCalibrationDialog(QDialog):
         if not cals:
             return
         self.cals = cals
+        self.orient = C.orientation_from_specs(items)
         self.points = {}
         self.source_path = ""
         self.msg.setText(tr("Calibration appliquée à l'enregistrement rechargée") + " : "
@@ -331,6 +367,51 @@ class ImuCalibrationDialog(QDialog):
     def _update_buttons(self):
         self.b_save.setEnabled(bool(self.cals))
         self.b_apply.setEnabled(bool(self.cals) and self.ctx.rec is not None)
+        self.b_ref.setEnabled("acc" in self.cals and self.src_rec is not None)
+        self.b_ref_clear.setEnabled(self.orient is not None)
+        o = self.orient
+        if o is None:
+            self.ref_lbl.setText(tr("Aucune : axes du capteur"))
+            return
+        r, p, y = o.angles()
+        mode = dict(C.REF_MODES).get(o.mode, o.mode)
+        src = os.path.basename(o.source) if o.source else ""
+        self.ref_lbl.setText(f"{tr(mode)} — {tr('correction')} : roll {r:.1f}°, pitch {p:.1f}°, yaw {y:.1f}°"
+                             f" ({tr('référence')} {o.time:.1f} s{', ' + src if src else ''})")
+
+    # ------------------------------------------------------------------ position de référence
+    def _ref_channels(self, cal):
+        """Voies X, Y, Z d'une calibration dans les données choisies en 1 (mêmes noms, sinon
+        les voies choisies)."""
+        rec = self.src_rec
+        if rec is None or cal is None:
+            return None
+        by = {c.name: c for c in rec.channels}
+        if all(n in by for n in cal.channels):
+            return [by[n] for n in cal.channels]
+        return self._picked(cal.kind)
+
+    def set_reference(self):
+        if "acc" not in self.cals or self.src_rec is None:
+            return
+        mode = self.ref_mode.currentData()
+        try:
+            o = C.reference_orientation(self.cals, self._ref_channels, self.ref_t.value(), mode,
+                                        getattr(self.src_rec, "path", "") or "")
+        except ValueError as e:
+            QMessageBox.warning(self, self.windowTitle(), tr(str(e)))
+            return
+        self.orient = o
+        text = tr("Position de référence définie") + ". "
+        if mode == "full" and o.mag is None:
+            text += tr("Pas de magnétomètre calibré : le cap n'est pas mis à zéro (= à plat).") + " "
+        self.msg.setText(text + tr("« Enregistrer » la garde dans le fichier de calibration ; « Appliquer » "
+                                   "l'utilise pour les voies « … cal »."))
+        self._update_buttons()
+
+    def clear_reference(self):
+        self.orient = None
+        self._update_buttons()
 
     # ------------------------------------------------------------------ calcul
     def run(self):
@@ -373,13 +454,24 @@ class ImuCalibrationDialog(QDialog):
                                         method={k: m.currentData() for k, m in self.methods.items()})
         except ValueError as e:
             self._close_progress(pd)
-            QMessageBox.warning(self, self.windowTitle(), str(e))
+            QMessageBox.warning(self, self.windowTitle(), tr(str(e)))
             return
         self._close_progress(pd)
         if cancelled[0]:
             return
         QApplication.processEvents()                 # fenêtre de progression fermée tout de suite
+        failed = res.get("info", {}).get("failed", {})
+        if failed:                                   # capteur(s) non calibré(s) : dit lequel et pourquoi
+            lbl = {k: tr(name) for k, name, _p in SENSORS}
+            QMessageBox.warning(self, self.windowTitle(),
+                                "\n\n".join(f"{lbl.get(k, k)} : {tr(m)}" for k, m in failed.items())
+                                + ("\n\n" + tr("Les autres capteurs sont calibrés.")
+                                   if any(isinstance(v, C.SensorCal) for v in res.values()) else ""))
+            if not any(isinstance(v, C.SensorCal) for v in res.values()):
+                return
         self.cals = {k: v for k, v in res.items() if isinstance(v, C.SensorCal)}
+        had_ref = self.orient is not None
+        self.orient = None                           # prise avec l'ancienne calibration : à redéfinir
         self.source_path = getattr(self.src_rec, "path", "")
         info = res.get("info", {})
         # graphes : les points réellement utilisés par le calcul (pas de 2e lecture du fichier)
@@ -403,6 +495,8 @@ class ImuCalibrationDialog(QDialog):
                           "distingue pas d'une différence de gain entre axes (offsets par axe peu fiables). Pour "
                           "une calibration complète : fichier de calibration (boîtier tourné sur ses 6 faces).")
                      + "</span>")
+        if had_ref:
+            text += "<br>" + tr("Position de référence retirée (calibration recalculée) : redéfinissez-la.")
         self.msg.setText(text)
         self._show()
 
@@ -615,8 +709,9 @@ class ImuCalibrationDialog(QDialog):
             return
         if not p.lower().endswith(".pscalib"):
             p += ".pscalib"
-        C.save(p, self.cals, self.source_path)
-        self.msg.setText(f"{tr('Calibration enregistrée')} : {p}")
+        C.save(p, self.cals, self.source_path, orientation=self.orient)
+        self.msg.setText(f"{tr('Calibration enregistrée')} : {p}"
+                         + (f" ({tr('avec la position de référence')})" if self.orient is not None else ""))
 
     def load(self):
         from snoopy.plugin import recording_dir as current_rec_dir
@@ -625,13 +720,14 @@ class ImuCalibrationDialog(QDialog):
         if not p:
             return
         try:
-            self.cals = C.load(p)
+            self.cals, self.orient = C.read(p)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, self.windowTitle(), f"{p}\n\n{e}")
+            QMessageBox.warning(self, self.windowTitle(), f"{p}\n\n{tr(str(e))}")
             return
         self.points = {}
         self.source_path = p
-        self.msg.setText(f"{tr('Calibration chargée')} : {p}")
+        self.msg.setText(f"{tr('Calibration chargée')} : {p}"
+                         + (f" ({tr('avec la position de référence')})" if self.orient is not None else ""))
         self._show()
 
     # ------------------------------------------------------------------ application
@@ -662,7 +758,7 @@ class ImuCalibrationDialog(QDialog):
                 continue
             specs = [{"op": "ch", "key": channel_key(c)} for c in chans]
             after = next((l for l in reversed(ctx.lanes) if l.traces and l.traces[0].spec in specs), None)
-            for name, spec in C.calibrated_specs(cal, specs):
+            for name, spec in C.calibrated_specs(cal, specs, self.orient):
                 old = next((l for l in ctx.lanes if l.name == name and l.traces[0].spec.get("op") == "imucal"), None)
                 if old is not None:                         # déjà appliquée : remplacée
                     ctx.remove_lanes([old])

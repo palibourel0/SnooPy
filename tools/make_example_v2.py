@@ -1,15 +1,15 @@
-"""Crée un .exp v2 multi-groupes pointant directement sur les .bin bruts Phynitty
-(Ephy / Aux / Imu / Oxym), sans fusion ni ré-échantillonnage.
+"""Create a multi-group v2 .exp pointing directly at the raw Phynitty .bin files
+(Ephy / Aux / Imu / Oxym), without merging or resampling.
 
-Les calibrations sont reprises du .exp fusionné (v1) ; pour l'Oxym (24 bits
-non signé), AdcZero/Range sont choisis pour reproduire exactement la
-conversion de MergeBinFiles.m : int16 = ADC/8 - 32768, Range/8.
+Calibrations are taken from the merged (v1) .exp; for the Oxym (24-bit unsigned),
+AdcZero/Range are chosen to reproduce exactly the conversion of MergeBinFiles.m:
+int16 = ADC/8 - 32768, Range/8.
 
-Pistes de scorage : l'hypnogramme existant (.H du fusionné, 1 Hz, 30 s) +
-une piste d'événements continue vide, pour l'exemple.
+Scoring tracks: the existing hypnogram (.H of the merged file, 1 Hz, 30 s) + an empty
+continuous event track, for the example.
 
-Usage :
-    python tools/make_example_v2.py "<dossier brut>" "<.exp fusionné>"
+Usage:
+    python tools/make_example_v2.py "<raw folder>" "<merged .exp>"
 """
 import os
 import sys
@@ -70,5 +70,5 @@ new_event_track(rec, "Evenements", [State(1, "Artefact", "a", "#ff0000"),
                                     State(2, "Micro-eveil", "m", "#ffa500")])
 new_marker_track(rec, "Marqueurs", [State(1, "Stim", "s", "#00c000"), State(2, "Note", "n", "#ffff00")])
 save_exp(rec)
-print("écrit :", out)
+print("written:", out)
 print(rec.summary())
