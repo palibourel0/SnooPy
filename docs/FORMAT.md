@@ -135,6 +135,12 @@ recalage* / *Revenir à l'origine*. Les repères sont mémorisés dans le `.pysl
            "gps:Collier": {"t": "2026-03-01T08:12:00.000+01:00"}}}    // heure d'origine du point
 ```
 
+Réglages des plugins pour cet enregistrement (`app.recording_state()`) : clé `"plugin_state"`
+du `.pysleep`, `{id du plugin: {…}}` ; par ex. `imu3d` (plugin externe Orientation 3D) : voies et
+signes des axes, position de référence. Les voies calculées par un plugin (`{"op": "<id>.<nom>",
+"args": [...], "p": {...}}`, par ex. `imu3d.angle`) sont gardées comme les autres voies
+dérivées ; sans le plugin, elles ne s'affichent pas.
+
 Anciennes paires `{"video": {"cam", "file", "v"}, "signal": {"group", "file", "i"}}` : converties
 à la lecture. Historique des recalages (30 derniers, pour *Annuler le dernier recalage* même après
 une relance) : clé `"sync_undo"` du `.pysleep`, `[{"label", "when", "snap"}]`, `snap` = état

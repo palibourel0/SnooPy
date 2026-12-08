@@ -108,6 +108,7 @@ Un plugin se branche à un ou plusieurs niveaux. Un même plugin peut en combine
 | **Import de pistes** | `app.add_action(Menu.TRACK_IMPORT, …)` | Scorage ▸ Importer | YouSleep, SleepWorks, BORIS |
 | **Export de pistes** | `app.add_action(Menu.TRACK_EXPORT, …)` | Scorage ▸ Exporter | CSV, formats d'autres logiciels |
 | **Traitement de voie** | `app.add_process(op, f)` + action `Menu.SIGNALS` | menu Signaux | filtres, enveloppes, angles |
+| **Voie à plusieurs entrées** | `app.add_combine(op, f)` + `app.new_lane(spec)` | voies affichées | angles d'une centrale inertielle (imu3d) |
 | **Analyse** | `app.add_action(Menu.ANALYSIS, …)` | menu Analyse | quantification, spectres par état, SWA |
 | **Outil** | `app.add_action(Menu.TOOLS, …)` | menu Outils | détections, scorage automatique, calibration |
 | **Panneau** | `app.add_panel(Classe)` | fenêtre ancrable (menu Vue) | carte GPS, vidéo, spectre |
@@ -150,6 +151,29 @@ app.add_action(Menu.SIGNALS, "Enveloppe sigma", lambda app: app.apply_process(
 - La fonction doit être **rapide** : elle est appelée à chaque déplacement de la vue.
   Un calcul long (sur tout l'enregistrement) relève d'un outil, pas d'un traitement de voie.
 - Les paramètres doivent être des valeurs JSON simples (nombres, textes, listes).
+
+### add_combine — une voie calculée à partir de plusieurs voies
+
+Comme `add_process`, mais avec plusieurs entrées (même fréquence : les plus lentes sont
+rééchantillonnées) et sans marge : chaque échantillon ne dépend que des entrées au même instant.
+
+```python
+def angle(ys, fs, out="roll", **p):          # ys : liste des voies d'entrée (même longueur)
+    return np.degrees(np.arctan2(ys[1], ys[2]))
+
+app.add_combine("imu3d.angle", angle, label=lambda p, noms: p.get("name", "angle"), unit="°")
+app.new_lane({"op": "imu3d.angle", "args": [spec_x, spec_y, spec_z], "p": {"out": "roll"}}, nom="Roll")
+```
+
+`unit` : texte, ou `unit(p, unité commune des entrées)`. Pour lire une voie (brute ou
+dérivée, par ex. « AccX cal ») : `ch = app.channel(spec)`, puis `ch.read(s0, s1)`, `ch.fs`.
+
+### Réglages par enregistrement
+
+`app.recording_state()` : un dict propre au plugin **pour l'enregistrement ouvert**, gardé dans
+le `.pysleep` avec l'affichage (vide pour un nouvel enregistrement, rechargé avant
+`recordingOpened`). Valeurs JSON simples. `app.save_view()` l'enregistre tout de suite.
+Pour des préférences générales (toutes les données) : `app.settings` (QSettings).
 
 ### add_reader — un format d'enregistrement
 

@@ -115,3 +115,32 @@ def test_install_zip_single_file_and_unsafe(tmp_path):
     bad = _zip(tmp_path / "bad.zip", {"../evil/__init__.py": ""})
     with pytest.raises(ValueError):
         zip_plugins(str(bad))
+
+
+# ---------------------------------------------------------------- voie à plusieurs entrées (add_combine)
+def test_combine_channel_from_plugin(tmp_path):
+    import numpy as np
+    from datetime import datetime, timedelta, timezone
+
+    from snoopy.core.derived import DerivedFactory, register_combine
+    from snoopy.io.exp import format_tstart, load_exp, write_exp_v2
+    from snoopy.plugin import CombineDef
+
+    np.c_[np.arange(100.0), 2 * np.arange(100.0)].astype("<f4").tofile(tmp_path / "a.bin")
+    t0 = datetime(2026, 1, 1, tzinfo=timezone(timedelta(hours=1)))
+    write_exp_v2(str(tmp_path / "t.exp"), [{"Name": "G", "SamplingRate": 10, "AcquisitionType": "float32",
+                                            "NbChan": 2, "Files": [{"FileName": "a.bin", "TStart": format_tstart(t0),
+                                                                    "Duration": 10000}],
+                                            "Channels": [{"Name": "x", "Unit": "g"}, {"Name": "y", "Unit": "g"}]}])
+    rec = load_exp(str(tmp_path / "t.exp"))
+    undo = register_combine(CombineDef("test.wsum", lambda ys, fs, k=1.0, **p: ys[0] + k * ys[1],
+                                       label=lambda p, names: f"wsum({','.join(names)})", unit="°"))
+    try:
+        spec = {"op": "test.wsum", "args": [{"op": "ch", "key": "G/x"}, {"op": "ch", "key": "G/y"}], "p": {"k": 0.5}}
+        ch = DerivedFactory(rec).channel(spec)
+        assert ch.name == "wsum(x,y)" and ch.unit == "°"
+        assert np.allclose(np.asarray(ch.read(10, 20)).ravel(), 2 * np.arange(10, 20))
+    finally:
+        undo()
+    from snoopy.core.derived import COMBINE
+    assert "test.wsum" not in COMBINE

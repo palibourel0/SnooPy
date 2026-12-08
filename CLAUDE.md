@@ -278,6 +278,14 @@ mettre à jour. Quand il le demande :
   annulable après une relance. Heures d'origine jamais modifiées (paramètres TimeShift / TimeScale /
   TimeAnchor / ScaleGaps dans le .exp). Vidéo à FICHIER TIMER + dérive : autorisée, les heures du timer sont
   étirées (dérive de l'horloge qui a écrit le timer) ; fichier par fichier pour les signaux : décalage seul.
+- **Orientation 3D (IMU)** (plugin EXTERNE `imu3d`, dépôt snoopy.plugin, 2026-12-08) : panneau 3D du
+  logger au curseur + voies d'angles (« Roll », « Pitch », « Heading », « Tilt from vertical ») ; mêmes
+  conventions que Signaux ▸ Accéléromètre (roll = atan2(ay, az), pitch = atan2(−ax, √(ay²+az²))) ; cap
+  0–360° depuis le nord magnétique ; axes : voie + signe par axe, voies « … cal » proposées d'abord.
+  Référence au curseur (moyenne ± 0,5 s) : « mise à plat » (défaut, cap réel gardé) ou « tout à zéro ».
+  Phase 1 : accéléromètre (+ magnétomètre), sans mémoire (calcul à la volée) ; à venir : gyroscope
+  (fusion, calcul de fond + cache), modèles 3D STL / OBJ. API ajoutée pour lui : `add_combine`,
+  `recording_state` (clé `plugin_state` du .pysleep), `save_view`, `channel(spec)`.
 - **Calibration IMU** (plugin `snoopy/plugins/imucalib/calib.py`, Outils ▸ Calibration IMU) : jamais
   de modification des données ; la calibration (.pscalib) crée des voies dérivées « … cal »
   (spec `imucal`). Deux méthodes seulement (accéléromètre / magnétomètre), gains toujours

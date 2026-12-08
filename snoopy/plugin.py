@@ -93,6 +93,15 @@ class ProcessDef:
 
 
 @dataclass
+class CombineDef:
+    """Voie calculée à partir de plusieurs voies (ex. angles d'une centrale inertielle)."""
+    op: str
+    func: Callable                       # func(ys, fs, **p) -> np.ndarray ; ys : liste d'entrées
+    label: Callable = None               # label(p, noms des entrées) -> str
+    unit: object = ""                    # unité (str) ou unit(p, unité commune des entrées) -> str
+
+
+@dataclass
 class MenuDef:
     plugin: str
     title: str
@@ -218,6 +227,26 @@ class PluginAPI:
         self._reg.kind("process")
         self._reg.undo.append(register_process(ProcessDef(op, func, label, pad)))
 
+    def add_combine(self, op: str, func: Callable, *, label: Callable | None = None, unit="") -> None:
+        """Voie calculée à partir de PLUSIEURS voies : func(ys, fs, **p) -> y (sans mémoire : chaque
+        échantillon ne dépend que des entrées au même instant). Spec : {"op": op, "args": [specs
+        des entrées], "p": {...}} ; créée par app.new_lane(spec), gardée dans l'affichage et les
+        layouts. op : préfixer par l'id du plugin (« imu3d.angle »)."""
+        from .core.derived import register_combine
+        self._reg.kind("process")
+        self._reg.undo.append(register_combine(CombineDef(op, func, label, unit)))
+
+    def recording_state(self) -> dict:
+        """Réglages du plugin POUR L'ENREGISTREMENT OUVERT (dict modifiable sur place), gardés
+        dans le .pysleep avec l'affichage ; vide pour un nouvel enregistrement. Rechargés à
+        l'ouverture, avant le signal recordingOpened."""
+        return self.ctx.plugin_state.setdefault(self._plugin.id, {})
+
+    def save_view(self) -> None:
+        """Enregistre tout de suite l'affichage (.pysleep), dont recording_state()."""
+        if self.rec is not None:
+            self.window.save_view()
+
     # ------------------------------------------------------------------ outils pour les plugins
     def apply_process(self, lanes, op: str, **p) -> None:
         """Applique un traitement (natif ou ajouté par add_process) aux voies données."""
@@ -271,10 +300,16 @@ class PluginAPI:
         return new_event_track(self.rec, unique_track_name(self.rec, name), list(states))
 
     def new_lane(self, spec: dict, after=None, name: str | None = None):
-        """Ajoute Ã  l'affichage une voie (dÃ©rivÃ©e) dÃ©crite par `spec`, par ex.
+        """Ajoute à l'affichage une voie (dérivée) décrite par `spec`, par ex.
         {"op": "mon_plugin.op", "p": {...}, "args": [{"op": "ch", "key": channel_key(voie)}]},
-        aprÃ¨s la voie `after` (ou Ã  la fin). Renvoie la voie affichÃ©e, ou None si impossible."""
+        après la voie `after` (ou à la fin). Renvoie la voie affichée, ou None si impossible."""
         return new_lane(self.ctx, spec, after, name)
+
+    def channel(self, spec: dict):
+        """Voie (brute ou dérivée, ex. « … cal ») décrite par `spec`, pour lire ses données :
+        ch.read(s0, s1) (échantillons, unités physiques), ch.fs, ch.unit ; None si introuvable."""
+        f = getattr(self.ctx, "factory", None)
+        return f.channel(spec) if f is not None else None
 
     def tracks_changed(self, track=None) -> None:
         """Signale des pistes ajoutées ou modifiées (affichage, navigateur, listes) ;
