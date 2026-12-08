@@ -386,11 +386,12 @@ def put(track, vals):
     track.dirty = True
 
 
-def write_result(path, model, pred, post=None, mode="tracks", name=TRACK_NAME, copy_track=None):
+def write_result(path, model, pred, post=None, mode="tracks", name=TRACK_NAME, copy_track=None, dest=None):
     """Écrit le résultat d'un fichier (pas l'enregistrement ouvert dans SnooPy).
     mode "tracks" : nouvelles pistes dans Events/ de l'enregistrement (format SnooPy actuel
     seulement ; le .exp n'est pas réécrit) ; "file" : nouveau fichier <nom>_autoscored.exp (avec, si
-    copy_track est le nom d'une piste, sa COPIE). post (n, nb de classes) : hypnodensité, dans une
+    copy_track est le nom d'une piste, sa COPIE), ou `dest` (chemin d'un .exp, ailleurs possible :
+    il lit les .bin d'origine sur place ; jamais d'écrasement). post (n, nb de classes) : hypnodensité, dans une
     DEUXIÈME piste (« Automatic hypnodensity » : mêmes états, probabilités rattachées), à côté de
     l'hypnogramme. Renvoie le chemin du .exp qui porte les pistes."""
     from snoopy.io.exp import FORMAT_VERSION, load_exp, new_epoch_track, save_exp, save_tracks
@@ -405,7 +406,12 @@ def write_result(path, model, pred, post=None, mode="tracks", name=TRACK_NAME, c
     else:
         src = next((t for t in epoch_tracks(rec) if t.name == copy_track), None) if copy_track else None
         rec.tracks = []
-        out = auto_path(path)
+        if dest:
+            from snoopy.io.exp import unique_path
+            os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
+            out = unique_path(os.path.abspath(dest))
+        else:
+            out = auto_path(path)
         rec.path = os.path.abspath(out)
         rec.meta["id"] = uuid.uuid4().hex                 # identifiant propre : pistes distinctes
         if src is not None and np.any(np.asarray(src.values) != src.default):
