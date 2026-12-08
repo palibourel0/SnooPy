@@ -28,6 +28,9 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from snoopy.io.binfile import BYTES, BinGroup
+from snoopy.io.expedit import (backup_exp as _backup, extend_epoch_track,  # noqa: F401  (dans le cœur)
+                               free_group_name as _free_group_name, new_h_path as _new_h_path,
+                               xml_file_count as _xml_file_count)
 
 TOL = timedelta(milliseconds=1)
 
@@ -68,24 +71,10 @@ def _wall_time(name: str, tz):
     return dt.replace(tzinfo=tz) if tz is not None else dt.astimezone()
 
 
-def _xml_file_count(exp_path: str) -> int:
-    import xml.etree.ElementTree as ET
-    root = ET.parse(exp_path).getroot()
-    ag = root.find("AcquisitionGroups")
-    nodes = ag.findall("Group") if ag is not None else [root.find("Acquisition")]
-    n = 0
-    for g in nodes:
-        if g is None or (g.findtext("Enable") or "true").strip().lower() in ("false", "0"):
-            continue
-        fs = g.find("Files")
-        n += len(fs.findall("File")) if fs is not None else 0
-    return n
-
-
 def _segment_interval(g: BinGroup, s):
     """(début, fin) d'un fichier du groupe, en heure d'origine (TStart + recalage du fichier)."""
     a = s.tstart + timedelta(seconds=getattr(s, "shift", 0.0) or 0.0)
-    return a, a + timedelta(seconds=s.n_samples / g.fs)
+    return a, a + timedelta(seconds=s.n_samples / g.fs_nominal)
 
 
 def _overlaps(g, a1, b1):
@@ -97,7 +86,7 @@ def _overlaps(g, a1, b1):
 
 
 def _cfg_differs(gc, g) -> bool:
-    return abs(gc.fs - g.fs) > 1e-9 or len(gc.channels) != g.n_chan or gc.dtype != g.dtype
+    return abs(gc.fs - g.fs_nominal) > 1e-9 or len(gc.channels) != g.n_chan or gc.dtype != g.dtype
 
 
 def _types(paths, cfg, groups):
@@ -164,7 +153,7 @@ def _plan_existing(plan, rec, groups, cfg, files):
         if g is not None and name in types and _cfg_differs(gc, g):
             plan.errors.append(f"{g.name} : configuration différente de l'enregistrement "
                                f"({gc.fs:g} Hz, {len(gc.channels)} voies, {gc.dtype} contre "
-                               f"{g.fs:g} Hz, {g.n_chan} voies, {g.dtype})")
+                               f"{g.fs_nominal:g} Hz, {g.n_chan} voies, {g.dtype})")
     known = {k: {os.path.normcase(os.path.abspath(s.path)) for s in g.segments} for k, g in groups.items()}
     known_names = {k: {os.path.basename(p) for p in v} for k, v in known.items()}
     prefixes = {}
@@ -193,7 +182,7 @@ def _plan_existing(plan, rec, groups, cfg, files):
         if m and t in prefixes and (m.group("prefix") or "") not in prefixes[t]:
             plan.warnings.append(f"{fn} : préfixe « {m.group('prefix') or ''} » différent de celui de l'enregistrement "
                                  f"(« {', '.join(sorted(prefixes[t]))} ») : autre animal ?")
-        b = NewBin(p, g.name, ts, n / g.fs, n)
+        b = NewBin(p, g.name, ts, n / g.fs_nominal, n)
         ov = _overlaps(g, ts, ts + timedelta(seconds=b.duration))
         if ov is not None:
             s, a0, b0 = ov
@@ -202,16 +191,6 @@ def _plan_existing(plan, rec, groups, cfg, files):
         plan.items.append(b)
     _check_added_overlaps(plan)
     plan.items = [b for b in plan.items if b.path not in bad]
-
-
-def _free_group_name(base: str, taken) -> str:
-    taken = {x.lower() for x in taken}
-    if base.lower() not in taken:
-        return base
-    k = 2
-    while f"{base} {k}".lower() in taken:
-        k += 1
-    return f"{base} {k}"
 
 
 def default_group_names(exp_groups, types, group_name=""):
@@ -275,11 +254,11 @@ def _auto_reasons(rec, groups, cfg, files) -> list[str]:
         elif t in cfg and _cfg_differs(cfg[t], g):
             gc = cfg[t]
             out.append(f"configuration différente du groupe {g.name} ({gc.fs:g} Hz, {len(gc.channels)} voies, "
-                       f"{gc.dtype} contre {g.fs:g} Hz, {g.n_chan} voies, {g.dtype})")
+                       f"{gc.dtype} contre {g.fs_nominal:g} Hz, {g.n_chan} voies, {g.dtype})")
         elif os.path.isfile(p) and os.path.normcase(p) not in {os.path.normcase(s.path) for s in g.segments}:
             ts = _wall_time(fn, tz)
             if ts is not None:
-                dur = (os.path.getsize(p) - g.header_offset) // (BYTES[g.dtype] * g.n_chan) / g.fs
+                dur = (os.path.getsize(p) - g.header_offset) // (BYTES[g.dtype] * g.n_chan) / g.fs_nominal
                 if _overlaps(g, ts, ts + timedelta(seconds=dur)) is not None:
                     out.append(f"fichiers enregistrés en même temps que le groupe {g.name}")
     return list(dict.fromkeys(out))
@@ -333,69 +312,6 @@ def plan_append(exp_path: str, paths, cfg_path: str = "", mode: str = "auto", gr
     if plan.items and rec.start is not None and plan.items[0].tstart < rec.start:
         plan.warnings.append("Des fichiers commencent avant l'enregistrement : son début sera avancé.")
     return plan
-
-
-def _backup(path: str) -> str:
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    bak = f"{path}.before_append_{stamp}.bak"
-    k = 2
-    while os.path.exists(bak):
-        bak = f"{path}.before_append_{stamp}_{k}.bak"
-        k += 1
-    shutil.copy2(path, bak)
-    return bak
-
-
-def _new_h_path(t, span_start) -> str:
-    """Fichier .H d'un nouveau morceau de la piste, à côté des autres, jamais existant :
-    <nom de la piste>_<heure de sa première époque>.H."""
-    from snoopy.io.exp import h_file_name
-    folder = os.path.dirname(t.files[0].path) if t.files else os.path.dirname(t.path or "")
-    return h_file_name(t.name, span_start, t.epoch, folder, [f.path for f in t.files])
-
-
-def extend_epoch_track(t, rec, spans) -> int:
-    """Prolonge une piste d'époques (hypnogramme) sur les plages `spans` [(début, fin) en s
-    depuis le début de l'enregistrement] qu'aucun de ses fichiers ne couvre : nouveaux
-    fichiers vides, valeur par défaut (comme à la création). Renvoie le nombre de fichiers ajoutés."""
-    if not t.files:
-        return 0
-    old_origin, old_len = t.origin, len(t.values)
-    covered = [(t.origin + f.start / t.rate, t.origin + (f.start + f.n) / t.rate) for f in t.files]
-    added = 0
-    for a, b in sorted(spans):
-        pieces = [(a, b)]
-        for c0, c1 in covered:
-            nxt = []
-            for p0, p1 in pieces:
-                if c1 <= p0 or c0 >= p1:
-                    nxt.append((p0, p1))
-                    continue
-                if p0 < c0:
-                    nxt.append((p0, c0))
-                if c1 < p1:
-                    nxt.append((c1, p1))
-            pieces = nxt
-        for p0, p1 in pieces:
-            if p1 - p0 < t.epoch - 1e-9:
-                continue
-            s0 = rec.start + timedelta(seconds=p0)
-            f = t.add_file_for_span(_new_h_path(t, s0), rec.start, s0, rec.start + timedelta(seconds=p1))
-            if f.n <= 0:
-                t.files.remove(f)
-                continue
-            covered.append((t.origin + f.start / t.rate, t.origin + (f.start + f.n) / t.rate))
-            added += 1
-    t.ensure_covers(rec.duration)
-    if t.density is not None and len(t.density) != len(t.values):        # hypnodensité : même grille
-        off = int(round((old_origin - t.origin) * t.rate))
-        d = np.zeros((len(t.values), t.density.shape[1]), np.float32)
-        n = min(old_len, len(t.density), len(d) - off)
-        d[off:off + n] = t.density[:n]
-        t.density = d
-    if added:
-        t.dirty = True
-    return added
 
 
 def append_bins(plan: AppendPlan):

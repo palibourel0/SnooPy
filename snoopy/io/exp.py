@@ -293,13 +293,31 @@ def _make_channels(group: BinGroup, ch_nodes, only_enabled_in_file: bool):
         col += 1
 
 
+def _group_timing(node) -> dict:
+    """Recalage d'un groupe lu dans le .exp : décalage, dérive (TimeScale, TimeAnchor,
+    ScaleGaps), lien de synchronisation (voir snoopy.core.timesync)."""
+    a = _txt(node, "TimeAnchor") if node is not None else ""
+    return {"shift": _float(node, "TimeShift", 0.0) if node is not None else 0.0,
+            "scale": (_float(node, "TimeScale", 1.0) or 1.0) if node is not None else 1.0,
+            "anchor": parse_tstart(a) if a else None,
+            "scale_gaps": _bool(node, "ScaleGaps", True) if node is not None else True}
+
+
+def _file_start(tm: dict, dt, file_shift: float):
+    """Heure corrigée du début d'un fichier (heure d'origine dt + son propre décalage)."""
+    from ..core.timesync import corrected
+    o = dt + timedelta(seconds=file_shift)
+    return corrected(o, tm["shift"], tm["scale"], tm["anchor"], tm["scale_gaps"], o)
+
+
 def _add_group_files(group, node, exp_dir, t0):
     fdir = _filedir(node, exp_dir)
+    tm = _group_timing(node)
     for f in _files(node):
         path = resolve_path(exp_dir, _txt(f, "FileName"), fdir)
         dt = parse_tstart(_txt(f, "TStart"))
         fs_ = _float(f, "TimeShift", 0.0)
-        start = round(((dt - t0).total_seconds() + group.shift + fs_) * group.fs)
+        start = round((_file_start(tm, dt, fs_) - t0).total_seconds() * group.fs)
         if os.path.isfile(path):
             seg = group.add_file(path, start)
             seg.tstart, seg.shift = dt, fs_
@@ -312,10 +330,10 @@ def _all_starts(root):
     v2 = root.find("AcquisitionGroups")
     nodes = v2.findall("Group") if v2 is not None else [root.find("Acquisition")]
     for g in nodes:
-        gs = _float(g, "TimeShift", 0.0) if g is not None else 0.0
+        tm = _group_timing(g)
         for f in _files(g):
             try:
-                out.append(parse_tstart(_txt(f, "TStart")) + timedelta(seconds=gs + _float(f, "TimeShift", 0.0)))
+                out.append(_file_start(tm, parse_tstart(_txt(f, "TStart")), _float(f, "TimeShift", 0.0)))
             except Exception:
                 pass
     return out
@@ -396,10 +414,14 @@ def load_exp(path: str) -> Recording:
             chs = gn.find("Channels")
             ch_nodes = chs.findall("Channel") if chs is not None else []
             n_chan = int(_float(gn, "NbChan", len(ch_nodes)) or len(ch_nodes))
-            g = BinGroup(_txt(gn, "Name", f"G{len(rec.groups) + 1}"), _float(gn, "SamplingRate"),
+            tm = _group_timing(gn)
+            fs_nom = _float(gn, "SamplingRate")
+            g = BinGroup(_txt(gn, "Name", f"G{len(rec.groups) + 1}"), fs_nom / tm["scale"],
                          n_chan, normalize_dtype(_txt(gn, "AcquisitionType", "int16")),
                          int(_float(gn, "HeaderOffset", 0)))
-            g.shift, g.locked = _float(gn, "TimeShift", 0.0), _bool(gn, "Locked", True)
+            g.shift, g.locked = tm["shift"], _bool(gn, "Locked", True)
+            g.fs_nominal, g.scale, g.anchor, g.scale_gaps = fs_nom, tm["scale"], tm["anchor"], tm["scale_gaps"]
+            g.link = _txt(gn, "SyncLink", "")
             _make_channels(g, ch_nodes, only_enabled_in_file=False)
             _add_group_files(g, gn, exp_dir, t0)
             rec.groups.append(g)
@@ -448,6 +470,9 @@ def _load_gps(root, exp_dir, rec):
         g = GpsTrack(_txt(tn, "Name", "GPS"), resolve_path(exp_dir, _txt(f, "FileName"), _filedir(tn, exp_dir)),
                      _txt(tn, "TimeColumn"), _txt(tn, "LonColumn"), _txt(tn, "LatColumn"),
                      _txt(tn, "TimeZone", "local"), color=_txt(tn, "Color", "#7dcfff"))
+        tm = _group_timing(tn)
+        g.shift, g.scale, g.anchor = tm["shift"], tm["scale"], tm["anchor"]
+        g.locked = _bool(tn, "Locked", True)
         if os.path.isfile(g.path):
             try:
                 g.load(rec.start)
@@ -470,6 +495,14 @@ def _write_gps(root, gps, exp_dir):
         _sub(te, "LatColumn", g.lat_col)
         _sub(te, "TimeZone", g.tz)              # local (comme l'enregistrement) | UTC | décalage en heures
         _sub(te, "Color", g.color)
+        if getattr(g, "shift", 0.0):
+            _sub(te, "TimeShift", _fmt(round(g.shift, 6)))
+        if getattr(g, "scale", 1.0) != 1.0:
+            _sub(te, "TimeScale", repr(float(g.scale)))
+            if g.anchor is not None:
+                _sub(te, "TimeAnchor", format_tstart(g.anchor))
+        if not getattr(g, "locked", True):
+            _sub(te, "Locked", "false")
         _write_files(te, [{"FileName": _rel(g.path, exp_dir), "TStart": ""}], exp_dir, duration=False)
 
 
@@ -669,6 +702,14 @@ def exp_xml(path: str, groups: list[dict], name: str = "", videos=None, gps=None
             _sub(ge, "TimeShift", _fmt(round(g["TimeShift"], 6)))      # recalage du groupe (s)
         if g.get("Locked") is False:
             _sub(ge, "Locked", "false")
+        if g.get("TimeScale", 1.0) != 1.0:                              # correction de dérive
+            _sub(ge, "TimeScale", repr(float(g["TimeScale"])))
+            if g.get("TimeAnchor"):
+                _sub(ge, "TimeAnchor", format_tstart(g["TimeAnchor"]))
+            if g.get("ScaleGaps") is False:
+                _sub(ge, "ScaleGaps", "false")
+        if g.get("SyncLink"):
+            _sub(ge, "SyncLink", g["SyncLink"])                         # groupes recalés ensemble
         _sub(ge, "SamplingRate", _fmt(g["SamplingRate"]))
         _sub(ge, "AcquisitionType", g["AcquisitionType"])
         _sub(ge, "NbChan", g.get("NbChan", len(g["Channels"])))
@@ -719,11 +760,12 @@ def groups_from_recording(rec: Recording, exp_dir: str) -> list[dict]:
         if not isinstance(g, BinGroup):
             raise TypeError(f"Groupe {g.name} : seuls les .bin peuvent être décrits dans un .exp")
         files = []
+        fs_nom = getattr(g, "fs_nominal", g.fs)
         for s in g.segments:
             sh = getattr(s, "shift", 0.0) or 0.0
             dt = getattr(s, "tstart", None) or rec.start + timedelta(seconds=s.start_sample / g.fs - g.shift - sh)
             files.append({"FileName": _rel(s.path, exp_dir), "TStart": format_tstart(dt),
-                          "Duration": s.n_samples / g.fs * 1000, "TimeShift": sh})
+                          "Duration": s.n_samples / fs_nom * 1000, "TimeShift": sh})
         chans = []
         by_index = {c.index: c for c in g.channels}
         for i in range(g.n_chan):          # toutes les colonnes du .bin, dans l'ordre
@@ -735,9 +777,11 @@ def groups_from_recording(rec: Recording, exp_dir: str) -> list[dict]:
             chans.append({"Name": c.name, "Unit": c.unit,
                           "Offset": m.get("offset", 0), "Gain": m.get("gain", 1),
                           "AcquisitionRangeMax": m.get("range", 1), "AdcZero": m.get("adc_zero", 0)})
-        out.append({"Name": g.name, "SamplingRate": g.fs, "AcquisitionType": g.dtype,
+        out.append({"Name": g.name, "SamplingRate": fs_nom, "AcquisitionType": g.dtype,
                     "NbChan": g.n_chan, "HeaderOffset": g.header_offset, "Files": files, "Channels": chans,
-                    "TimeShift": getattr(g, "shift", 0.0), "Locked": getattr(g, "locked", True)})
+                    "TimeShift": getattr(g, "shift", 0.0), "Locked": getattr(g, "locked", True),
+                    "TimeScale": getattr(g, "scale", 1.0), "TimeAnchor": getattr(g, "anchor", None),
+                    "ScaleGaps": getattr(g, "scale_gaps", True), "SyncLink": getattr(g, "link", "")})
     return out
 
 
@@ -1242,6 +1286,8 @@ def edit_recording(rec: Recording, offset_h: float | None = None, shift_s: float
             for s in getattr(g, "segments", []):
                 ts = getattr(s, "tstart", None) or (old_start + timedelta(seconds=s.start_sample / g.fs))
                 s.tstart = f(ts)
+            if getattr(g, "anchor", None) is not None:       # point fixe de la dérive : même horloge
+                g.anchor = f(g.anchor)
         for t in rec.tracks:
             if isinstance(t, EpochTrack):
                 for tf in t.files:
@@ -1260,7 +1306,8 @@ def edit_recording(rec: Recording, offset_h: float | None = None, shift_s: float
         if group_names and gi < len(group_names) and group_names[gi]:
             g.name = group_names[gi]
         if group_fs and gi < len(group_fs) and group_fs[gi] and group_fs[gi] > 0:
-            g.fs = float(group_fs[gi])
+            g.fs_nominal = float(group_fs[gi])              # fréquence nominale ; dérive gardée
+            g.fs = g.fs_nominal / (getattr(g, "scale", 1.0) or 1.0)
         for ci, c in enumerate(g.channels):
             if channel_names and gi < len(channel_names) and ci < len(channel_names[gi]) and channel_names[gi][ci]:
                 c.name = channel_names[gi][ci]

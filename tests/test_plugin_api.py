@@ -19,7 +19,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..", "snoopy", "plugins")
 
 # plugins qui restent dans SnooPy et peuvent importer l'interne (chaîne de vigilance commune,
 # formats .exp / .bin, panneau carte, rendu des voies)
-CORE_INTERNAL = {"autoscore", "microarousal", "unsupervised", "phynitty", "tdr", "gps", "statespectrum",
+CORE_INTERNAL = {"autoscore", "microarousal", "unsupervised", "phynitty", "gps", "statespectrum",
                  "videogen"}
 
 

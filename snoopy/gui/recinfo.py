@@ -83,7 +83,7 @@ class RecordingInfoDialog(QDialog):
             segs = getattr(g, "segments", [])
             g0 = (rec.start + timedelta(seconds=segs[0].start_sample / g.fs)) if segs and rec.start else None
             self.groups.setItem(r, 0, QTableWidgetItem(g.name))
-            self.groups.setItem(r, 1, QTableWidgetItem(f"{g.fs:g}"))
+            self.groups.setItem(r, 1, QTableWidgetItem(f"{getattr(g, 'fs_nominal', g.fs):g}"))
             for c, v in ((2, g.dtype), (3, len(g.channels)), (4, len(segs)),
                          (5, fmt_duration(round(g.duration))), (6, f"{g0:%d/%m/%Y %H:%M:%S}" if g0 else "")):
                 self.groups.setItem(r, c, _ro(v))
@@ -191,7 +191,7 @@ class RecordingInfoDialog(QDialog):
         if len(set(names)) != len(names) or not all(names):
             QMessageBox.warning(self, self.windowTitle(), tr("Les groupes doivent avoir des noms différents et non vides."))
             return
-        changed_fs = [g.name for g, f in zip(rec.groups, fs) if abs(f - g.fs) > 1e-9]
+        changed_fs = [g.name for g, f in zip(rec.groups, fs) if abs(f - getattr(g, 'fs_nominal', g.fs)) > 1e-9]
         if changed_fs and QMessageBox.question(
                 self, self.windowTitle(),
                 tr("Changer la fréquence d'échantillonnage modifie la durée et l'heure de chaque échantillon. "

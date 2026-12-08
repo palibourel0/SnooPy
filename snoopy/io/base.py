@@ -77,6 +77,15 @@ class Group:
         self.channels: list[Channel] = []
         self.shift = 0.0                     # recalage du groupe (s) ; 0 = position d'origine
         self.locked = True                   # verrouillé : non déplaçable dans le navigateur
+        # correction de dérive (voir snoopy.core.timesync) : durée corrigée = scale × durée d'origine,
+        # donc fs = fs_nominal / scale ; anchor : heure d'origine qui ne bouge pas avec l'échelle ;
+        # scale_gaps : les intervalles entre fichiers sont aussi corrigés (sinon seuls les fichiers
+        # s'étirent, chacun depuis son heure de début)
+        self.fs_nominal = float(fs)
+        self.scale = 1.0
+        self.anchor = None
+        self.scale_gaps = True
+        self.link = ""                       # groupes de même lien : recalés ensemble (même enregistreur)
 
     # --- géométrie -------------------------------------------------------
     @property

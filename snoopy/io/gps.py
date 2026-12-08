@@ -69,6 +69,13 @@ class GpsTrack:
     lon: np.ndarray = field(default_factory=lambda: np.zeros(0))
     lat: np.ndarray = field(default_factory=lambda: np.zeros(0))
     color: str = "#7dcfff"
+    # recalage (voir snoopy.core.timesync) : t = anchor + shift + scale × (t_origine − anchor)
+    shift: float = 0.0
+    scale: float = 1.0
+    anchor: datetime | None = None
+    locked: bool = True
+    t_raw: np.ndarray = field(default_factory=lambda: np.zeros(0))   # heures d'origine (s depuis le début)
+    rec_start: datetime | None = None
 
     def load(self, rec_start: datetime | None):
         header, dialect = read_header(self.path)
@@ -100,8 +107,25 @@ class GpsTrack:
         t = ((d - off_ms) - ref_utc).astype(np.int64) / 1000.0
         ok = np.isfinite(lon) & np.isfinite(lat) & np.isfinite(t)
         order = np.argsort(t[ok], kind="stable")
-        self.t, self.lon, self.lat = t[ok][order], lon[ok][order], lat[ok][order]
+        self.t_raw, self.lon, self.lat = t[ok][order], lon[ok][order], lat[ok][order]
+        self.rec_start = ref
+        self.apply_timing()
         return self
+
+    def map_raw(self, raw):
+        """Heure d'origine (s depuis le début de l'enregistrement) -> position recalée (s)."""
+        if self.scale != 1.0:
+            a = (self.anchor - self.rec_start).total_seconds() if self.anchor is not None and self.rec_start else 0.0
+            raw = a + self.scale * (raw - a)
+        return raw + self.shift
+
+    def apply_timing(self):
+        """t (s depuis le début de l'enregistrement) d'après les heures d'origine et le recalage."""
+        self.t = self.map_raw(self.t_raw)
+
+    def original_datetime(self, i: int):
+        """Heure d'origine du point i (datetime), pour un repère de synchronisation."""
+        return self.rec_start + timedelta(seconds=float(self.t_raw[i]))
 
     # --- accès
     @property

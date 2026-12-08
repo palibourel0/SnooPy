@@ -377,6 +377,30 @@ def write_xlsx(path: str, sheets) -> None:
     _w(path, sheets)
 
 
+def exp_problems(exp_path: str) -> list[str]:
+    """Raisons d'empêcher l'ajout de signaux à ce .exp (ancien format, .bin introuvables) ;
+    liste vide : add_signal_group est possible."""
+    from .io.expedit import exp_problems as _p
+    return _p(exp_path)
+
+
+def free_group_name(base: str, taken) -> str:
+    """`base`, ou « base 2 », « base 3 »… s'il est parmi les noms de groupes `taken`."""
+    from .io.expedit import free_group_name as _f
+    return _f(base, taken)
+
+
+def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32"):
+    """Ajoute à un .exp un NOUVEAU groupe d'acquisition fait de .bin que le plugin a écrits
+    (nouveaux fichiers, données entrelacées sans en-tête) :
+    files = [(chemin, heure de début datetime avec fuseau, nb d'échantillons)],
+    channels = [(nom, unité)]. Copie de l'ancien .exp gardée (.bak), hypnogrammes prolongés.
+    Renvoie (enregistrement rechargé, chemin de la copie, nb de fichiers d'hypnogramme ajoutés).
+    Le .exp ouvert dans SnooPy : appeler app.save_current() avant, app.open_recording() après."""
+    from .io.expedit import add_signal_group as _a
+    return _a(exp_path, name, fs, files, channels, dtype)
+
+
 # ---------------------------------------------------------------- pistes de scorage
 def unique_track_name(rec, name: str) -> str:
     """`name`, ou « name 2 », « name 3 »… s'il est déjà pris par une piste de `rec`."""
@@ -479,6 +503,6 @@ def __getattr__(name):
 
 __all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "tr", "css", "ink", "colormap",
            "stage_states", "wall_seconds", "fmt_clock", "fmt_duration", "parse_unit", "open_recording",
-           "recording_dir", "unique_path", "write_xlsx", "unique_track_name", "new_event_track",
+           "recording_dir", "unique_path", "write_xlsx", "exp_problems", "free_group_name", "add_signal_group", "unique_track_name", "new_event_track",
            "new_marker_track", "new_epoch_track", "save_tracks", "save_states_preset", "channel_key", "new_lane",
            "base_channel_names", "acquisition_range", "frequency_bands", *_LAZY]

@@ -853,9 +853,9 @@ class TraceView(pg.PlotWidget):
         sub = lane_actions.build_menu(self.ctx, list(self.ctx.selected), self, view=self)
         for a in sub.actions():
             m.addAction(a)
-        # repère de synchro (vidéo ↔ signaux) : tout en bas du menu ; la fenêtre de synchronisation
-        # est dans Signals > Synchronisation
-        if t is not None and lane is not None and self.ctx.rec is not None and self.ctx.rec.videos:
+        # repère de synchro (n'importe quelle source) : tout en bas du menu ; la fenêtre de
+        # synchronisation est dans Outils ▸ Synchronisation
+        if t is not None and lane is not None and self.ctx.rec is not None:
             from .sync import signal_point
             sp = signal_point(self.ctx, lane, t)
             m.addSeparator()
@@ -867,8 +867,8 @@ class TraceView(pg.PlotWidget):
         m.exec(pos or QCursor.pos())
 
     def _draw_sync(self):
-        """Repères de synchro : trait plein = instant marqué dans les signaux, pointillé =
-        image marquée dans la vidéo (là où elle est actuellement) ; même numéro = même paire."""
+        """Repères de synchro : un trait par marque, là où elle est actuellement ; même numéro =
+        même repère. Trait plein = groupe d'acquisition, tirets = vidéo, pointillé = GPS."""
         for ln in self._sync_lines:
             self.removeItem(ln)
         self._sync_lines = []
@@ -876,11 +876,14 @@ class TraceView(pg.PlotWidget):
         sync = self.ctx.sync
         if not sync.visible:
             return
-        for n, p in enumerate(sync.pairs, 1):
-            for t, style, lab in ((sync.signal_time(p), Qt.SolidLine, f"{n}"),
-                                  (sync.video_time(p), Qt.DashLine, f"{n}▶")):
+        styles = {"group": (Qt.SolidLine, ""), "camera": (Qt.DashLine, "▶"), "gps": (Qt.DotLine, "⌖")}
+        for n, mk in enumerate(sync.markers):
+            for key in mk["marks"]:
+                t = sync.time(n, key)
                 if t is None:
                     continue
+                style, sfx = styles.get(key.split(":", 1)[0], (Qt.SolidLine, ""))
+                lab = f"{n + 1}{sfx}"
                 ln = pg.InfiniteLine(t, angle=90, movable=False, pen=pg.mkPen(SYNC_COLOR, width=2, style=style),
                                      label=lab, labelOpts={"position": 0.97, "color": SYNC_COLOR})
                 ln.setZValue(30)

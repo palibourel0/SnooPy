@@ -60,8 +60,8 @@ class AppContext(QObject):
         self.pool = QThreadPool.globalInstance()
         from .scoring import Scoring
         self.scoring = Scoring(self)
-        from .sync import SyncPairs
-        self.sync = SyncPairs(self)              # paires de repères vidéo ↔ signaux (recalage)
+        from .sync import SyncMarkers
+        self.sync = SyncMarkers(self)            # repères de synchronisation (groupes, vidéos, GPS)
 
     # ------------------------------------------------------------------
     def open(self, rec, lanes=None, factory=None):

@@ -1,47 +1,55 @@
-"""Synchronisation vidéo ↔ signaux par paires de repères.
+"""Synchronisation de n'importe quelle source par repères multi-sources (calcul :
+snoopy/core/timesync.py).
 
-Une paire relie une image d'une vidéo à l'instant correspondant dans les signaux
-(un groupe d'acquisition). Clic droit dans l'image : « Synchro : marquer cette image » ;
-clic droit sur une voie : « Synchro : marquer ici ». L'ordre n'a pas d'importance.
+Un REPÈRE = un même événement vu dans plusieurs sources (groupe d'acquisition, caméra,
+trace GPS). On le marque dans chaque source où il est visible :
+  * voie : clic droit ▸ « Synchro : marquer ici » (groupe d'acquisition de la voie) ;
+  * vidéo : clic droit dans l'image ▸ « Synchro : marquer cette image » ;
+  * GPS : menu GPS ▸ <trace> ▸ « Synchro : marquer ici » (point à l'instant du curseur) ;
+  * toute source : fenêtre Synchronisation ▸ « Marquer au curseur ».
+Une source déjà marquée dans le repère en cours commence le repère suivant.
 
-Chaque moitié est repérée dans SON fichier (vidéo : temps local au fichier ; signaux :
-n° d'échantillon dans le .bin) : un repère reste attaché à l'image / à l'échantillon
-quand on recale. Les paires sont mémorisées dans le .pysleep.
-
-La fenêtre « Synchronisation » (Signals ▸ Synchronisation…) choisit qui bouge :
-  * chaque fichier vidéo repéré (1 paire : décalage ; ≥ 2 paires, sans fichier
-    timer : décalage + correction de dérive = cadence effective) ;
-  * toute la caméra (décalage commun) ;
-  * les signaux (tous les groupes d'acquisition du logger, décalage commun).
+La fenêtre (Outils ▸ Synchronisation…) choisit la RÉFÉRENCE (ne bouge pas) et, pour
+chaque autre source : groupe entier ou fichier par fichier, décalage seul ou décalage +
+dérive, intervalles entre fichiers corrigés ou non ; groupes liés recalés ensemble (option).
+« Annuler le dernier recalage » et « Revenir à l'origine » réparent une erreur ; les heures
+d'origine restent toujours dans le .exp. Les repères sont mémorisés dans le .pysleep.
 """
 from __future__ import annotations
 
 import os
 
-import numpy as np
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox,
-                               QHeaderView, QLabel, QPushButton, QRadioButton, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QHBoxLayout)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
+                               QHeaderView, QLabel, QMenu, QPushButton, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout)
 
+from ..core import timesync as TS
 from .i18n import tr
 from .theme import css
 
 SYNC_COLOR = "#bb9af7"
 
 
+def short_name(key: str) -> str:
+    kind, _s, name = key.partition(":")
+    return {"group": "", "camera": "▶ ", "gps": "⌖ "}.get(kind, "") + name
+
+
 # ---------------------------------------------------------------------------
 # Repères
 # ---------------------------------------------------------------------------
-class SyncPairs(QObject):
+class SyncMarkers(QObject):
     changed = Signal()
     dialogRequested = Signal()
 
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
-        self.pairs: list[dict] = []          # {"video": {...} | None, "signal": {...} | None}
+        self.markers: list[dict] = []        # [{"marks": {clé de source: marque}}]
         self.visible = False                 # repères dessinés : en cours de marquage / fenêtre ouverte
+        self._new = False                    # prochaine marque : nouveau repère
+        self.undo: list[tuple[str, dict]] = []     # [(chemin du .exp, état avant recalage)]
 
     def set_visible(self, on):
         if bool(on) != self.visible:
@@ -49,82 +57,82 @@ class SyncPairs(QObject):
             self.changed.emit()
 
     # --- repères
-    def _target(self, half):
-        """Paire à compléter (dont la moitié `half` manque), sinon une nouvelle."""
-        if self.pairs and self.pairs[-1].get(half) is None:
-            return self.pairs[-1]
-        p = {"video": None, "signal": None}
-        self.pairs.append(p)
-        return p
+    def new_marker(self):
+        self._new = True
+        self.ctx.status.emit(tr("Synchro : la prochaine marque commence un nouveau repère"))
 
-    def add_video(self, cam, f, v):
-        p = self._target("video")
-        p["video"] = {"cam": cam.name, "file": os.path.basename(f.path), "v": float(v)}
-        self._done(p)
-
-    def add_signal(self, group, seg, i):
-        p = self._target("signal")
-        p["signal"] = {"group": group.name, "file": os.path.basename(seg.path), "i": int(i)}
-        self._done(p)
-
-    def _done(self, p):
-        self.visible = True                  # on marque : les repères se montrent
-        n = self.pairs.index(p) + 1
-        if p["video"] and p["signal"]:
-            tv, ts = self.video_time(p), self.signal_time(p)
-            if tv is not None and ts is not None:
-                d = ts - tv
-                self.ctx.status.emit(f"{tr('Paire')} {n} : {p['video']['cam']} "
-                                     f"{tr('en retard de') if d > 0 else tr('en avance de')} {abs(d):.3f} s "
-                                     f"— {tr('Signals > Synchronisation… pour recaler')}")
-        else:
-            other = tr("l'instant correspondant sur une voie (clic droit > Synchro : marquer ici)") if p["video"] \
-                else tr("l'image correspondante dans la vidéo (clic droit sur l'image > Synchro : marquer cette image)")
-            self.ctx.status.emit(f"{tr('Paire')} {n} : {tr('marquez maintenant')} {other}")
+    def add(self, key, mark):
+        if mark is None:
+            return
+        if self._new or not self.markers or key in self.markers[-1]["marks"]:
+            self.markers.append({"marks": {}})
+            self._new = False
+        m = self.markers[-1]
+        m["marks"][key] = mark
+        self.visible = True
+        n = len(self.markers)
+        others = [short_name(k) for k in m["marks"] if k != key]
+        self.ctx.status.emit(f"{tr('Repère')} {n} : {short_name(key)} {tr('marqué')}"
+                             + (f" ({tr('avec')} {', '.join(others)})" if others else
+                                f" — {tr('marquez le même événement dans une autre source')}"))
         self.changed.emit()
 
+    def add_at(self, key, t):
+        """Marque la source `key` à l'instant t (curseur)."""
+        rec = self.ctx.rec
+        mark = TS.mark_for(rec, key, t) if rec is not None else None
+        if mark is None:
+            self.ctx.status.emit(f"{short_name(key)} : {tr('pas de données à cet instant')}")
+            return
+        self.add(key, mark)
+
+    def add_video(self, cam, f, v):
+        self.add(TS.key_of("camera", cam.name), {"file": os.path.basename(f.path), "v": float(v)})
+
+    def add_signal(self, group, seg, i):
+        self.add(TS.key_of("group", group.name), {"file": os.path.basename(seg.path), "i": int(i)})
+
     def remove(self, k):
-        if 0 <= k < len(self.pairs):
-            self.pairs.pop(k)
+        if 0 <= k < len(self.markers):
+            self.markers.pop(k)
+            self.changed.emit()
+
+    def remove_mark(self, k, key):
+        if 0 <= k < len(self.markers):
+            self.markers[k]["marks"].pop(key, None)
+            if not self.markers[k]["marks"]:
+                self.markers.pop(k)
             self.changed.emit()
 
     def clear(self):
-        self.pairs = []
+        self.markers = []
         self.changed.emit()
 
     def load(self, data):
-        self.pairs = [p for p in (data or []) if isinstance(p, dict)]
+        self.markers = TS.upgrade_markers(data)
+        self.undo = [u for u in self.undo if self.ctx.rec is not None and u[0] == self.ctx.rec.path]
         self.changed.emit()
 
     def to_json(self):
-        return [p for p in self.pairs if p.get("video") or p.get("signal")]
+        return [m for m in self.markers if m.get("marks")]
 
-    # --- résolution (positions actuelles, recalages compris)
-    def video_file(self, p):
-        h, rec = p.get("video"), self.ctx.rec
-        if not h or rec is None:
-            return None, None
-        for cam in rec.videos:
-            if cam.name == h["cam"]:
-                for f in cam.files:
-                    if os.path.basename(f.path) == h["file"]:
-                        return cam, f
-        return None, None
+    # --- positions actuelles
+    def sources(self) -> list[str]:
+        """Sources marquées, dans l'ordre de l'enregistrement (groupes, caméras, GPS)."""
+        rec = self.ctx.rec
+        used = {k for m in self.markers for k in m["marks"]}
+        order = TS.all_sources(rec) if rec is not None else []
+        return [k for k in order if k in used] + sorted(used - set(order))
 
-    def video_time(self, p):
-        cam, f = self.video_file(p)
-        return None if f is None else f.start + p["video"]["v"] * (f.scale or 1.0)
+    def time(self, n, key):
+        """Position actuelle (s) de la marque de `key` dans le repère n (0-based), ou None."""
+        rec = self.ctx.rec
+        h = self.markers[n]["marks"].get(key)
+        loc = TS.locate(rec, key, h) if rec is not None and h else None
+        return None if loc is None else loc.t_now
 
-    def signal_time(self, p):
-        h, rec = p.get("signal"), self.ctx.rec
-        if not h or rec is None:
-            return None
-        for g in rec.groups:
-            if g.name == h["group"]:
-                for s in g.segments:
-                    if os.path.basename(s.path) == h["file"]:
-                        return (s.start_sample + h["i"]) / g.fs
-        return None
+
+SyncPairs = SyncMarkers                     # ancien nom
 
 
 def video_point(panel, gi):
@@ -157,193 +165,249 @@ def signal_point(ctx, lane, t):
 
 
 # ---------------------------------------------------------------------------
-# Calcul
+# Fenêtre
 # ---------------------------------------------------------------------------
-def compute(sync, mode: str, drift: bool):
-    """Plan de recalage : (actions, lignes du tableau [(n, Δ, résidu)], texte, erreur)."""
-    rec = sync.ctx.rec
-    rows, actions, lines = [], [], []
-    pts = []
-    for n, p in enumerate(sync.pairs, 1):
-        tv, ts = sync.video_time(p), sync.signal_time(p)
-        cam, f = sync.video_file(p)
-        if tv is None or ts is None:
-            continue
-        pts.append((n, p, cam, f, tv, ts))
-    if not pts:
-        return [], [], "", tr("Aucune paire complète (une image + un instant sur une voie).")
-    res = {}
-    if mode == "file":
-        by = {}
-        for it in pts:
-            by.setdefault(id(it[3]), []).append(it)
-        for items in by.values():
-            cam, f = items[0][2], items[0][3]
-            v = np.array([it[1]["video"]["v"] for it in items])
-            ts = np.array([it[5] for it in items])
-            sc = f.scale or 1.0
-            stretch = drift and len(items) >= 2 and not f.timestamps and np.ptp(v) > 1.0
-            if stretch:
-                sc, start = np.polyfit(v, ts, 1)
-            else:
-                start = float(np.mean(ts - v * sc))
-            orig = f.start - cam.shift - f.shift
-            actions.append(("file", cam, f, float(start - orig - cam.shift), float(sc)))
-            for it, r in zip(items, ts - (start + v * sc)):
-                res[it[0]] = float(r)
-            name = os.path.basename(f.path)
-            txt = f"{name} : {tr('décalage')} {start - f.start:+.3f} s"
-            if stretch:
-                txt += f", {tr('cadence')} ×{sc:.6f} ({(sc - (f.scale or 1.0)) * 3600:+.2f} s/h)"
-            elif drift and len(items) >= 2 and f.timestamps:
-                txt += f"  ({tr('fichier timer : décalage seul')})"
-            lines.append(txt)
-    elif mode == "camera":
-        by = {}
-        for it in pts:
-            by.setdefault(id(it[2]), []).append(it)
-        for items in by.values():
-            cam = items[0][2]
-            d = np.array([it[5] - it[4] for it in items])
-            m = float(np.mean(d))
-            actions.append(("camera", cam, None, float(cam.shift + m), 1.0))
-            for it, r in zip(items, d - m):
-                res[it[0]] = float(r)
-            lines.append(f"{cam.name} : {tr('décalage')} {m:+.3f} s")
-    else:                                          # logger : les signaux vont sur la vidéo
-        d = np.array([it[4] - it[5] for it in pts])
-        m = float(np.mean(d))
-        actions.append(("logger", None, None, m, 1.0))
-        for it, r in zip(pts, d - m):
-            res[it[0]] = float(r)
-        lines.append(f"{tr('Signaux (tous les groupes d acquisition)')} : {tr('décalage')} {m:+.3f} s")
-    for n, p, cam, f, tv, ts in pts:
-        rows.append((n, ts - tv, res.get(n)))
-    return actions, rows, "\n".join(lines), ""
-
-
-def _short(name, n=26):
-    return name if len(name) <= n else name[:n // 2 - 1] + "…" + name[-(n // 2):]
+MODES = (("group", "Groupe entier"), ("file", "Fichier par fichier"))
 
 
 class SyncDialog(QDialog):
-    def __init__(self, ctx, apply_fn, parent=None):
+    def __init__(self, ctx, apply_fn, parent=None, reset_fn=None, undo_fn=None):
         super().__init__(parent)
         self.ctx, self.sync, self.apply_fn = ctx, ctx.sync, apply_fn
+        self.reset_fn, self.undo_fn = reset_fn, undo_fn
         self.setWindowTitle(tr("Synchronisation"))
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels([tr("Paire"), tr("Vidéo (image)"), tr("Signaux"),
-                                              tr("Écart (s)"), tr("Après (s)"), ""])
-        self.table.verticalHeader().hide()
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        hh = self.table.horizontalHeader()
-        hh.setSectionResizeMode(QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(1, QHeaderView.Stretch)            # noms de fichiers : abrégés, complets en bulle
-        hh.setSectionResizeMode(2, QHeaderView.Stretch)
-        self.table.cellDoubleClicked.connect(self._goto)
+        self._opts: dict[str, dict] = {}         # options par source (gardées tant que la fenêtre vit)
+        self._actions = []
 
-        self.modes = QButtonGroup(self)
-        box = QVBoxLayout()
-        box.addWidget(QLabel(f"<b>{tr('Que faut-il déplacer ?')}</b>"))
-        for k, lbl in (("file", "La vidéo : chaque fichier repéré"),
-                       ("camera", "La vidéo : toute la caméra (un décalage commun)"),
-                       ("logger", "Les signaux : tous les groupes d'acquisition (un décalage commun)")):
-            rb = QRadioButton(tr(lbl))
-            rb.setProperty("mode", k)
-            self.modes.addButton(rb)
-            box.addWidget(rb)
-            if k == "file":
-                rb.setChecked(True)
-        self.drift = QCheckBox(tr("Corriger aussi la dérive (cadence de la vidéo) — 2 paires ou plus par fichier, "
-                                  "loin l'une de l'autre"))
-        self.drift.setChecked(True)
-        self.drift.setToolTip(tr("Impossible pour un fichier timer : la cadence est fixée par le timer "
-                                 "(décalage seul)."))
-        box.addWidget(self.drift)
-        self.preview = QLabel()
-        self.preview.setWordWrap(True)
-        self.preview.setStyleSheet(css("color:#e0af68;"))
-        hint = QLabel(tr("Marquer : clic droit dans l'image vidéo > « Synchro : marquer cette image », puis clic "
-                         "droit sur une voie au même instant > « Synchro : marquer ici ». Double-clic sur une "
-                         "paire : y aller."))
-        hint.setWordWrap(True)
-        hint.setStyleSheet(css("color:#565f89;"))
-        b_del, b_clear = QPushButton(tr("Supprimer la paire")), QPushButton(tr("Tout effacer"))
+        # repères
+        self.table = QTableWidget(0, 1)
+        self.table.verticalHeader().hide()
+        self.table.setSelectionBehavior(QAbstractItemView.SelectItems)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.cellDoubleClicked.connect(self._goto)
+        b_new = QPushButton(tr("Nouveau repère"))
+        b_new.setToolTip(tr("La prochaine marque commence un nouveau repère (sinon : automatique quand une "
+                            "source déjà marquée l'est à nouveau)"))
+        b_new.clicked.connect(self.sync.new_marker)
+        self.b_mark = QPushButton(tr("Marquer au curseur ▾"))
+        self.b_mark.setToolTip(tr("Marque une source à l'instant du curseur (utile pour le GPS)"))
+        self.b_mark.clicked.connect(self._mark_menu)
+        b_del, b_clear = QPushButton(tr("Retirer la marque")), QPushButton(tr("Tout effacer"))
+        b_del.setToolTip(tr("Retire les marques sélectionnées (ligne : tout le repère)"))
         b_del.clicked.connect(self._delete)
         b_clear.clicked.connect(self.sync.clear)
         tools = QHBoxLayout()
-        tools.addWidget(b_del)
-        tools.addWidget(b_clear)
+        for b in (b_new, self.b_mark, b_del, b_clear):
+            tools.addWidget(b)
         tools.addStretch()
+
+        # référence et sources à recaler
+        ref_row = QHBoxLayout()
+        ref_row.addWidget(QLabel(f"<b>{tr('Référence (ne bouge pas)')}</b> :"))
+        self.ref = QComboBox()
+        self.ref.currentIndexChanged.connect(lambda *_: self._refresh_moves())
+        ref_row.addWidget(self.ref, 1)
+        self.moves = QTableWidget(0, 6)
+        self.moves.setHorizontalHeaderLabels([tr("Recaler"), tr("Source"), tr("Mode"), tr("Dérive"),
+                                              tr("Intervalles entre fichiers"), tr("Résultat")])
+        self.moves.verticalHeader().hide()
+        self.moves.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        hh = self.moves.horizontalHeader()
+        hh.setSectionResizeMode(QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(5, QHeaderView.Stretch)
+        self.moves.horizontalHeaderItem(3).setToolTip(tr("Décalage + dérive (horloge trop rapide / trop lente) : "
+                                                         "2 repères ou plus, éloignés"))
+        self.moves.horizontalHeaderItem(4).setToolTip(
+            tr("Dérive sur tout le groupe : les intervalles entre fichiers sont aussi corrigés (horloge qui "
+               "dérive en continu). Décoché : chaque fichier s'étire depuis son propre début."))
+        self.linked = QCheckBox(tr("Recaler aussi les groupes liés (même enregistreur)"))
+        self.linked.setChecked(True)
+        self.linked.setToolTip(tr("Lier des groupes : clic droit sur la ligne d'un groupe dans le navigateur ▸ "
+                                  "Lier à"))
+        self.linked.toggled.connect(lambda *_: self._compute())
+        self.preview = QLabel()
+        self.preview.setWordWrap(True)
+        self.preview.setStyleSheet(css("color:#e0af68;"))
+        hint = QLabel(tr("Marquer le même événement dans chaque source : clic droit sur une voie ▸ « Synchro : "
+                         "marquer ici », clic droit dans l'image vidéo ▸ « Synchro : marquer cette image », "
+                         "menu GPS ▸ trace ▸ « Synchro : marquer au curseur », ou « Marquer au curseur ». "
+                         "Double-clic sur une marque : y aller."))
+        hint.setWordWrap(True)
+        hint.setStyleSheet(css("color:#565f89;"))
+
         bb = QDialogButtonBox(QDialogButtonBox.Apply | QDialogButtonBox.Close)
         self.b_apply = bb.button(QDialogButtonBox.Apply)
         self.b_apply.setText(tr("Recaler"))
         self.b_apply.clicked.connect(self._apply)
+        self.b_undo = QPushButton(tr("Annuler le dernier recalage"))
+        self.b_undo.clicked.connect(self._undo)
+        bb.addButton(self.b_undo, QDialogButtonBox.ResetRole)
+        self.b_reset = QPushButton(tr("Revenir à l'origine ▾"))
+        self.b_reset.setToolTip(tr("Remet une source à sa position d'origine (heures des fichiers) : décalage "
+                                   "et dérive annulés"))
+        self.b_reset.clicked.connect(self._reset_menu)
+        bb.addButton(self.b_reset, QDialogButtonBox.ResetRole)
         bb.rejected.connect(self.reject)
+
         lay = QVBoxLayout(self)
-        lay.addWidget(self.table, 1)
+        lay.addWidget(QLabel(f"<b>{tr('Repères')}</b>"))
+        lay.addWidget(self.table, 2)
         lay.addLayout(tools)
-        lay.addLayout(box)
+        lay.addLayout(ref_row)
+        lay.addWidget(self.moves, 1)
+        lay.addWidget(self.linked)
         lay.addWidget(self.preview)
         lay.addWidget(hint)
         lay.addWidget(bb)
-        self.resize(820, 480)
-        self.modes.buttonToggled.connect(lambda *_: self._refresh())
-        self.drift.toggled.connect(lambda *_: self._refresh())
+        self.resize(940, 600)
         self.sync.changed.connect(self._refresh)
         self._refresh()
 
     def showEvent(self, ev):
         super().showEvent(ev)
         self.sync.set_visible(True)
+        self._refresh()
 
     def hideEvent(self, ev):
         super().hideEvent(ev)
         self.sync.set_visible(False)         # fenêtre fermée : repères masqués (gardés dans le .pysleep)
 
-    def mode(self):
-        b = self.modes.checkedButton()
-        return b.property("mode") if b else "file"
-
+    # --- affichage
     def _refresh(self):
-        # dérive : seulement en « chaque fichier », et pas si tous les fichiers repérés ont un timer
-        files = [f for f in (self.sync.video_file(p)[1] for p in self.sync.pairs) if f is not None]
-        timer_only = bool(files) and all(f.timestamps for f in files)
-        self.drift.setEnabled(self.mode() == "file" and not timer_only)
-        self.drift.setText(tr("Corriger aussi la dérive (cadence de la vidéo) — 2 paires ou plus par fichier, "
-                              "loin l'une de l'autre")
-                           + (f"  — {tr('impossible : fichier timer (décalage seul)')}" if timer_only else ""))
-        actions, rows, txt, err = compute(self.sync, self.mode(), self.drift.isChecked())
-        self._actions = actions
-        res = {n: (d, r) for n, d, r in rows}
-        self.table.setRowCount(len(self.sync.pairs))
-        for k, p in enumerate(self.sync.pairs):
-            vh, sh = p.get("video"), p.get("signal")
-            vfull = f"{vh['cam']} · {vh['file']} · {vh['v']:.3f} s" if vh else "—"
-            sfull = f"{sh['group']} · {sh['file']} · {tr('éch.')} {sh['i']}" if sh else "—"
-            vtxt = f"{vh['cam']} · {_short(vh['file'])} · {vh['v']:.3f} s" if vh else "—"
-            stxt = f"{sh['group']} · {_short(sh['file'])} · {tr('éch.')} {sh['i']}" if sh else "—"
-            d, r = res.get(k + 1, (None, None))
-            vals = (str(k + 1), vtxt, stxt, "" if d is None else f"{d:+.3f}", "" if r is None else f"{r:+.3f}",
-                    "" if vh and sh else tr("incomplète"))
-            for c, v in enumerate(vals):
-                it = QTableWidgetItem(v)
-                if c in (1, 2):
-                    it.setToolTip(vfull if c == 1 else sfull)
-                self.table.setItem(k, c, it)
-        self.preview.setText(err or txt)
-        self.b_apply.setEnabled(bool(actions))
+        rec = self.ctx.rec
+        srcs = self.sync.sources()
+        self._cols = srcs
+        self.table.setColumnCount(1 + len(srcs))
+        self.table.setHorizontalHeaderLabels([tr("Repère")] + [short_name(k) for k in srcs])
+        self.table.setRowCount(len(self.sync.markers))
+        from .timeaxis import fmt_clock
+        for r, m in enumerate(self.sync.markers):
+            self.table.setItem(r, 0, QTableWidgetItem(str(r + 1)))
+            for c, k in enumerate(srcs, 1):
+                t = self.sync.time(r, k) if k in m["marks"] else None
+                txt = "" if k not in m["marks"] else ("?" if t is None else fmt_clock(rec.start, t))
+                self.table.setItem(r, c, QTableWidgetItem(txt))
+        self.table.resizeColumnsToContents()
+        # référence : garder le choix
+        cur = self.ref.currentData()
+        self.ref.blockSignals(True)
+        self.ref.clear()
+        for k in srcs:
+            self.ref.addItem(short_name(k), k)
+        if cur in srcs:
+            self.ref.setCurrentIndex(srcs.index(cur))
+        elif rec is not None and rec.groups and TS.key_of("group", rec.groups[0].name) in srcs:
+            self.ref.setCurrentIndex(srcs.index(TS.key_of("group", rec.groups[0].name)))
+        self.ref.blockSignals(False)
+        self.b_undo.setEnabled(bool(self.sync.undo))
+        self._refresh_moves()
+
+    def _refresh_moves(self):
+        ref = self.ref.currentData()
+        keys = [k for k in self._cols if k != ref]
+        self.moves.setRowCount(len(keys))
+        self._move_keys = keys
+        for r, k in enumerate(keys):
+            o = self._opts.setdefault(k, {"on": True, "mode": "group", "drift": False, "gaps": True})
+            kind = k.partition(":")[0]
+            cb = QCheckBox()
+            cb.setChecked(o["on"])
+            cb.toggled.connect(lambda v, k=k: self._set(k, "on", v))
+            self.moves.setCellWidget(r, 0, _center(cb))
+            src = TS.source(self.ctx.rec, k)[1] if self.ctx.rec is not None else None
+            link = getattr(src, "link", "") if kind == "group" else ""
+            name = short_name(k) + (f"  🔗 {', '.join(g.name for g in TS.linked_groups(self.ctx.rec, src))}"
+                                    if link else "")
+            self.moves.setItem(r, 1, QTableWidgetItem(name))
+            mode = QComboBox()
+            for v, lab in MODES:
+                mode.addItem(tr(lab), v)
+            mode.setCurrentIndex(0 if o["mode"] == "group" else 1)
+            mode.setEnabled(kind != "gps")
+            mode.currentIndexChanged.connect(lambda _i, k=k, w=mode: self._set(k, "mode", w.currentData()))
+            self.moves.setCellWidget(r, 2, mode)
+            dr = QCheckBox()
+            dr.setChecked(o["drift"])
+            dr.setEnabled(not (kind == "group" and o["mode"] == "file"))
+            if kind == "group" and o["mode"] == "file":
+                dr.setToolTip(tr("Fichier par fichier : décalage seul pour les signaux (la dérive se corrige "
+                                 "sur le groupe entier)"))
+            dr.toggled.connect(lambda v, k=k: self._set(k, "drift", v))
+            self.moves.setCellWidget(r, 3, _center(dr))
+            gp = QCheckBox()
+            gp.setChecked(o["gaps"])
+            gp.setEnabled(o["drift"] and o["mode"] == "group" and kind != "gps")
+            gp.toggled.connect(lambda v, k=k: self._set(k, "gaps", v))
+            self.moves.setCellWidget(r, 4, _center(gp))
+        self._compute()
+
+    def _set(self, k, opt, v):
+        self._opts[k][opt] = v
+        if opt in ("mode", "drift"):
+            self._refresh_moves()
+        else:
+            self._compute()
+
+    def _compute(self):
+        rec, ref = self.ctx.rec, self.ref.currentData()
+        self._actions = []
+        if rec is None or ref is None:
+            self.preview.setText(tr("Marquez un même événement dans au moins deux sources."))
+            self.b_apply.setEnabled(False)
+            return
+        moves = [TS.Move(k, o["mode"], o["drift"], o["gaps"]) for k, o in
+                 ((k, self._opts[k]) for k in self._move_keys) if o["on"]]
+        acts, errs = TS.plan(rec, self.sync.markers, ref, moves, self.linked.isChecked())
+        self._actions = acts
+        by = {a.key: a for a in acts}
+        for r, k in enumerate(self._move_keys):
+            a = by.get(k)
+            if a is None:
+                txt = ""
+            else:
+                worst = max((abs(v) for v in a.residuals.values()), default=0.0)
+                txt = a.text.partition(" : ")[2] or a.text
+                if a.residuals:
+                    txt += f"  — {tr('écart restant max')} {worst:.3f} s"
+            self.moves.setItem(r, 5, QTableWidgetItem(txt))
+        lines = [a.text for a in acts if a.linked_from] + [f"⚠ {e}" for e in errs]
+        self.preview.setText("\n".join(lines))
+        self.b_apply.setEnabled(bool(acts))
+
+    # --- actions
+    def _mark_menu(self):
+        rec = self.ctx.rec
+        if rec is None:
+            return
+        m = QMenu(self)
+        for k in TS.all_sources(rec):
+            m.addAction(short_name(k), lambda k=k: self.sync.add_at(k, self.ctx.cursor))
+        m.exec(self.b_mark.mapToGlobal(self.b_mark.rect().bottomLeft()))
+
+    def _reset_menu(self):
+        rec = self.ctx.rec
+        if rec is None or self.reset_fn is None:
+            return
+        m = QMenu(self)
+        for k in TS.all_sources(rec):
+            m.addAction(short_name(k), lambda k=k: self.reset_fn([k], self.linked.isChecked()))
+        m.addSeparator()
+        m.addAction(tr("Toutes les sources"), lambda: self.reset_fn(TS.all_sources(rec), False))
+        m.exec(self.b_reset.mapToGlobal(self.b_reset.rect().bottomLeft()))
 
     def _delete(self):
-        for r in sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True):
+        sel = self.table.selectedIndexes()
+        for r in sorted({i.row() for i in sel if i.column() == 0}, reverse=True):
             self.sync.remove(r)
+        for i in sorted((i for i in sel if i.column() > 0), key=lambda i: -i.row()):
+            if i.column() - 1 < len(self._cols):
+                self.sync.remove_mark(i.row(), self._cols[i.column() - 1])
 
-    def _goto(self, r, _c):
-        p = self.sync.pairs[r]
-        t = self.sync.signal_time(p)
-        if t is None:
-            t = self.sync.video_time(p)
+    def _goto(self, r, c):
+        if not 0 <= r < len(self.sync.markers):
+            return
+        keys = [self._cols[c - 1]] if c > 0 else list(self.sync.markers[r]["marks"])
+        t = next((x for x in (self.sync.time(r, k) for k in keys) if x is not None), None)
         if t is not None:
             w = self.ctx.t1 - self.ctx.t0
             self.ctx.set_view(t - w / 2, t + w / 2)
@@ -352,4 +416,17 @@ class SyncDialog(QDialog):
     def _apply(self):
         if self._actions:
             self.apply_fn(self._actions)
-            self._refresh()
+
+    def _undo(self):
+        if self.undo_fn is not None:
+            self.undo_fn()
+
+
+def _center(w):
+    from PySide6.QtWidgets import QWidget
+    box = QWidget()
+    lay = QHBoxLayout(box)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setAlignment(Qt.AlignCenter)
+    lay.addWidget(w)
+    return box

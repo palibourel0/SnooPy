@@ -1,21 +1,13 @@
-"""Synchronisation par paires de repères : décalage, dérive (sans fichier timer), signaux."""
+"""Synchronisation d'une caméra par repères (timesync) : décalage, dérive fichier par fichier,
+mise à niveau des anciennes paires vidéo ↔ signaux."""
+import os
 from datetime import datetime, timedelta, timezone
 
-from snoopy.gui.sync import SyncPairs, compute
-from snoopy.io.exp import VideoFile, VideoGroup, calibrate_video_file
+from snoopy.core import timesync as T
+from snoopy.io.exp import VideoFile, VideoGroup
 from tests.test_tracks import _make_rec
 
 TZ = timezone(timedelta(hours=1))
-
-
-class _Ctx:
-    def __init__(self, rec):
-        self.rec = rec
-
-        class _S:
-            def emit(self, *_):
-                pass
-        self.status = _S()
 
 
 def _setup(tmp_path):
@@ -23,37 +15,51 @@ def _setup(tmp_path):
     cam = VideoGroup("Cam1", 25)
     cam.files.append(VideoFile(str(tmp_path / "v.avi"), 100.0, 5000.0, datetime(2026, 1, 1, 8, 1, 40, tzinfo=TZ)))
     rec.videos.append(cam)
-    sync = SyncPairs.__new__(SyncPairs)            # sans Qt : on teste le calcul
-    sync.ctx, sync.pairs = _Ctx(rec), []
-    sync.changed = type("S", (), {"emit": lambda *_: None})()
-    return rec, cam, sync
+    return rec, cam
 
 
-def test_drift_and_shift(tmp_path):
-    rec, cam, sync = _setup(tmp_path)
-    g, seg = rec.groups[0], rec.groups[0].segments[0]
-    f = cam.files[0]
-    # la caméra est en retard de 3 s et son horloge perd 1 ms/s
-    for v in (200.0, 4200.0):
-        t_true = f.start + 3.0 + v * 1.001
-        sync.add_video(cam, f, v)
-        sync.add_signal(g, seg, round(t_true * g.fs))
-    actions, rows, txt, err = compute(sync, "file", True)
-    (kind, c, ff, shift, scale), = actions
-    assert kind == "file" and abs(scale - 1.001) < 1e-6
-    calibrate_video_file(rec, c, ff, shift, scale)
-    for p in sync.pairs:
-        assert abs(sync.signal_time(p) - sync.video_time(p)) < 0.06      # à l'échantillon près (10 Hz)
-    # sans dérive cochée : décalage moyen seul
-    _a, rows, _t, _e = compute(sync, "camera", False)
-    assert all(abs(r) < 0.06 for _n, _d, r in rows)
+def _markers(rec, cam, vs, shift, scale):
+    """Repères : image v de la vidéo = instant f.start + shift + scale × v des signaux."""
+    g, seg, f = rec.groups[0], rec.groups[0].segments[0], cam.files[0]
+    out = []
+    for v in vs:
+        t_true = f.start + shift + v * scale
+        out.append({"marks": {"camera:Cam1": {"file": os.path.basename(f.path), "v": float(v)},
+                              f"group:{g.name}": {"file": os.path.basename(seg.path),
+                                                  "i": int(round(t_true * g.fs))}}})
+    return out
 
 
-def test_logger_mode_moves_signals(tmp_path):
-    rec, cam, sync = _setup(tmp_path)
-    g, seg = rec.groups[0], rec.groups[0].segments[0]
-    f = cam.files[0]
-    sync.add_video(cam, f, 50.0)
-    sync.add_signal(g, seg, round((f.start + 50.0 - 1.5) * g.fs))       # signaux en avance de 1,5 s
-    (kind, _c, _f, d, _s), = compute(sync, "logger", False)[0]
-    assert kind == "logger" and abs(d - 1.5) < 1e-6
+def _gap(rec, markers, g):
+    return max(abs(T.locate(rec, "camera:Cam1", m["marks"]["camera:Cam1"]).t_now
+                   - T.locate(rec, f"group:{g.name}", m["marks"][f"group:{g.name}"]).t_now) for m in markers)
+
+
+def test_camera_file_drift(tmp_path):
+    rec, cam = _setup(tmp_path)
+    g = rec.groups[0]
+    mk = _markers(rec, cam, (200.0, 2000.0, 4200.0), 3.0, 1.001)      # en retard de 3 s, perd 1 ms/s
+    actions, errors = T.plan(rec, mk, f"group:{g.name}", [T.Move("camera:Cam1", "file", drift=True)])
+    assert not errors and len(actions) == 1
+    (_f, _shift, scale), = actions[0].files
+    assert abs(scale - 1.001) < 1e-6
+    T.apply(rec, actions)
+    assert _gap(rec, mk, g) < 0.06                                   # à l'échantillon près (10 Hz)
+
+
+def test_camera_offset_only(tmp_path):
+    rec, cam = _setup(tmp_path)
+    g = rec.groups[0]
+    mk = _markers(rec, cam, (50.0, 3000.0), -1.5, 1.0)
+    actions, errors = T.plan(rec, mk, f"group:{g.name}", [T.Move("camera:Cam1", "group", drift=False)])
+    assert not errors
+    T.apply(rec, actions)
+    assert _gap(rec, mk, g) < 0.06
+
+
+def test_upgrade_old_pairs():
+    old = [{"video": {"cam": "Cam1", "file": "v.avi", "v": 12.5},
+            "signal": {"group": "EPHY", "file": "a.bin", "i": 300}}]
+    m, = T.upgrade_markers(old)
+    assert m["marks"]["camera:Cam1"] == {"file": "v.avi", "v": 12.5}
+    assert m["marks"]["group:EPHY"] == {"file": "a.bin", "i": 300}

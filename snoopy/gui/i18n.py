@@ -1528,31 +1528,9 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Enregistrement illisible": "Unreadable recording",
     "Fichier .exp introuvable": ".exp file not found",
     "Continuer ?": "Continue?",
-    # plugin TDR (profondeur, température)
-    "Ajouter des données TDR (profondeur, température) à un .exp…": "Add TDR data (depth, temperature) to an .exp…",
-    "Ajouter des données TDR à un .exp": "Add TDR data to an .exp",
-    "Données TDR ajoutées": "TDR data added",
-    "Fichier TDR (.csv)": "TDR file (.csv)",
-    "Colonne du CSV": "CSV column",
+    # ajout de signaux à un .exp (Phynitty), libellés communs
     "Nom de la voie": "Channel name",
     "Fichier introuvable": "File not found",
-    "Fuseau des heures du CSV": "Time zone of the CSV times",
-    "Fuseau des heures écrites dans le CSV (par défaut UTC 0 : l'horloge du TDR est en temps universel ; "
-    "mettre le fuseau de l'enregistrement si elle était réglée en heure locale)":
-        "Time zone of the times written in the CSV (UTC 0 by default: the TDR clock is in universal time; "
-        "set the recording's time zone if it was set to local time)",
-    "Seulement pendant l'enregistrement": "Only during the recording",
-    "Ne garder que les mesures comprises entre le début et la fin de l'enregistrement (sinon tout le CSV : "
-    "l'enregistrement peut s'allonger)":
-        "Keep only the measurements between the start and the end of the recording (otherwise the whole CSV: "
-        "the recording may get longer)",
-    "Le CSV n'est pas modifié. Ses mesures sont écrites dans de nouveaux fichiers .bin (dossier Bin du .exp), "
-    "dans un nouveau groupe d'acquisition placé d'après l'heure du CSV. Une copie du .exp est gardée "
-    "(.before_append_….bak).":
-        "The CSV is not modified. Its measurements are written to new .bin files (Bin folder of the .exp), "
-        "in a new acquisition group placed according to the CSV times. A copy of the .exp is kept "
-        "(.before_append_….bak).",
-    "heure du CSV": "CSV time",
     "mesures": "measurements",
     "fichier(s) .bin ajouté(s)": ".bin file(s) added",
     "fichier(s) d’hypnogramme ajouté(s)": "hypnogram file(s) added",
@@ -1680,6 +1658,70 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Importe un hypnogramme YouSleep (.json, U-Sleep) comme nouvelle piste d'hypnogramme.":
         'Imports a YouSleep hypnogram (.json, U-Sleep) as a new hypnogram track.',
 }
+
+
+# synchronisation générique (repères multi-sources, dérive, groupes liés)
+EN.update({
+    "Dérive sur tout le groupe : les intervalles entre fichiers sont aussi corrigés (horloge qui dérive en continu). Décoché : chaque fichier s'étire depuis son propre début.":
+        "Drift on the whole group: the gaps between files are corrected too (clock drifting continuously). Unchecked: each file stretches from its own start.",
+    "La prochaine marque commence un nouveau repère (sinon : automatique quand une source déjà marquée l'est à nouveau)":
+        "The next mark starts a new marker (otherwise: automatic when an already marked source is marked again)",
+    "Lier des groupes : clic droit sur la ligne d'un groupe dans le navigateur ▸ Lier à":
+        "Link groups: right-click a group's row in the navigator ▸ Link to",
+    "Marque une source à l'instant du curseur (utile pour le GPS)": "Marks a source at the cursor time (useful for GPS)",
+    "Marquer le même événement dans chaque source : clic droit sur une voie ▸ « Synchro : marquer ici », clic droit dans l'image vidéo ▸ « Synchro : marquer cette image », menu GPS ▸ trace ▸ « Synchro : marquer au curseur », ou « Marquer au curseur ». Double-clic sur une marque : y aller.":
+        "Mark the same event in each source: right-click a channel ▸ “Sync: mark here”, right-click the video image ▸ “Sync: mark this frame”, GPS menu ▸ track ▸ “Sync: mark at cursor”, or “Mark at cursor”. Double-click a mark: go there.",
+    "Remet une source à sa position d'origine (heures des fichiers) : décalage et dérive annulés":
+        "Puts a source back at its original position (file times): offset and drift removed",
+    "Remettre à leur position d'origine (heures des fichiers)": "Put back at their original position (file times)",
+    "Revenir à l'origine ▾": "Back to original ▾",
+    "Revenir à l'origine": "Back to original",
+    "Annuler le dernier recalage": "Undo the last resync",
+    "Dernier recalage annulé": "Last resync undone",
+    "Décalage + dérive (horloge trop rapide / trop lente) : 2 repères ou plus, éloignés":
+        "Offset + drift (clock too fast / too slow): 2 or more markers, far apart",
+    "Dérive corrigée": "Corrected drift",
+    "Dérive": "Drift",
+    "Fichier par fichier : décalage seul pour les signaux (la dérive se corrige sur le groupe entier)":
+        "File by file: offset only for signals (drift is corrected on the whole group)",
+    "Groupes liés déplacés aussi": "Linked groups moved too",
+    "Groupes liés": "Linked groups",
+    "Intervalles entre fichiers": "Gaps between files",
+    "Lier à (recalés ensemble)": "Link to (resynced together)",
+    "Marquer au curseur ▾": "Mark at cursor ▾",
+    "Marquez un même événement dans au moins deux sources.": "Mark the same event in at least two sources.",
+    "Mode": "Mode",
+    "Nouveau repère": "New marker",
+    "Position d’origine": "Original position",
+    "Recaler aussi les groupes liés (même enregistreur)": "Also resync linked groups (same logger)",
+    "Repère": "Marker",
+    "Repères": "Markers",
+    "Retire les marques sélectionnées (ligne : tout le repère)": "Removes the selected marks (row: the whole marker)",
+    "Retirer la marque": "Remove the mark",
+    "Référence (ne bouge pas)": "Reference (does not move)",
+    "Synchro : la prochaine marque commence un nouveau repère": "Sync: the next mark starts a new marker",
+    "Synchro : marquer au curseur": "Sync: mark at cursor",
+    "Synchronisation…": "Synchronisation…",
+    "Toutes les sources": "All sources",
+    "aucun repère commun avec la référence": "no marker shared with the reference",
+    "avec": "with",
+    "comme": "like",
+    "dérive : 2 repères éloignés nécessaires": "drift: 2 markers far apart needed",
+    "dérive impossible (repères dans le désordre ?)": "drift impossible (markers out of order?)",
+    "dérive": "drift",
+    "décalage": "offset",
+    "fichiers comme": "files like",
+    "groupe de référence du scorage, décalage seul (une dérive décalerait les époques)":
+        "scoring reference group, offset only (a drift would shift the epochs)",
+    "lié à": "linked to",
+    "lié": "linked",
+    "mais c’est la référence (non déplacé)": "but it is the reference (not moved)",
+    "marquez le même événement dans une autre source": "mark the same event in another source",
+    "marqué": "marked",
+    "n’est plus lié": "is no longer linked",
+    "pas de données à cet instant": "no data at this time",
+    "écart restant max": "max remaining gap",
+})
 
 
 def set_language(lang: str):

@@ -50,7 +50,11 @@ et décalage : `2026-10-25T11:09:00.880+01:00`.
       <Format>bin</Format>                <!-- lecteur : bin (fichiers entrelacés) ; son, EDF… à venir -->
       <TimeShift>12.5</TimeShift>         <!-- recalage du groupe (s), optionnel ; 0 = position d'origine -->
       <Locked>false</Locked>              <!-- optionnel : déverrouillé = déplaçable dans le navigateur -->
-      <SamplingRate>256</SamplingRate>
+      <TimeScale>1.0002</TimeScale>       <!-- optionnel : correction de dérive (horloge), 1 = aucune -->
+      <TimeAnchor>…</TimeAnchor>          <!-- avec TimeScale : heure d'origine qui ne bouge pas (début du 1er fichier) -->
+      <ScaleGaps>false</ScaleGaps>        <!-- optionnel (défaut true) : false = chaque fichier s'étire depuis son début -->
+      <SyncLink>L1</SyncLink>             <!-- optionnel : groupes de même étiquette recalés ensemble -->
+      <SamplingRate>256</SamplingRate>    <!-- fréquence NOMINALE (celle de l'enregistreur), jamais modifiée -->
       <AcquisitionType>int16</AcquisitionType>  <!-- int16 uint16 int24 uint24 int32 uint32 float32 -->
       <NbChan>16</NbChan>                 <!-- nb de colonnes du .bin -->
       <HeaderOffset>0</HeaderOffset>      <!-- octets à sauter en début de fichier -->
@@ -81,7 +85,13 @@ et décalage : `2026-10-25T11:09:00.880+01:00`.
     </Group>
   </VideoGroups>
 
-  <GpsTracks>…</GpsTracks>                <!-- CSV lus sur place -->
+  <GpsTracks>                             <!-- CSV lus sur place -->
+    <Track><Name>…</Name><TimeColumn>…</TimeColumn><LonColumn>…</LonColumn><LatColumn>…</LatColumn>
+           <TimeZone>local</TimeZone><Color>#7dcfff</Color>
+           <TimeShift>…</TimeShift><TimeScale>…</TimeScale><TimeAnchor>…</TimeAnchor>  <!-- recalage, optionnels -->
+           <Locked>false</Locked>      <!-- optionnel -->
+           <Files>…</Files></Track>
+  </GpsTracks>
   <ConfigFile>…</ConfigFile>              <!-- configuration d'acquisition d'origine (.cfg), optionnel -->
 </Animal>
 ```
@@ -89,22 +99,45 @@ et décalage : `2026-10-25T11:09:00.880+01:00`.
 **Fuseau** : `<UtcOffset>` fait foi. Modifié (à la main ou dans *Fichier > Informations*), il
 change le fuseau sans changer les heures affichées ; données, vidéos et pistes restent alignées.
 
-**Recalage (resynchronisation).** `TStart` (et le fichier d'horodatage d'une vidéo) restent
-les heures d'origine ; la position utilisée est `heure d'origine + TimeShift du groupe +
-TimeShift du fichier`. Dans le navigateur : clic droit sur la ligne d'un groupe ou d'une
-caméra > *Déverrouiller*, puis glisser la ligne (Maj : un seul fichier), ou saisir le
-recalage ; *Revenir à la position d'origine* remet les recalages (et étirements) à 0.
+**Recalage (resynchronisation).** `TStart` (et le fichier d'horodatage d'une vidéo, l'heure
+d'un point GPS) restent les heures d'origine ; seuls des paramètres de recalage sont écrits
+(`snoopy/core/timesync.py`) :
 
-**Synchronisation par paires de repères.** Clic droit dans l'image vidéo > *Synchro :
-marquer cette image*, puis clic droit sur une voie au même instant > *Synchro : marquer ici*
-(dans n'importe quel ordre). *Signals > Synchronisation vidéo ↔ signaux…* liste les paires
-(écart, écart restant) et recale au choix chaque fichier vidéo repéré, toute la caméra, ou
-les signaux (tous les groupes d'acquisition ensemble). Avec 2 paires ou plus dans un fichier
-vidéo sans fichier d'horodatage, la dérive est aussi corrigée : `<TimeScale>` du fichier
-(t signal = début + t vidéo × TimeScale) ; avec un fichier d'horodatage, décalage seul.
-Les paires sont mémorisées dans le `.pysleep` (attachées à l'image et à l'échantillon).
-Les pistes de scorage suivent le groupe de référence (le premier groupe d'acquisition) ;
-recaler un autre groupe ou une caméra ne les déplace pas. En rouge dans le navigateur :
+    décalage seul : t = t_orig + TimeShift
+    dérive        : t = TimeAnchor + TimeShift + TimeScale × (t_orig − TimeAnchor)   (ScaleGaps true)
+                    t = début du fichier + TimeShift + TimeScale × (t_orig − début du fichier)
+                                                                                    (ScaleGaps false)
+
+où `t_orig` = heure d'origine + `TimeShift` du fichier (recalage fichier par fichier). Avec
+`ScaleGaps` (défaut), les intervalles entre fichiers sont corrigés aussi (horloge qui dérive en
+continu). La fréquence d'échantillonnage effective d'un groupe est `SamplingRate / TimeScale` ;
+`SamplingRate` reste la nominale. Fichier vidéo : `<TimeScale>` du fichier (t = début + t vidéo ×
+TimeScale ; avec un fichier d'horodatage, ce sont les heures du timer qui sont étirées : dérive de
+l'horloge qui a écrit le timer). Groupes de même `<SyncLink>` : recalés ensemble (même
+enregistreur). Dans le navigateur : clic droit sur la ligne d'un groupe, d'une caméra ou d'une
+trace GPS > *Déverrouiller*, puis glisser la ligne (Maj : un seul fichier), ou saisir le
+recalage ; *Revenir à la position d'origine* remet décalages et dérives à 0 ; *Lier à* lie deux
+groupes.
+
+**Synchronisation par repères multi-sources.** Un repère = un même événement marqué dans
+plusieurs sources (groupes d'acquisition, caméras, traces GPS) : clic droit sur une voie >
+*Synchro : marquer ici*, dans l'image vidéo > *Synchro : marquer cette image*, menu GPS > trace >
+*Synchro : marquer au curseur*. *Outils > Synchronisation…* choisit la référence (qui ne bouge
+pas) et, par source, groupe entier ou fichier par fichier, décalage seul ou décalage + dérive
+(2 repères éloignés ou plus), et si les intervalles entre fichiers sont corrigés. Le premier
+groupe d'acquisition (référence du scorage) n'accepte pas de dérive. *Annuler le dernier
+recalage* / *Revenir à l'origine*. Les repères sont mémorisés dans le `.pysleep` (clé
+`"sync_pairs"`), chacun attaché au fichier de sa source, donc ils suivent le recalage :
+
+```json
+{"marks": {"group:Ephy":  {"file": "PA_Ephy_….bin", "i": 123456},     // n° d'échantillon
+           "camera:Top":  {"file": "top_001.avi",   "v": 81.24},      // temps local de la vidéo (s)
+           "gps:Collier": {"t": "2026-03-01T08:12:00.000+01:00"}}}    // heure d'origine du point
+```
+
+Anciennes paires `{"video": {"cam", "file", "v"}, "signal": {"group", "file", "i"}}` : converties
+à la lecture. Les pistes de scorage suivent le groupe de référence (le premier groupe
+d'acquisition) ; recaler un autre groupe, une caméra ou une trace GPS ne les déplace pas. En rouge dans le navigateur :
 deux fichiers d'un même groupe (ou d'une même caméra) qui se superposent.
 
 **Conversion en unités physiques**
@@ -113,7 +146,7 @@ deux fichiers d'un même groupe (ou d'une même caméra) qui se superposent.
 
 `bits` = 16, 24 ou 32 selon `AcquisitionType` (pour `float32` : `phys = (valeur − Offset) / Gain`).
 
-**Données TDR (profondeur, température) ajoutées depuis un CSV** (plugin `tdr`) : format du
+**Données TDR (profondeur, température) ajoutées depuis un CSV** (plugin externe `tdr`, dépôt snoopy.plugin) : format du
 `.exp` inchangé. Le CSV n'est pas lu à l'ouverture : ses mesures sont écrites une fois dans de
 nouveaux `.bin` **float32** (une colonne par voie, Gain 1, Offset 0 : valeur = valeur physique),
 dossier `Bin/` du `.exp`, nommés `<nom du CSV>_<AAAA-MM-JJ_hh-mm-ss-mmm>.bin` (un par morceau
