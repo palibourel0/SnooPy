@@ -148,8 +148,8 @@ w.save_scoring(quiet=True)
 rec2 = load_exp(exp)
 tr2 = {t.name: t for t in rec2.tracks}
 ok(set(tr2) == {"Hypno", "Arousals", "Stims"} and tr2["Hypno"].value_at(hyp.origin + 301) == 1
-   and len(tr2["Stims"].markers) == 2, f"relecture .exp : {sorted(tr2)} ; dossier Scoring : "
-                                        f"{sorted(os.listdir(os.path.join(work, 'Scoring')))}")
+   and len(tr2["Stims"].markers) == 2, f"relecture .exp : {sorted(tr2)} ; dossier Events : "
+                                        f"{sorted(os.listdir(os.path.join(work, 'Events')))}")
 
 # --- EDF : pistes mémorisées dans la session
 w.open_file(edf)
@@ -180,6 +180,7 @@ sc3.rename_track(T["Hypno"])
 QInputDialog.getDouble = staticmethod(lambda *a, **k: (10.0, True))
 sc3.set_epoch_length(T["Hypno"])
 QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
+QMessageBox.exec = lambda self: QMessageBox.Yes      # boîte « Retirer la piste »
 sc3.delete_track(T["Stims"])
 names = [w3.ctx.scoring.track.name if False else t.name for t in w3.ctx.rec.tracks]
 w3.ctx.scoring.track = None
@@ -189,7 +190,8 @@ t4 = {t.name: t for t in rec4.tracks}
 ok(set(t4) == {"Hypnogramme expert", "Arousals"} and t4["Hypnogramme expert"].epoch == 10,
    f"après renommage / époque 10 s / retrait : {sorted(t4)} (époque {t4['Hypnogramme expert'].epoch:g} s)")
 ok(t4["Hypnogramme expert"].value_at(t4["Hypnogramme expert"].origin + 301) == 1, "scorage conservé")
-ok(os.path.isfile(os.path.join(work, "Scoring", "synth_Stims.markers.tsv")), "fichier de la piste retirée conservé sur le disque")
+ok(any(f.startswith("synth_Stims") for _r, _d, fs in os.walk(os.path.join(work, "Events")) for f in fs),
+   "fichier de la piste retirée conservé sur le disque (Events/Deleted)")
 w3.close()
 
 # --- touches lettres prioritaires, défilement d'une époque, raccourcis Alt
@@ -214,6 +216,22 @@ for key in ("a", "c", "+"):
 codes = [h5.value_at(h5.origin + 600 + 30 * i + 1) for i in range(3)]
 ok(codes == [1, 2, 3], f"touches a / c / + -> époques {codes} (a = Active wake, c et + ne déclenchent plus clip / zoom)")
 ok(views == [630, 660, 690], f"la vue avance d'une époque à chaque touche : début de vue {views} s")
+# Retour arrière : efface l'époque précédente et y revient (inverse d'une touche d'état)
+QTest.keyClick(w5.trace, Qt.Key_Backspace)
+pump(3)
+codes = [h5.value_at(h5.origin + 600 + 30 * i + 1) for i in range(3)]
+ok(codes == [1, 2, 0] and round(w5.ctx.t0 - h5.origin) == 660
+   and h5.epoch_bounds(w5.ctx.cursor)[0] - h5.origin == 660,
+   f"Retour arrière : époques {codes}, vue {round(w5.ctx.t0 - h5.origin)} s, curseur dans l'époque effacée")
+QTest.keyClick(w5.trace, Qt.Key_Backspace)
+pump(3)
+codes = [h5.value_at(h5.origin + 600 + 30 * i + 1) for i in range(3)]
+ok(codes == [1, 0, 0] and round(w5.ctx.t0 - h5.origin) == 630, f"2e Retour arrière : époques {codes}")
+QTest.keyClick(w5.trace, Qt.Key_Z, Qt.ControlModifier)
+pump(3)
+ok(h5.value_at(h5.origin + 631) == 2, "Ctrl+Z rétablit l'époque effacée")
+QTest.keyClick(w5.trace, "c")
+pump(3)
 for l in w5.ctx.lanes:
     l.amp = 123.0
 QTest.keyClick(w5.trace, Qt.Key_A, Qt.AltModifier)

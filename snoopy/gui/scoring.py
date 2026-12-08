@@ -366,6 +366,26 @@ class Scoring(QObject):
             c.set_view(c.t0 + (b - a), c.t1 + (b - a))
             c.set_cursor(b + (b - a) / 2)
 
+    def unscore_previous(self, track=None) -> bool:
+        """Retour arrière : l'époque PRÉCÉDENT celle du curseur (celle qu'on vient de scorer, la
+        touche d'état avançant d'une époque) redevient non scorée, et la vue recule d'une époque
+        (inverse exact d'une touche d'état). Pendant la lecture, la vue ne bouge pas."""
+        tr_ = track if track is not None else self.active_epoch()
+        if not isinstance(tr_, EpochTrack) or self._refuse_locked(tr_):
+            return False
+        a, _b = tr_.epoch_bounds(self.target_time())
+        pa, pb = a - tr_.epoch, a
+        if pb <= tr_.origin + 1e-9:                    # première époque : rien avant
+            return False
+        self._snapshot(tr_)
+        tr_.set_range(pa, pb, tr_.default)
+        self.changed.emit()
+        if not getattr(self.ctx, "playing", False):
+            c = self.ctx
+            c.set_view(c.t0 - tr_.epoch, c.t1 - tr_.epoch)
+            c.set_cursor((pa + pb) / 2)
+        return True
+
     def score_window(self, code, track=None):
         """Ctrl+Maj + touche d'un état : toutes les époques de la fenêtre affichée (celles dont le
         milieu est dans la fenêtre) prennent cet état, en une seule étape d'annulation ; la

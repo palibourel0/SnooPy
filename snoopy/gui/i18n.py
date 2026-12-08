@@ -939,6 +939,7 @@ Noms des voies : clic = sélection · Ctrl+clic = multi-sélection (menu au rel�
 Ctrl+A : tout sélectionner · Échap : désélectionner
 Ctrl+L / Ctrl+Maj+L : charger / enregistrer un layout
 Scorage : touche d'un état = scorer l'époque puis avancer · Alt+E : fenêtre = 1 époque
+  Retour arrière = effacer l'époque précédente et y revenir
   Ctrl+Maj+touche d'un état = scorer TOUTE la fenêtre affichée (la vue ne bouge pas)
   (les touches de scorage sont prioritaires sur les raccourcis sans modificateur)
   touche d'un état d'événement = ouvrir au curseur, même touche = fermer · touche de marqueur = marqueur
@@ -956,6 +957,7 @@ Right scale: double-click = display range
 Ctrl+A: select all · Esc: deselect
 Ctrl+L / Ctrl+Shift+L: load / save layout
 Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
+  Backspace = erase the previous epoch and go back to it
   Ctrl+Shift+state key = score the WHOLE displayed window (the view stays)
   (scoring keys take priority over shortcuts without modifier)
   event state key = open at the cursor, same key = close · marker key = marker
