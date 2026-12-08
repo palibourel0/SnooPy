@@ -17,8 +17,8 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from . import calib as C
-from snoopy.gui.i18n import tr
-from snoopy.gui.theme import css, ink
+from snoopy.plugin import tr
+from snoopy.plugin import css, ink
 
 SENSORS = (("acc", "Accéléromètre", r"acc"), ("mag", "Magnétomètre", r"mag"), ("gyro", "Gyroscope", r"gyr"))
 LOW_COVERAGE = 0.4                  # en dessous : offsets par axe peu fiables (avertissement)
@@ -255,7 +255,7 @@ class ImuCalibrationDialog(QDialog):
         self._fill_channels()
 
     def _pick_file(self):
-        from snoopy.gui.presets import current_rec_dir
+        from snoopy.plugin import recording_dir as current_rec_dir
         p, _ = QFileDialog.getOpenFileName(self, tr("Fichier de calibration"), current_rec_dir(),
                                            "EXP / EDF (*.exp *.edf)")
         if p:
@@ -265,7 +265,7 @@ class ImuCalibrationDialog(QDialog):
             self._fill_channels()
 
     def _load_source(self, path):
-        from snoopy.io import open_recording
+        from snoopy.plugin import open_recording
         try:
             self.src_rec = open_recording(path)
         except Exception as e:      # noqa: BLE001
@@ -589,7 +589,7 @@ class ImuCalibrationDialog(QDialog):
     def save(self):
         if not self.cals:
             return
-        from snoopy.gui.presets import current_rec_dir
+        from snoopy.plugin import recording_dir as current_rec_dir
         stem = os.path.splitext(os.path.basename(self.source_path or "imu"))[0]
         p, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer la calibration…"),
                                            os.path.join(current_rec_dir(), f"{stem}_IMU calibration.pscalib"),
@@ -602,7 +602,7 @@ class ImuCalibrationDialog(QDialog):
         self.msg.setText(f"{tr('Calibration enregistrée')} : {p}")
 
     def load(self):
-        from snoopy.gui.presets import current_rec_dir
+        from snoopy.plugin import recording_dir as current_rec_dir
         p, _ = QFileDialog.getOpenFileName(self, tr("Charger une calibration…"), current_rec_dir(),
                                            "SnooPy IMU calibration (*.pscalib)")
         if not p:
@@ -632,8 +632,8 @@ class ImuCalibrationDialog(QDialog):
         return None
 
     def apply_to_open(self):
-        from snoopy.core.derived import channel_key
-        from snoopy.gui.process import new_lane_from
+        from snoopy.plugin import channel_key
+        from snoopy.plugin import new_lane as new_lane_from
         ctx = self.ctx
         if ctx.rec is None or not self.cals:
             return
@@ -651,7 +651,7 @@ class ImuCalibrationDialog(QDialog):
                     ctx.remove_lanes([old])
                 lane = new_lane_from(ctx, spec, after, name)
                 if lane is not None:
-                    from snoopy.gui.display import acquisition_range
+                    from snoopy.plugin import acquisition_range
                     r = acquisition_range(lane.traces[0].channel)
                     if r is not None:
                         lane.set_range(*r)

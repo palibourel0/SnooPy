@@ -15,8 +15,8 @@ from PySide6.QtWidgets import (QCheckBox, QDateEdit, QDialog, QDialogButtonBox, 
                                QVBoxLayout)
 
 from . import reader as S
-from snoopy.gui.i18n import tr
-from snoopy.gui.theme import css
+from snoopy.plugin import tr
+from snoopy.plugin import css
 
 
 class Session:

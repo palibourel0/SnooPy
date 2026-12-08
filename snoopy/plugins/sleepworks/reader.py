@@ -20,8 +20,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-from snoopy.scoring.stages import STAGE_COLORS, STAGE_ORDER, UNSCORED, stage_states  # noqa: F401
-from snoopy.scoring.stages import wall_seconds as _rel  # noqa: F401
+from snoopy.plugin import STAGE_COLORS, STAGE_ORDER, UNSCORED, stage_states  # noqa: F401
+from snoopy.plugin import wall_seconds as _rel  # noqa: F401
 
 EVENT_COLORS = ["#ff9e64", "#bb9af7", "#9ece6a", "#f7768e", "#7dcfff", "#e0af68"]
 MONTHS = {"jan": 1, "janv": 1, "fév": 2, "fev": 2, "févr": 2, "fevr": 2, "feb": 2, "mar": 3, "mars": 3,
@@ -229,7 +229,7 @@ def import_hypnogram(rec, h, day: date | None = None, name="Hypnogram"):
     """Nouvelle piste d'hypnogramme (fichiers neufs dans Events/) ; `h` : un hypnogramme
     (avec `day`) ou plusieurs [(hypnogramme, jour)] réunis dans la MÊME piste (un fichier
     par jour). Renvoie (piste, s scorées dans l'enregistrement)."""
-    from snoopy.io.exp import _free_name, new_epoch_track
+    from snoopy.plugin import unique_track_name as _free_name, new_epoch_track
     items = _items(h, day)
     epochs = {x.epoch for x, _d in items}
     if len(epochs) > 1:
@@ -263,7 +263,7 @@ def import_events(rec, ev, day: date | None = None, name="Scored events", notes_
     commentaire) ; notes sans durée -> piste de marqueurs si `notes_name`. `ev` : un
     fichier (avec `day`) ou plusieurs [(événements, jour)] réunis dans les mêmes pistes.
     Renvoie (pistes, nombre d'événements, nombre de notes)."""
-    from snoopy.io.exp import _free_name, new_event_track, new_marker_track
+    from snoopy.plugin import unique_track_name as _free_name, new_event_track, new_marker_track
     items = _items(ev, day)
     with_d, notes = [], []
     for x, d in items:
@@ -271,7 +271,7 @@ def import_events(rec, ev, day: date | None = None, name="Scored events", notes_
         with_d += [(dt, r) for dt, r in zip(times, x.rows) if r[1] > 0]
         notes += [(dt, r) for dt, r in zip(times, x.rows) if r[1] <= 0]
     src = items[0][0].path if len(items) == 1 else os.path.dirname(items[0][0].path)
-    from snoopy.scoring.tracks import State
+    from snoopy.plugin import State
     made, ne, nn = [], 0, 0
     if with_d:
         titles = list(dict.fromkeys(r[3] or "Event" for _dt, r in with_d))

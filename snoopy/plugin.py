@@ -270,6 +270,12 @@ class PluginAPI:
         from .io.exp import new_event_track, unique_track_name
         return new_event_track(self.rec, unique_track_name(self.rec, name), list(states))
 
+    def new_lane(self, spec: dict, after=None, name: str | None = None):
+        """Ajoute Ã  l'affichage une voie (dÃ©rivÃ©e) dÃ©crite par `spec`, par ex.
+        {"op": "mon_plugin.op", "p": {...}, "args": [{"op": "ch", "key": channel_key(voie)}]},
+        aprÃ¨s la voie `after` (ou Ã  la fin). Renvoie la voie affichÃ©e, ou None si impossible."""
+        return new_lane(self.ctx, spec, after, name)
+
     def tracks_changed(self, track=None) -> None:
         """Signale des pistes ajoutées ou modifiées (affichage, navigateur, listes) ;
         `track` devient la piste active."""
@@ -314,20 +320,165 @@ def css(style: str) -> str:
     return _css(style)
 
 
+def ink(color):
+    """Couleur adaptée au thème (« #rrggbb », nom Qt ou QColor ; renvoie le même type)."""
+    from .gui.theme import ink as _ink
+    return _ink(color)
+
+
+def colormap(name: str, default: str = "inferno"):
+    """Palette pyqtgraph par nom (« inferno », « viridis », « grey »…)."""
+    from .gui.levelbar import get_cmap
+    return get_cmap(name, default)
+
+
+# ---------------------------------------------------------------- temps et unités
+def fmt_clock(start, t: float, ms: bool = True) -> str:
+    """Instant t (s depuis le début de l'enregistrement, qui débute à `start`) au format
+    d'affichage choisi par l'utilisateur (heure murale ou temps écoulé)."""
+    from .gui.timeaxis import fmt_clock as _f
+    return _f(start, t, ms)
+
+
+def fmt_duration(s: float) -> str:
+    """Durée (s) en texte court (« 2 h 05 min », « 12,5 s »…)."""
+    from .gui.timeaxis import fmt_duration as _f
+    return _f(s)
+
+
+def parse_unit(unit: str):
+    """Unité d'une voie -> (unité de référence ou None, unité sans préfixe, préfixable, facteur)."""
+    from .gui.display import parse_unit as _p
+    return _p(unit)
+
+
+# ---------------------------------------------------------------- enregistrements et fichiers
+def open_recording(path: str):
+    """Ouvre un enregistrement (.exp, .edf, ou format d'un plugin) en LECTURE : Recording."""
+    from .io import open_recording as _o
+    return _o(path)
+
+
+def recording_dir(fallback: str = "") -> str:
+    """Dossier du .exp ouvert (à proposer pour un export) ; sinon `fallback`."""
+    from .gui.presets import current_rec_dir
+    return current_rec_dir(fallback)
+
+
+def unique_path(path: str) -> str:
+    """`path`, ou « nom_2.ext », « nom_3.ext »… s'il existe déjà : jamais d'écrasement."""
+    from .io.exp import unique_path as _u
+    return _u(path)
+
+
+def write_xlsx(path: str, sheets) -> None:
+    """Classeur Excel minimal : sheets = [(nom, [ligne, ...])], 1re ligne = en-tête."""
+    from .io.xlsx import write_xlsx as _w
+    _w(path, sheets)
+
+
+# ---------------------------------------------------------------- pistes de scorage
+def unique_track_name(rec, name: str) -> str:
+    """`name`, ou « name 2 », « name 3 »… s'il est déjà pris par une piste de `rec`."""
+    from .io.exp import unique_track_name as _u
+    return _u(rec, name)
+
+
+def new_event_track(rec, name: str, states, allow_overlap: bool = True):
+    """NOUVELLE piste d'événements de `rec` (fichier neuf dans Events/). Le nom doit être
+    libre : passer par unique_track_name. Remplir avec track.add(début, fin, code, commentaire)."""
+    from .io.exp import new_event_track as _n
+    return _n(rec, name, list(states), allow_overlap=allow_overlap)
+
+
+def new_marker_track(rec, name: str, states):
+    """NOUVELLE piste de marqueurs (instants) de `rec` ; track.add(t, code, commentaire)."""
+    from .io.exp import new_marker_track as _n
+    return _n(rec, name, list(states))
+
+
+def new_epoch_track(rec, name: str, states, epoch: float = 30.0, rate: float = 1.0, default: int = 0,
+                    per_file: bool = True):
+    """NOUVEL hypnogramme de `rec` (époques de `epoch` s, état `default` partout ; fichiers .H
+    neufs). track.set_range(t0, t1, code) / track.set_epoch(t, code) pour le remplir."""
+    from .io.exp import new_epoch_track as _n
+    return _n(rec, name, list(states), epoch=epoch, rate=rate, default=default, per_file=per_file)
+
+
+def save_tracks(rec, folder: str | None = None) -> int:
+    """Écrit les pistes modifiées de `rec` (un enregistrement ouvert par open_recording, PAS
+    celui affiché : celui-là s'enregistre avec le scorage). Renvoie le nombre de pistes écrites."""
+    from .io.exp import save_tracks as _s
+    return _s(rec, folder)
+
+
+def save_states_preset(kind: str, name: str, states) -> None:
+    """Enregistre des états comme préréglage (kind : « Epoch », « Event » ou « Marker »),
+    proposé ensuite dans les définitions de pistes."""
+    from .gui.presets import save_preset, states_to_data
+    save_preset(kind, name, states_to_data(states))
+
+
+# ---------------------------------------------------------------- voies
+def channel_key(channel) -> str:
+    """Identifiant stable d'une voie, pour une spec de voie dérivée {"op": "ch", "key": …}."""
+    from .core.derived import channel_key as _k
+    return _k(channel)
+
+
+def new_lane(ctx, spec: dict, after=None, name: str | None = None):
+    """Comme app.new_lane, depuis une fenêtre qui n'a que le bus `ctx` (app.ctx)."""
+    from .gui.process import new_lane_from
+    return new_lane_from(ctx, spec, after, name)
+
+
+def base_channel_names(channel) -> set:
+    """Noms des voies d'origine d'une voie (une voie dérivée : celles qu'elle combine)."""
+    from .gui.scoring import base_channel_names as _b
+    return _b(channel)
+
+
+def acquisition_range(channel):
+    """(min, max) de la pleine échelle d'acquisition en unités physiques, ou None."""
+    from .gui.display import acquisition_range as _a
+    return _a(channel)
+
+
+def frequency_bands():
+    """Bandes de fréquence définies par l'utilisateur (Signaux ▸ Définition des bandes)."""
+    from .gui.process import get_bands
+    return get_bands()
+
+
 def _panel_base():
     from .gui.panels import Panel as _P
     return _P
 
 
+# classes et constantes importées à la demande (évite de charger Qt pour les plugins sans interface)
+_LAZY = {
+    "Panel": (".gui.panels", "Panel"),                # panneau ancrable
+    "State": (".scoring.tracks", "State"),            # état : State(code, label, key, color, description)
+    "Event": (".scoring.tracks", "Event"),            # événement : Event(start, end, code, comment)
+    "EventTrack": (".scoring.tracks", "EventTrack"),
+    "EpochTrack": (".scoring.tracks", "EpochTrack"),  # hypnogramme
+    "MarkerTrack": (".scoring.tracks", "MarkerTrack"),
+    "STAGE_ORDER": (".scoring.stages", "STAGE_ORDER"),   # ordre usuel des stades
+    "STAGE_COLORS": (".scoring.stages", "STAGE_COLORS"),
+    "UNSCORED": (".scoring.stages", "UNSCORED"),         # libellés lus comme « non scoré » (?, NE…)
+}
+
+
 def __getattr__(name):
-    # Panel : importé à la demande (évite de charger Qt pour les plugins sans interface)
-    if name == "Panel":
-        return _panel_base()
-    if name == "State":                 # état d'une piste : State(code, label, key, color, description)
-        from .scoring.tracks import State as _S
-        return _S
+    if name in _LAZY:
+        import importlib
+        mod, attr = _LAZY[name]
+        return getattr(importlib.import_module(mod, __package__), attr)
     raise AttributeError(name)
 
 
-__all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "Panel", "State", "tr", "css", "stage_states",
-           "wall_seconds"]
+__all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "tr", "css", "ink", "colormap",
+           "stage_states", "wall_seconds", "fmt_clock", "fmt_duration", "parse_unit", "open_recording",
+           "recording_dir", "unique_path", "write_xlsx", "unique_track_name", "new_event_track",
+           "new_marker_track", "new_epoch_track", "save_tracks", "save_states_preset", "channel_key", "new_lane",
+           "base_channel_names", "acquisition_range", "frequency_bands", *_LAZY]

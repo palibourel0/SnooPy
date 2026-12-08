@@ -290,6 +290,14 @@ mettre à jour. Quand il le demande :
   l'utilisateur dans `%APPDATA%\SnooPy\plugins` (+ `SNOOPY_PLUGIN_PATH`, entry points
   `snoopy.plugins`). Objectif : vidéo, GPS et signaux de même rang (projet vidéo seule,
   plugins de traitement d'image qui produisent des voies = API 2 : « producteurs de voies »).
+- **Plugins hors de SnooPy** (2026-12-08) : dépôt séparé https://github.com/palibourel0/snoopy.plugin
+  (local `D:\Python\snoopy.plugin`, à côté de SnooPy ; un dossier par plugin + tests ; développement avec
+  `SNOOPY_PLUGIN_PATH`). Un plugin n'importe QUE `snoopy.plugin` (API élargie : pistes, fichiers, temps,
+  voies, thème) ; `tests/test_plugin_api.py` le vérifie pour les plugins fournis, sauf ceux « du cœur »
+  (`CORE_INTERNAL` : autoscore, microarousal, unsupervised, phynitty, tdr, gps, statespectrum, videogen),
+  qui restent dans SnooPy. Une fonction interne utile à un plugin : l'ajouter à `snoopy.plugin` (ne plus la
+  casser sans changer `API_VERSION`). Distribution : Outils ▸ Plugins ▸ Installer un plugin (.zip) (plugin
+  seul ou archive du dépôt ; ancienne version gardée dans `%APPDATA%\SnooPy\plugins_backup`).
 - **Nom : SnooPy** (anciennement PySleep, renommé le 2026-12-02) : paquet `snoopy`,
   `python -m snoopy`, `SnooPy.exe`, réglages QSettings `SnooPy/SnooPy` (recopiés depuis
   `PySleep/PySleep` au premier démarrage, anciens conservés). Inchangés pour la

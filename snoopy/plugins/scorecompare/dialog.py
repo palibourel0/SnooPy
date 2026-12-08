@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QF
                                QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSplitter,
                                QTextBrowser, QVBoxLayout, QWidget)
 
-from snoopy.gui.i18n import tr
+from snoopy.plugin import tr
 
 from . import compare as K
 
@@ -156,7 +156,7 @@ class ScoreCompareDialog(QDialog):
                 cmp.add(rn, self.rec, ref, t)
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            from snoopy.io.exp import load_exp
+            from snoopy.plugin import open_recording as load_exp
             for p in self.others:
                 try:
                     rec = load_exp(p)
@@ -193,7 +193,7 @@ class ScoreCompareDialog(QDialog):
     def save(self):
         if self.cmp is None:
             return
-        from snoopy.io.exp import unique_path
+        from snoopy.plugin import unique_path
         base = getattr(self.rec, "path", "") or ""
         d = os.path.dirname(base) if base else ""
         sug = unique_path(os.path.join(d, f"{K.recording_name(self.rec)}_scoring_comparison.md"))

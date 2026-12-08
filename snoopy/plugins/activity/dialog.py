@@ -13,8 +13,8 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, Q
                                QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QProgressDialog, QPushButton, QRadioButton, QVBoxLayout)
 
-from snoopy.gui.i18n import tr
-from snoopy.gui.theme import ink
+from snoopy.plugin import tr
+from snoopy.plugin import ink
 
 from . import detect as D
 
@@ -71,7 +71,7 @@ class ActivityDialog(QDialog):
         self.source.setCurrentIndex(max(0, self.source.findData(p.source)))
         f.addRow(tr("Mesure du mouvement"), self.source)
         # voies : X, Y, Z de l'accéléromètre et EMG (par défaut : d'après les noms, ou le dernier choix)
-        from snoopy.core.derived import channel_key
+        from snoopy.plugin import channel_key
         self.chans = [c for g in self.rec.groups for c in g.channels]
         keys = [channel_key(c) for c in self.chans]
         self.ch_box = {}
@@ -195,7 +195,7 @@ class ActivityDialog(QDialog):
     def channels(self):
         """([X, Y, Z] ou None, EMG ou None) : voies choisies."""
         by = {}
-        from snoopy.core.derived import channel_key
+        from snoopy.plugin import channel_key
         for c in self.chans:
             by.setdefault(channel_key(c), c)
         acc = [by.get(self.ch_box[a].currentData()) for a in "XYZ"]
@@ -346,8 +346,8 @@ class ActivityDialog(QDialog):
             QMessageBox.information(self, tr("Détection de l'activité"), tr("Aucun seuil."))
             return
         self._save()
-        from snoopy.io.exp import unique_track_name
-        from snoopy.scoring.tracks import State
+        from snoopy.plugin import unique_track_name
+        from snoopy.plugin import State
         sc = self.ctx.scoring
         made = []
         for name, p, thr, _lab in runs:

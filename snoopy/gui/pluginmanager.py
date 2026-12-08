@@ -46,6 +46,93 @@ def plugin_dirs() -> list[str]:
     return dirs
 
 
+SKIP_DIRS = {"tests", "test", "docs", "doc", ".github", "__pycache__", ".git"}
+NOT_PLUGINS = {"conftest.py", "setup.py", "noxfile.py"}      # fichiers d'un dépôt de plugins
+
+
+def zip_plugins(zip_path: str) -> dict[str, str]:
+    """Plugins contenus dans un .zip -> {nom: préfixe dans l'archive}. Un plugin = un dossier
+    avec __init__.py ou un fichier .py, à la racine de l'archive ou dans UN dossier englobant
+    (archive d'un dépôt GitHub : « snoopy.plugin-main/<plugin>/… »). ValueError si l'archive
+    contient un chemin dangereux (absolu, « .. »)."""
+    import zipfile
+    with zipfile.ZipFile(zip_path) as z:
+        names = [n for n in z.namelist() if not n.endswith("/")]
+    for n in names:
+        parts = n.replace("\\", "/").split("/")
+        if n.startswith(("/", "\\")) or ":" in parts[0] or ".." in parts:
+            raise ValueError(f"chemin refusé dans l'archive : {n}")
+
+    def found(prefix):
+        out = {}
+        for n in names:
+            rest = n[len(prefix):] if n.startswith(prefix) else None
+            if not rest:
+                continue
+            parts = rest.split("/")
+            if len(parts) == 1 and parts[0].endswith(".py") and parts[0] != "__init__.py" \
+                    and parts[0] not in NOT_PLUGINS and not parts[0].startswith(("test_", "_")):
+                out[parts[0][:-3]] = prefix + parts[0]
+            elif len(parts) == 2 and parts[1] == "__init__.py" and parts[0] not in SKIP_DIRS \
+                    and not parts[0].startswith(("_", ".")):
+                out[parts[0]] = prefix + parts[0] + "/"
+        return out
+
+    plugins = found("")
+    if not plugins:
+        tops = {n.split("/")[0] for n in names if "/" in n}
+        if len(tops) == 1:
+            plugins = found(tops.pop() + "/")
+    return plugins
+
+
+def install_zip(zip_path: str, dest: str | None = None, only=None) -> tuple[list[str], list[str]]:
+    """Installe les plugins d'un .zip dans le dossier des plugins de l'utilisateur.
+    only : noms à installer (défaut : tous). Une version déjà installée est déplacée dans
+    « plugins_backup\\<nom>_<date> » (jamais supprimée). -> (installés, remplacés)."""
+    import shutil
+    import tempfile
+    import time
+    import zipfile
+    dest = dest or user_plugin_dir()
+    os.makedirs(dest, exist_ok=True)
+    plugins = zip_plugins(zip_path)
+    if only is not None:
+        plugins = {k: v for k, v in plugins.items() if k in set(only)}
+    if not plugins:
+        raise ValueError("aucun plugin dans l'archive (dossier avec __init__.py, ou fichier .py)")
+    backup = os.path.join(os.path.dirname(dest), "plugins_backup")
+    stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+    installed, replaced = [], []
+    with zipfile.ZipFile(zip_path) as z, tempfile.TemporaryDirectory(dir=os.path.dirname(dest)) as tmp:
+        for name, prefix in sorted(plugins.items()):
+            is_dir = prefix.endswith("/")
+            target = os.path.join(dest, name if is_dir else name + ".py")
+            stage = os.path.join(tmp, name)
+            if is_dir:
+                for n in z.namelist():
+                    if n.startswith(prefix) and not n.endswith("/") and "__pycache__" not in n:
+                        out = os.path.join(stage, *n[len(prefix):].split("/"))
+                        os.makedirs(os.path.dirname(out), exist_ok=True)
+                        with z.open(n) as src, open(out, "wb") as f:
+                            shutil.copyfileobj(src, f)
+            else:
+                os.makedirs(stage, exist_ok=True)
+                stage = os.path.join(stage, name + ".py")
+                with z.open(prefix) as src, open(stage, "wb") as f:
+                    shutil.copyfileobj(src, f)
+            others = [p for p in (os.path.join(dest, name), os.path.join(dest, name + ".py")) if os.path.exists(p)]
+            for p in others:                         # ancienne version (dossier ou fichier) mise de côté
+                os.makedirs(backup, exist_ok=True)
+                base, ext = os.path.splitext(os.path.basename(p))
+                shutil.move(p, os.path.join(backup, f"{base}_{stamp}{ext}"))
+            if others:
+                replaced.append(name)
+            shutil.move(stage, target)
+            installed.append(name)
+    return installed, replaced
+
+
 @dataclass
 class PluginInfo:
     id: str
@@ -83,8 +170,9 @@ class PluginManager:
                 continue
             for name in sorted(os.listdir(d)):
                 path = os.path.join(d, name)
-                if name.startswith(("_", ".")):
-                    continue
+                if name.startswith(("_", ".")) or name in SKIP_DIRS or name in NOT_PLUGINS \
+                        or name.startswith("test_"):
+                    continue                 # dossier de développement : tests, conftest, setup…
                 if name.endswith(".py") and os.path.isfile(path):
                     found.append(("user", path, lambda path=path: _import_path(path)))
                 elif os.path.isfile(os.path.join(path, "__init__.py")):
@@ -364,6 +452,9 @@ class PluginDialog(QDialog):
         b = QPushButton(tr("Ouvrir le dossier des plugins"))
         b.clicked.connect(self._open_dir)
         bb.addButton(b, QDialogButtonBox.ActionRole)
+        b = QPushButton(tr("Installer un plugin (.zip)…"))
+        b.clicked.connect(self._install_zip)
+        bb.addButton(b, QDialogButtonBox.ActionRole)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -398,6 +489,47 @@ class PluginDialog(QDialog):
         d = user_plugin_dir()
         os.makedirs(d, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(d))
+
+    def _install_zip(self):
+        from PySide6.QtWidgets import QFileDialog, QInputDialog
+        st = QSettings("SnooPy", "SnooPy")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Installer un plugin (.zip)…"),
+                                              st.value("plugins/zip_dir", os.path.expanduser("~")),
+                                              tr("Archive de plugin") + " (*.zip)")
+        if not path:
+            return
+        st.setValue("plugins/zip_dir", os.path.dirname(path))
+        try:
+            found = sorted(zip_plugins(path))
+        except Exception as e:                       # noqa: BLE001  (archive illisible ou dangereuse)
+            QMessageBox.warning(self, tr("Plugins"), f"{tr('Archive refusée')} :\n{e}")
+            return
+        if not found:
+            QMessageBox.warning(self, tr("Plugins"), tr("Aucun plugin dans cette archive (dossier avec "
+                                                        "__init__.py, ou fichier .py)."))
+            return
+        only = found
+        if len(found) > 1:                           # archive d'un dépôt entier : choisir
+            all_ = tr("Tous") + f" ({len(found)})"
+            pick, ok = QInputDialog.getItem(self, tr("Installer un plugin (.zip)…"),
+                                            tr("Plugin à installer :"), [all_] + found, 0, False)
+            if not ok:
+                return
+            only = found if pick == all_ else [pick]
+        dest = user_plugin_dir()
+        present = [n for n in only if os.path.exists(os.path.join(dest, n)) or
+                   os.path.exists(os.path.join(dest, n + ".py"))]
+        if present and QMessageBox.question(
+                self, tr("Plugins"), tr("Déjà installé(s), à remplacer (l'ancienne version est gardée dans "
+                                        "plugins_backup)") + " :\n" + ", ".join(present)) != QMessageBox.Yes:
+            return
+        try:
+            done, _replaced = install_zip(path, dest, only)
+        except Exception as e:                       # noqa: BLE001
+            QMessageBox.warning(self, tr("Plugins"), f"{tr('Installation impossible')} :\n{e}")
+            return
+        QMessageBox.information(self, tr("Plugins"), tr("Installé(s)") + " : " + ", ".join(done) + "\n\n"
+                                + tr("Les changements prendront effet au prochain démarrage."))
 
     def accept(self):
         disabled = {i.id for r, i in enumerate(self.m.infos) if self.table.item(r, 0).checkState() != Qt.Checked}

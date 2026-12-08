@@ -1589,6 +1589,16 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "fourni": "built-in", "utilisateur": "user", "paquet": "package",
     "Erreur du plugin": "Plugin error", "Le plugin": "Plugin",
     "Ouvrir le dossier des plugins": "Open the plugin folder",
+    "Installer un plugin (.zip)…": "Install a plugin (.zip)…",
+    "Archive de plugin": "Plugin archive",
+    "Archive refusée": "Archive rejected",
+    "Aucun plugin dans cette archive (dossier avec __init__.py, ou fichier .py).":
+        "No plugin in this archive (folder with __init__.py, or .py file).",
+    "Plugin à installer :": "Plugin to install:",
+    "Déjà installé(s), à remplacer (l'ancienne version est gardée dans plugins_backup)":
+        "Already installed, to be replaced (the old version is kept in plugins_backup)",
+    "Installation impossible": "Installation failed",
+    "Installé(s)": "Installed",
     "Activer / désactiver un plugin prend effet au prochain démarrage de SnooPy.":
         "Enabling / disabling a plugin takes effect the next time SnooPy starts.",
     "Les changements prendront effet au prochain démarrage.": "The changes will take effect at the next start.",

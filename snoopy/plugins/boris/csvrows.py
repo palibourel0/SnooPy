@@ -151,7 +151,7 @@ def behaviors(data: BorisCsv):
 
 def _state_for(track, b, palette_i):
     """Code de l'état « b » dans la piste (état créé s'il manque : touche libre, couleur)."""
-    from snoopy.scoring.tracks import State
+    from snoopy.plugin import State
     from .project import PALETTE
     st = next((s for s in track.states if s.label == b[0]), None)
     if st is not None:

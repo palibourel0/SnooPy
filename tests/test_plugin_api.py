@@ -1,0 +1,117 @@
+"""Frontière de l'API des plugins : un plugin n'importe de SnooPy que `snoopy.plugin`
+(+ ses propres modules et ceux des plugins qu'il déclare dans `requires`).
+
+Les plugins « du cœur » (CORE_INTERNAL) réutilisent la chaîne de calcul ou les formats
+internes et restent dans le dépôt SnooPy : ils sont exemptés. Tous les autres doivent
+pouvoir vivre dans un dépôt séparé ; ce test empêche qu'ils dépendent de l'interne."""
+import ast
+import importlib
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import snoopy.plugin as API  # noqa: E402
+from snoopy.plugins import BUILTIN  # noqa: E402
+
+ROOT = os.path.join(os.path.dirname(__file__), "..", "snoopy", "plugins")
+
+# plugins qui restent dans SnooPy et peuvent importer l'interne (chaîne de vigilance commune,
+# formats .exp / .bin, panneau carte, rendu des voies)
+CORE_INTERNAL = {"autoscore", "microarousal", "unsupervised", "phynitty", "tdr", "gps", "statespectrum",
+                 "videogen"}
+
+
+def _requires(pid):
+    mod = importlib.import_module(f"snoopy.plugins.{pid}")
+    req = set()
+    for v in vars(mod).values():
+        if isinstance(v, type) and issubclass(v, API.Plugin) and v is not API.Plugin:
+            req |= set(v.requires)
+    return req
+
+
+def _imports(path, package):
+    """Modules SnooPy importés par un fichier (imports relatifs résolus)."""
+    tree = ast.parse(open(path, encoding="utf-8").read(), path)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                yield node.lineno, a.name
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                parts = package.split(".")[: len(package.split(".")) - node.level + 1]
+                base = ".".join(parts + ([node.module] if node.module else []))
+            else:
+                base = node.module or ""
+            yield node.lineno, base
+
+
+@pytest.mark.parametrize("pid", sorted(set(BUILTIN) - CORE_INTERNAL))
+def test_plugin_imports_only_public_api(pid):
+    allowed = {f"snoopy.plugins.{p}" for p in {pid} | _requires(pid)}
+    bad = []
+    folder = os.path.join(ROOT, pid)
+    for dirpath, _dirs, files in os.walk(folder):
+        for f in files:
+            if not f.endswith(".py"):
+                continue
+            rel = os.path.relpath(os.path.join(dirpath, f), ROOT)[:-3].replace(os.sep, ".")
+            package = "snoopy.plugins." + (rel[:-9] if rel.endswith(".__init__") else rel.rsplit(".", 1)[0])
+            for line, mod in _imports(os.path.join(dirpath, f), package):
+                if not (mod == "snoopy" or mod.startswith("snoopy.")):
+                    continue
+                if mod == "snoopy.plugin" or any(mod == a or mod.startswith(a + ".") for a in allowed):
+                    continue
+                bad.append(f"{rel}.py:{line}: {mod}")
+    assert not bad, "imports internes (passer par snoopy.plugin) :\n" + "\n".join(bad)
+
+
+def test_public_names_resolve():
+    for name in API.__all__:
+        assert getattr(API, name) is not None, name
+
+
+# ---------------------------------------------------------------- installation depuis un .zip
+def _zip(path, files):
+    import zipfile
+    with zipfile.ZipFile(path, "w") as z:
+        for n, text in files.items():
+            z.writestr(n, text)
+    return path
+
+
+def test_install_zip_repo_archive(tmp_path):
+    """Archive d'un dépôt GitHub : un dossier englobant, plusieurs plugins, tests et docs ignorés ;
+    une version déjà installée est mise de côté, pas supprimée."""
+    from snoopy.gui.pluginmanager import install_zip, zip_plugins
+    z = _zip(tmp_path / "repo.zip", {
+        "snoopy.plugin-main/README.md": "x",
+        "snoopy.plugin-main/spindles/__init__.py": "V = 2",
+        "snoopy.plugin-main/spindles/compute.py": "",
+        "snoopy.plugin-main/other/__init__.py": "",
+        "snoopy.plugin-main/tests/__init__.py": "",
+        "snoopy.plugin-main/tests/test_x.py": "",
+    })
+    assert sorted(zip_plugins(str(z))) == ["other", "spindles"]
+    dest = tmp_path / "SnooPy" / "plugins"
+    (dest / "spindles").mkdir(parents=True)
+    (dest / "spindles" / "__init__.py").write_text("V = 1")
+    done, replaced = install_zip(str(z), str(dest), only=["spindles"])
+    assert done == ["spindles"] and replaced == ["spindles"]
+    assert (dest / "spindles" / "__init__.py").read_text() == "V = 2"
+    assert (dest / "spindles" / "compute.py").exists() and not (dest / "other").exists()
+    kept = list((tmp_path / "SnooPy" / "plugins_backup").iterdir())
+    assert len(kept) == 1 and (kept[0] / "__init__.py").read_text() == "V = 1"
+
+
+def test_install_zip_single_file_and_unsafe(tmp_path):
+    from snoopy.gui.pluginmanager import install_zip, zip_plugins
+    z = _zip(tmp_path / "one.zip", {"mini.py": "X = 1"})
+    dest = tmp_path / "plugins"
+    assert install_zip(str(z), str(dest)) == (["mini"], [])
+    assert (dest / "mini.py").read_text() == "X = 1"
+    bad = _zip(tmp_path / "bad.zip", {"../evil/__init__.py": ""})
+    with pytest.raises(ValueError):
+        zip_plugins(str(bad))

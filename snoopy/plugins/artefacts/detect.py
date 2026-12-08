@@ -178,7 +178,7 @@ def define_windows(track, p: ArtefactParams) -> Windows:
 # 2-3. lecture + caractéristiques
 def eeg_scale(ch) -> float:
     """Facteur vers µV d'après l'unité de la voie."""
-    from snoopy.gui.display import parse_unit
+    from snoopy.plugin import parse_unit
     u = (ch.unit or "").strip()
     if not u:
         return 1e6
