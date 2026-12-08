@@ -80,9 +80,9 @@ Without activating the environment, call its Python directly:
 
 ### Recordings
 
-- SnooPy `.exp` files (v2 or v3) and their `.bin`.
-- An old `.exp` v1 (SlipAnalysis) can be scored too: the result is then always a new file, and
-  the old one is not converted.
+- SnooPy `.exp` files and their `.bin`.
+- Older `.exp` (v1 from SlipAnalysis, or v2) can be scored too: the result is then always a new
+  `<name>_autoscored.exp` file (even with `--out tracks`), and the old file is not converted.
 - Each channel may have its own sampling rate.
 
 ### Channels, by role
@@ -193,8 +193,9 @@ There are three ways to write the result:
 | `--out file` | new `<name>_autoscored.exp` | next to the original |
 | `--out-dir FOLDER` | new `FOLDER\<name>\<name>_autoscored.exp` | wherever you want; it reads the original `.bin` in place, without copying them |
 
-A name already taken gets a suffix: `_2` for a file, `(2)` or `_v2` for a track. Nothing is
-overwritten.
+A name already taken gets a suffix: `_2` for a file (`rat1_autoscored_2.exp`), ` 2` for a track
+(`Automatic hypnogram 2`, whose hypnodensity is `Automatic hypnogram 2 (hypnodensity)`). Nothing
+is overwritten.
 
 A file in error (missing channel, incompatible channels…) does not stop the batch. The error is
 printed, and at the end the command exits with **code 1**, useful in a script. A file missing the
@@ -345,7 +346,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host "at least one file failed: see the log" }
 | File | Content |
 |---|---|
 | `model.psmodel` | trained model: random forest, HMM, states, rules, feature names, training information (files, hours, kappa). Python pickle: only open models coming from SnooPy. See [FORMAT.md](FORMAT.md#automatic-scoring-model-psmodel). |
-| `Events\<name>_Automatic_hypnogram.epochs.tsv` + `.H` | per-second hypnogram (1 s epoch), same states, codes and colours as the learnt reference track |
+| `Events\<name>_Automatic_hypnogram.epochs.tsv` + `Events\Automatic_hypnogram_<time of the first epoch>.H` | per-second hypnogram (1 s epoch), same states, codes and colours as the learnt reference track |
 | `Events\<name>_Automatic_hypnodensity.epochs.tsv` + `_density.bin` | the same decision, plus the probability of each state at each second (float32, see [FORMAT.md](FORMAT.md#scoring-tracks-events)) |
 | `<name>_autoscored.exp` | new recording reading the original `.bin`; it only contains the result tracks (+ the manual copy with `--copy-track`) |
 | `<…>_<track>.csv` (`--csv`) | one row per second (columns below) |
@@ -379,19 +380,22 @@ It is described in detail in the manual, § 10.4. In short:
      spectral peak without the 1/f, SEF90, spectral entropy, Hjorth parameters…; no named band
      or ratio.
    - **EMG** (10 Hz high-pass): tone, octaves, bursts.
-   - **Accelerometer**: VeDBA (mean, variability, fraction of time > 0.02 g) and posture.
+   - **Accelerometer**: VeDBA (mean, variability, 90th percentile, fraction of time > 0.02 g,
+     movement over the second itself) and posture (elevation, lateral tilt).
    - **PPG**: pulse.
 2. **Per-recording normalisation**: median and interquartile range, computed on a **reference**
    (`--norm`):
 
    | `--norm` | Reference |
    |---|---|
-   | `inactive` (default) | inactivity periods detected automatically |
+   | `inactive` (default) | inactivity periods detected automatically (immobility on the accelerometer, otherwise on the EMG) |
    | `inactive_daily` | inactivity of the 24 h centred on each hour (multi-day experiments) |
    | `activity` | seconds without movement according to the activity track |
    | `all` | the whole recording |
 
-   Then come the relative EMG and the **context**: means over ± 5 s and ± 30 s.
+   Then come the **relative EMG** (against its median over ± 2.5 min), the deviation of the
+   "1 s" measures from their local level (median over ± 30 s), and the **context**: moving means
+   over ± 5 s and ± 30 s.
 3. **Random forest**: 400 trees, balanced classes so that rare states such as PS count as much
    as the others.
 4. **HMM smoothing**: learnt transitions, none forbidden, strength `--strength` (0.1).

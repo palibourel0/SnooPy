@@ -68,6 +68,32 @@ def selftest(path, out):
         rf = RandomForestClassifier(n_estimators=20, n_jobs=-1, random_state=0).fit(X, y)
         return f"scikit-learn {sklearn.__version__} : forêt aléatoire, exactitude {rf.score(X, y):.2f}"
     check("scikit-learn", _sklearn)
+
+    def _fusion():                        # orientation 3D : filtre de Mahony compilé par numba
+        import numpy as np
+        from snoopy.plugins.imu3d import fusion
+        n = 200
+        acc = np.tile([0.0, 0.0, 1.0], (n, 1))
+        q = fusion.run(acc, np.zeros((n, 3)), np.tile([0.0, 1.0, 0.0], (n, 1)), 100.0)
+        return f"numba {__import__('numba').__version__} : quaternion final {np.round(q[-1], 3).tolist()}"
+    check("numba (fusion IMU)", _fusion)
+
+    def _gl():                            # vues 3D (orientation 3D, calibration IMU)
+        import OpenGL
+        import pyqtgraph.opengl  # noqa: F401
+        return f"PyOpenGL {OpenGL.__version__}"
+    check("OpenGL (vues 3D)", _gl)
+
+    def _plugins():
+        from snoopy.gui.mainwindow import MainWindow
+        w = next((x for x in app.topLevelWidgets() if isinstance(x, MainWindow)), None)
+        if w is None:
+            raise RuntimeError("pas de fenêtre principale")
+        bad = [f"{i.id} ({i.error})" for i in w.plugins.infos if i.state in ("error", "incompatible")]
+        if bad:
+            raise RuntimeError("plugins en erreur : " + "; ".join(bad))
+        return f"{sum(i.state == 'active' for i in w.plugins.infos)} plugins actifs"
+    check("plugins", _plugins)
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return 0 if not any(ln.startswith("ERREUR") for ln in lines) else 1

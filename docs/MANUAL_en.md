@@ -1,6 +1,6 @@
 # SnooPy — User manual
 
-*Version 0.9.3. This manual follows the code: it is updated with every change of
+*Version 0.9.7. This manual follows the code: it is updated with every change of
 functionality (see "Updating this manual" at the end). The screenshots are taken on a real
 rat recording (EEG, EMG, accelerometer) with the interface in English; this recording has
 no video, so the video panel and the video dialogs appear empty. The French manual
@@ -39,10 +39,10 @@ files, layouts, workspaces, tool options) are taken over; existing files (`.pysl
 | videos (`.avi`, `.mp4`…) + `_Timers.txt` | frames and time stamps | the camera — **never modified** |
 | `<name>.exp` | description of the recording: acquisition groups, channels, videos, time zone, resynchronisations | import, adding .bin files, Recording info, Synchronisation |
 | `<name>.exp.before_append_<date>.bak` | copy of the `.exp` made before adding `.bin` files to it | File ▸ Add .bin files to an .exp |
-| `*.pscalib` | an IMU calibration (accelerometer, magnetometer, gyroscope), reusable | Tools ▸ IMU calibration |
+| `*.pscalib` | an IMU calibration (accelerometer, magnetometer, gyroscope) and, if set, the reference position of the logger; reusable | Tools ▸ IMU calibration |
 | `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | the scoring: one track per file, with its states (`*_density.bin`: hypnodensity of an automatic scoring) | Ctrl+S, automatic save, automatic scoring tools |
 | `<name>_autoscored.exp` | a recording scored automatically in a new file (same data) | Tools ▸ Automatic scoring |
-| `<name>.pysleep` | the analysis: order and settings of the channels, preprocessing, display groups, navigator rows, synchronisation pairs | automatic |
+| `<name>.pysleep` | the analysis: order and settings of the channels, preprocessing, display groups, navigator rows, synchronisation markers and history, plugin settings (3D orientation…) | automatic |
 
 Data are **never copied or moved**: the `.exp` stores their path. Every **export**
 (state definitions, layouts, track CSV, state spectra, quantification, artefacts,
@@ -178,7 +178,8 @@ interrupted after 2 min without a position).
 ### 5.1 In the signals
 | Action | Effect |
 |---|---|
-| Wheel | scroll in time (the cursor and the orange epoch frame keep their place on screen) |
+| Wheel | next / previous epoch, one notch = one epoch (the cursor and the orange epoch frame keep their place on screen) |
+| Alt + wheel | next / previous window |
 | Ctrl + wheel | time zoom |
 | Shift + wheel | amplitude |
 | Drag in the traces | move |
@@ -447,8 +448,9 @@ computer.
 
 **SnooPy tracks** (default): a copy of each checked track, with its states and absolute
 times, in a folder (`Export` next to the `.exp` by default): hypnograms (`.epochs.tsv` +
-`.H`, hypnodensity included), events (`.events.tsv`), markers (`.markers.tsv`). Nothing is
-overwritten. They are read back by *Import ▸ SnooPy tracks*, on this recording or
+`.H`, hypnodensity included), events (`.events.tsv`), markers (`.markers.tsv`). A `.H` is
+named `<track name>_<time of its first epoch>.H`, in the format of the `.bin` files
+(`2026-01-31_14-23-26-544`). Nothing is overwritten. They are read back by *Import ▸ SnooPy tracks*, on this recording or
 another one.
 
 **BORIS CSV**: all checked tracks in **a single CSV file**, with the columns of BORIS
@@ -500,25 +502,41 @@ On the image: **wheel** = zoom around the mouse, **drag** = move the zoomed imag
 settings are stored per camera in the `.pysleep` (restored when reopened) and in the
 layouts (*File ▸ Layout*).
 
-## 9. Synchronising video and signals
+## 9. Synchronising sources (signals, videos, GPS)
 
-When a video is shifted relative to the signals:
+When a source is shifted relative to the others (late video, logger whose clock drifts,
+GPS track…), it is **resynced** from **markers**: the same event seen in several sources
+(a shock visible on the accelerometer and in the video, for example).
 
-1. **Landmarks**: right-click in the video image ▸ *Sync: mark this frame*, then
-   right-click on a channel at the same time ▸ *Sync: mark here* (the order does not
-   matter). A **pair** thus links a frame to a time in the signals.
-2. **Signals ▸ Video ↔ signals synchronisation…**: the list of pairs and what to move.
+1. **Mark the same event in every source** where it is visible:
+   - channel: right-click on the channel ▸ *Sync: mark here* (marks the acquisition group
+     of the channel);
+   - video: right-click in the image ▸ *Sync: mark this frame*;
+   - GPS: *GPS* menu ▸ track ▸ *Sync: mark at cursor*;
+   - any source: *Mark at cursor* button of the window.
 
-![Video ↔ signals synchronisation (French interface: recording with video)](manual/img/sync.png)
+   A source already marked in the current marker starts the next marker (or *New marker*
+   button). Several markers far apart in time allow a drift to be corrected.
+2. **Tools ▸ Synchronisation…** (also by right-click in the navigator): the table of markers
+   (one column per source; double-click on a mark: go to it), then:
+   - **Reference (does not move)**: the source used as the clock;
+   - for every other source: *Resync* (checked or not), **Mode** *Whole group* or *File by
+     file*, **Drift** (offset + drift, clock too fast or too slow: 2 or more markers far
+     apart), **Gaps between files** (with the drift on the whole group: the gaps are
+     corrected too); the *Result* column gives the offset, the drift and the remaining
+     deviation at the markers;
+   - **Also resync linked groups (same logger)**: groups of the same logger, linked by
+     right-click on their row in the navigator ▸ *Link to (resynced together)*, move
+     together.
+3. **Resync** applies. **Undo the last resync** (history of 30 resyncs, kept from one
+   session to the next) and **Back to original ▾** (one source or all) repair a mistake.
 
-- *The video: each marked file*: 1 pair = offset; ≥ 2 distant pairs (without timer file)
-  = offset + drift correction (effective frame rate).
-- *The video: the whole camera*: a common offset.
-- *The signals*: all acquisition groups of the logger (common offset).
-- **Resync** applies; double-click on a pair: go to it.
+![Synchronisation](manual/img_en/sync.png)
 
-Pairs are kept in the `.pysleep`: they stay attached to their frame and their sample after
-resynchronisation. Resynchronisations are written to the `.exp`; data files do not change.
+The **first** acquisition group carries the scoring: it only gets an offset, never a drift
+(it would shift the epochs). Resyncs are written to the `.exp`; the original times always
+stay there, and the data files do not change. Markers are kept in the `.pysleep` and hidden
+when the window is closed.
 
 ## 10. Analysing
 
@@ -783,6 +801,15 @@ to the training improves the result further. For a batch of animals with a detai
 script `tools/autoscore_rat.py` (it only reads the data folder and writes everything to an
 output folder).
 
+**Without opening SnooPy**: `tools/autoscore_batch.py` trains a model (`train`) and scores
+dozens of recordings (`score`) from the command line, with the same code and the same
+`.psmodel` files as the window (a model goes from one to the other). Feature cache,
+parallel computation, result as new tracks or new `.exp` files, per-second `.csv`. Full
+guide: `docs/AUTOSCORE.md`. To measure the agreement with the manual scoring: *Analysis ▸
+Compare scorings…* (§ 10.8) or `tools/scoring_report.py`. Example, 6 ISIKOU rats of 24 h,
+each scored by a model trained on the other 5 (2026-12-08): kappa **0.862** on the 5 s
+epochs with the convention above (0.809 with the plain majority vote).
+
 **Result**: two per-second tracks, **Automatic hypnogram** and **Automatic hypnodensity**
 (stacked areas in the state colours: ambiguous passages and gradual transitions). Show one,
 the other or both (eye box of the Channels panel; navigator boxes). *Options ▸ Scoring ▸
@@ -883,23 +910,42 @@ overlap): **Micro-arousal** and **Micro-movement**.
 **Tools ▸ IMU calibration…**: calibration of the accelerometer, magnetometer and
 gyroscope (taken from the AccMagnCalibration tool of SlipAnalysis).
 
+![IMU calibration](manual/img_en/imucalib.png)
+
 1. **Data**: the **open recording** (collected data, no calibration phase; period chosen
-   *from* … *to*) or a **calibration file** (`.exp` where the device was turned in every
-   direction).
+   *from* … *to*, in minutes) or a **calibration file** (`.exp` where the device was turned
+   in every direction).
 2. **Channels**: the three X, Y, Z channels of each sensor, guessed from their names
-   (*AccX Onboard*, *MagnY*…); for the magnetometer, the local field strength (otherwise
-   norm 1).
-3. **Compute**: accelerometer and magnetometer brought from an ellipsoid back to a
-   sphere (offset, gains, then axis alignment when enough orientations were seen);
-   gyroscope: offset (collected data) or full calibration from the rotations between
-   still positions (calibration file). The table gives, per sensor, the method, offset,
-   gains, **coverage** (share of directions seen), deviation from the sphere and number of
-   points; the plots show raw (grey) and calibrated (colour) measurements. With collected
-   data, the accelerometer is only used while still; a low coverage is reported.
+   (*AccX Onboard*, *MagnY*…), and the **method** of each sensor:
+   - **Static**: an offset and a gain per axis (as with the min and max of each axis);
+     accelerometer: still moments only;
+   - **Dynamic**: refined ellipsoid (Merayo); also corrects the axis alignment; whole
+     signal; the device must have been turned in almost every direction;
+   - gyroscope: *Automatic* (offset + gains + axes from the rotations between still
+     positions of a calibration file, ≥ 12 positions; otherwise offset only) or *Offset
+     only*.
+
+   For the magnetometer, the local field strength (otherwise norm 1).
+3. **Compute**: the table gives, per sensor, the method, offset, gains, **coverage** (share
+   of directions seen), deviation from the sphere and number of points; the plots (2D: norm
+   and projections; 3D: rotate with the mouse) show raw (grey) and calibrated (colour)
+   measurements, and the target sphere (green). A sensor whose measurements do not form a
+   sphere (too few orientations, or disturbed sensor: magnetic ground or object for the
+   magnetometer) is reported by name; the **other sensors are calibrated anyway**.
+   Magnetometer disturbed part of the time: calibrate it on a clean period (*from* … *to*).
+4. **Reference position** (logger orientation, optional): the **time** (*Cursor* button:
+   that of the open recording) when the logger is in the wanted position, and the **mode**:
+   *Level (heading kept)* — gravity at the reference becomes the Z axis — or *All to zero
+   (heading included)* — in addition, the heading of X becomes 0 (calibrated magnetometer
+   needed). **Set reference position** computes the correction (shown as roll / pitch /
+   yaw); it is removed if the calibration is recomputed.
 
 **Save calibration…** / **Load calibration…**: `.pscalib` file, reusable on other
-recordings. **Apply to open recording** creates calibrated channels "… cal" (derived
-channels: the data files are not modified).
+recordings; the reference position is saved in it too: every recording made with the same
+logger gets the same correction without setting it again. **Apply to open recording**
+creates calibrated channels "… cal" (derived channels: the data files are not modified),
+expressed in the reference frame if there is one. When the window is reopened, the
+calibration already applied (and its reference) is reloaded.
 
 ### 10.7 Unsupervised scoring
 **Tools ▸ Unsupervised scoring…**: discovers the states **without manual scoring or
@@ -1042,6 +1088,61 @@ these rats, **UMAP with posture at 0** is the best choice.
   once; *Resample* speeds it up at the cost of the high frequencies.
 
 
+### 10.8 Compare scorings
+**Analysis ▸ Compare scorings…**: agreement of one or more scorings (automatic, another
+scorer…) with a **reference** (usually the manual scoring).
+
+- **Reference**, **Count**: *Per second* (every second scored on both sides) or *Per
+  reference epoch (majority vote)*; **Scorings to compare** (boxes).
+- **Other recordings pooled**: *Add .exp files…*; their tracks with the same names are
+  counted with those of the open recording (pooled results, then per recording). These
+  files are only read.
+- **Compute**: confusion matrices, sensitivity, specificity, PPV, F1 per state, kappa.
+  **Save the report…**: Markdown report (`.md`, per second and per epoch) and a `.csv` table
+  next to it. No track is modified.
+
+Same computation from the command line: `tools/scoring_report.py`.
+
+### 10.9 3D orientation (IMU)
+**Tools ▸ 3D orientation (IMU)…**: position of the logger in space at the cursor time
+(**3D orientation** panel), and angle channels computed with the other channels.
+
+![3D orientation: settings](manual/img_en/imu3d.png)
+
+1. **Sensors and axes**: the X, Y, Z channels of the accelerometer (required), the
+   **magnetometer** (heading) and the **gyroscope** (fusion), with a sign per axis (reversed
+   or rewired axis). Calibrated channels "… cal" (§ 10.6) are proposed first. Logger frame:
+   X forward, Z up (+ 1 g when flat).
+   With the gyroscope, the orientation is **fused** (Mahony filter; *Filter*: fast /
+   balanced / smooth): correct even during fast movements. It is computed **once** over the
+   whole recording, in the background (progress in the panel), and cached on the PC.
+2. **Reference position**: put the cursor on a moment when the logger is in the wanted
+   position (animal still, flat…); *Level* (the true heading is kept) or *All to zero* (the
+   reference heading becomes 0). Angles are then counted from it.
+3. **Angle channels**, per family (tick freely):
+
+   | Family | Channels |
+   |---|---|
+   | Euler angles (Z-Y-X) | Roll, Pitch, heading |
+   | Tilt | *Tilt from vertical* (deviation from the vertical, 0–180°, without the problem of Euler angles near ±90°), *Tilt direction* (where the logger leans: 0° = +X down, 90° = +Y down) |
+   | Axis elevation | angle of X, Y and Z with the horizontal (+ = up) |
+   | Quaternion / rotation | quaternion w, x, y, z (body → world East, North, Up; unitless, for export), *Rotation from reference* (*All to zero* reference) |
+
+   **Signs**: *Biologging* (pitch + = nose up, roll + = right side down; default) or
+   *SnooPy* (pitch + = X down, as *Signals ▸ Accelerometer*); only pitch changes, and its
+   name says so: "Pitch (nose up +)" or "Pitch (nose down +)".
+   The **heading** name says what can be computed: with the magnetometer, *Magnetic
+   heading* (from magnetic north); with the gyroscope only, *Relative yaw (gyroscope,
+   drifts)* (no north, drifts slowly); with the accelerometer only, no heading or quaternion
+   (greyed boxes, the reason is shown on hover).
+
+The **panel** shows the logger (box, or a **3D model** STL / OBJ: right-click ▸ *3D model* ▸
+*Import a model…*, aligned on its axes on import — the longest forward, the shortest up —,
+*Orient…*, *Colour…*), its X (red), Y (green), Z (blue) axes, north (N) and east (E) on the
+ground, and the angles at the cursor. Right-click ▸ *Set the position at the cursor as
+reference*, *Settings…*. The model file is never modified; settings and reference are kept
+in the `.pysleep`.
+
 ## 11. Generating a video
 **Tools ▸ Generate video…** (equivalent of SlipAnalysis VideoGeneration):
 
@@ -1071,8 +1172,9 @@ computer; to take them along, export / import the presets (`.psfilters`, `.pssta
 
 ### Plugins
 Imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), tools (automatic scoring,
-unsupervised scoring, micro-arousals, artefacts, IMU calibration, video generation) and analyses (states
-quantification, state spectra) are **plugins**: modules that add their entries to the
+unsupervised scoring, micro-arousals, artefacts, IMU calibration, 3D orientation, video
+generation) and analyses (states quantification, state spectra, scoring comparison) are
+**plugins**: modules that add their entries to the
 *File*, *Signals*, *Scoring ▸ Import / Export*, *Analysis* and *Tools* menus, or a panel.
 **Tools ▸ Plugins…** lists them with their **type** (*Import*, *Export*, *Channel
 processing*, *Analysis*, *Tool*, *Menu*, *Panel*, *Reader*: from what the plugin adds), their
@@ -1085,9 +1187,16 @@ starting.
 
 ![Plugins](manual/img_en/plugins.png)
 
-**Adding a plugin**: copy its folder (or its `.py` file) into the user plugin folder,
-`%APPDATA%\SnooPy\plugins` (*Open the plugin folder* button), then restart. Writing a
-plugin: guide `docs/PLUGINS.md` and template `docs/plugin_template/`.
+**Adding a plugin**: **Install a plugin (.zip)…** (a plugin archive, or the archive of a
+GitHub repository holding several); or copy its folder (or its `.py` file) into the user
+plugin folder, `%APPDATA%\SnooPy\plugins` (*Open the plugin folder* button). Then restart.
+A version already installed is kept in `plugins_backup`. **Uninstall** (installed plugins
+only, not those shipped with SnooPy) moves it to `plugins_backup\<name>_<date>_uninstalled`
+(recoverable); takes effect at the next start.
+
+Additional plugins (depth / temperature import from a TDR…) are published separately:
+https://github.com/palibourel0/snoopy.plugin. Writing a plugin: guide `docs/PLUGINS.md` and
+template `docs/plugin_template/`.
 
 ## 13. Common problems
 
@@ -1103,6 +1212,8 @@ plugin: guide `docs/PLUGINS.md` and template `docs/plugin_template/`.
 | Automatic scoring: too much quiet wake (QW) confused | check on screen (hypnodensity); add scored hours of the animal to the training |
 | Many micro-arousals in paradoxical sleep | check PS in *Also require an EMG or movement increase during* |
 | Automatic scoring / micro-arousals unavailable | the environment must contain scikit-learn (`conda env update -f environment.yml`) |
+| IMU calibration: "Fit impossible: the values do not form a sphere" | too few orientations, or disturbed sensor (magnetometer near magnetic ground or object): choose a clean period (*from* … *to*), or a calibration file; the other sensors are calibrated anyway |
+| An installed plugin and a built-in plugin have the same identifier (error "identifier already used by another plugin") | *Tools ▸ Plugins…* ▸ *Uninstall* the installed copy (e.g. the old *3D orientation (IMU)*, built in since 0.9.7) |
 | A menu entry (import, tool, analysis) has disappeared | plugin disabled or in error: *Tools ▸ Plugins…*, tick it again (next start) or read its error |
 
 ## 14. Keyboard shortcuts (summary)
@@ -1125,6 +1236,7 @@ plugin: guide `docs/PLUGINS.md` and template `docs/plugin_template/`.
 | state key | score the epoch then advance · open / close an event · marker |
 | Esc | abandon an event opened with the keyboard |
 | Shift+drag · Shift+click · Shift+right-click | event · marker · delete |
+| wheel · Alt+wheel · Ctrl+wheel · Shift+wheel | epoch · window · time zoom · amplitude |
 | navigator: wheel · Ctrl+wheel | scroll · zoom |
 | Ctrl+Z · Ctrl+S | undo · save the scoring |
 | Ctrl+E · Ctrl+T · F6 | event list · tracks · quantification |

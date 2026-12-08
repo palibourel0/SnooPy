@@ -38,7 +38,7 @@ repository (and this file): anything the other PC must know goes in the code, in
 - Tests: `python -m pytest -q tests`; off-screen GUI checks: `tools/gui_*.py`
 - Standalone build: `Build_SnooPy.bat` (close SnooPy.exe first)
 - Automatic scoring + micro-arousals of a folder of animals, with report:
-  `python tools/autoscore_rat.py <folder> <cache folder> [scored animals]`
+  `python tools/autoscore_rat.py <animals folder> <output folder> [animals]`
 - BATCH automatic scoring without the GUI (train / score, same code and same .psmodel as the
   window): `python tools/autoscore_batch.py train|score|info …`; guide `docs/AUTOSCORE.md`
   (keep it up to date with the tool and the autoscore plugin).
