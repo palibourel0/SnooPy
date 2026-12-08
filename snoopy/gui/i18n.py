@@ -1724,6 +1724,8 @@ EN.update({
     "Aucun recalage à annuler": "No resync to undo",
     "Annule": "Undoes",
     "recalage à la main": "manual resync",
+    "Calibration appliquée à l'enregistrement rechargée": "Calibration applied to the recording reloaded",
+    "« Calculer » pour la refaire, « Appliquer » pour la remplacer.": "“Compute” to redo it, “Apply” to replace it.",
 })
 
 

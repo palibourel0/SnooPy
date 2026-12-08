@@ -212,3 +212,30 @@ def test_load_rejects_other_files(tmp_path):
     p.write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError):
         C.load(p)
+
+
+def test_applied_calibration_found_from_lanes():
+    """Réouverture de la fenêtre : la calibration appliquée est retrouvée d'après les voies « … cal »."""
+    rng = np.random.default_rng(3)
+    raw, _D, _off = _distort(_sphere(3000, rng), rng)
+    acc = C.calibrate_ellipsoid(raw, "acc", ["AccX Onboard", "AccY Onboard", "AccZ Onboard"], 1.0, "g")
+    magr, _D, _o = _distort(_sphere(3000, rng), rng, 50.0)
+    mag = C.calibrate_ellipsoid(magr, "mag", ["MagnX Onboard", "MagnY Onboard", "MagnZ Onboard"], 50.0, "uT")
+    items = []
+    for cal in (mag, acc):
+        specs = [{"op": "ch", "key": f"Imu/{n}"} for n in cal.channels]
+        items += list(reversed(C.calibrated_specs(cal, specs)))          # ordre quelconque des voies
+    items.append(("eeg", {"op": "ch", "key": "Ephy/eeg"}))
+    got = C.cals_from_specs(items)
+    assert list(got) == ["acc", "mag"]
+    for k, cal in (("acc", acc), ("mag", mag)):
+        g = got[k]
+        assert g.channels == cal.channels and g.unit == cal.unit and g.method == cal.method
+        assert np.allclose(g.matrix, cal.matrix) and np.allclose(g.offset, cal.offset)
+        assert np.allclose(g.apply(raw[:10]), cal.apply(raw[:10]))
+        assert g.error_after == pytest.approx(cal.error_after)
+    # voies appliquées avant le 2026-12-08 (sans "kind" ni mesures) : capteur deviné par le nom
+    old = [(n, {**s, "p": {k: v for k, v in s["p"].items() if k in ("row", "offset", "unit", "name", "norm")}})
+           for n, s in items[:3]]
+    g = C.cals_from_specs(old)
+    assert list(g) == ["mag"] and np.allclose(g["mag"].matrix, mag.matrix)

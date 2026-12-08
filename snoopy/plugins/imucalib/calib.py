@@ -685,6 +685,70 @@ def calibrated_specs(cal: SensorCal, specs):
     out = []
     for i, name in enumerate(cal.channels):
         p = {"row": [float(v) for v in M[i]], "offset": [float(v) for v in cal.offset], "unit": cal.unit,
-             "name": f"{name} cal", "norm": float(cal.norm)}
+             "name": f"{name} cal", "norm": float(cal.norm),
+             # pour retrouver la calibration à la réouverture de la fenêtre (cals_from_specs)
+             "kind": cal.kind, "method": cal.method, "error_before": _num(cal.error_before),
+             "error_after": _num(cal.error_after), "coverage": _num(cal.coverage), "n_points": int(cal.n_points)}
         out.append((f"{name} cal", {"op": "imucal", "args": list(specs), "p": p}))
     return out
+
+
+def _num(v):
+    v = float(v)
+    return v if np.isfinite(v) else None
+
+
+def _guess_kind(names, unit):
+    low = " ".join(names).lower()
+    for k, pat in (("acc", "acc"), ("mag", "mag"), ("gyro", "gyr")):
+        if pat in low:
+            return k
+    u = (unit or "").strip()
+    if u.endswith("/s") or u in ("dps", "rad/s"):
+        return "gyro"
+    if u.endswith("T") or u in ("G", "gauss", "Gauss"):
+        return "mag"
+    return "acc"
+
+
+def cals_from_specs(items):
+    """Calibration déjà APPLIQUÉE, retrouvée d'après les voies dérivées « imucal » :
+    items = [(nom de la voie, spec)] -> {"acc": SensorCal, ...}. Les 3 axes d'un capteur
+    partagent les mêmes voies d'entrée ; matrice et offset sont exacts, les mesures de qualité
+    seulement si la voie les a gardées (calibrations appliquées depuis le 2026-12-08)."""
+    by = {}
+    for name, spec in items:
+        if not isinstance(spec, dict) or spec.get("op") != "imucal" or len(spec.get("args", [])) != 3:
+            continue
+        args = spec["args"]
+        if any(not isinstance(a, dict) or a.get("op") != "ch" for a in args):
+            continue
+        by.setdefault(json.dumps(args, sort_keys=True), []).append((name, spec))
+    out = {}
+    for lst in by.values():
+        args = lst[0][1]["args"]
+        chans = [a["key"].split("/", 1)[-1] for a in args]
+        rows = {}
+        for name, spec in lst:
+            base = (spec["p"].get("name") or name)
+            base = base[:-4] if base.endswith(" cal") else base
+            if base in chans:
+                rows[chans.index(base)] = spec["p"]
+        if len(rows) != 3:
+            continue
+        p0 = rows[0]
+        kind = p0.get("kind") or _guess_kind(chans, p0.get("unit", ""))
+        if kind in out:
+            continue
+
+        def f(key, default=float("nan")):
+            v = p0.get(key)
+            return default if v is None else v
+        out[kind] = SensorCal(kind=kind, channels=chans, offset=[float(v) for v in p0.get("offset", [0, 0, 0])],
+                              matrix=[[float(v) for v in rows[i].get("row", [0, 0, 0])] for i in range(3)],
+                              unit=p0.get("unit", ""), method=p0.get("method", "") or "",
+                              norm=float(p0.get("norm", 1.0) or 1.0), error_before=float(f("error_before")),
+                              error_after=float(f("error_after")), coverage=float(f("coverage")),
+                              n_points=int(f("n_points", 0)))
+    return dict(sorted(out.items(), key=lambda kv: ("acc", "mag", "gyro").index(kv[0])
+                       if kv[0] in ("acc", "mag", "gyro") else 9))

@@ -242,7 +242,24 @@ class ImuCalibrationDialog(QDialog):
         lay.addLayout(bl)
         self.resize(1150, 760)
         self._fill_channels()
+        self._load_applied()
         self._update_buttons()
+
+    def _load_applied(self):
+        """Calibration déjà appliquée à l'enregistrement ouvert (voies « … cal ») : rechargée."""
+        if self.ctx.rec is None:
+            return
+        items = [(l.name, l.traces[0].spec) for l in self.ctx.lanes if l.traces]
+        cals = C.cals_from_specs(items)
+        if not cals:
+            return
+        self.cals = cals
+        self.points = {}
+        self.source_path = ""
+        self.msg.setText(tr("Calibration appliquée à l'enregistrement rechargée") + " : "
+                         + ", ".join(tr(dict((a, b) for a, b, _p in SENSORS).get(k, k)) for k in cals)
+                         + ". " + tr("« Calculer » pour la refaire, « Appliquer » pour la remplacer."))
+        self._show()
 
     # ------------------------------------------------------------------ source / voies
     def _source_changed(self, *_):
