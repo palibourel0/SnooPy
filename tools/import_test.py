@@ -1,4 +1,4 @@
-"""Test de l'import Phynitty sur l'exemple (dialogue hors écran, fichiers non déplacés)."""
+"""Test of the Phynitty import on the example (off-screen dialog, files not moved)."""
 import os
 import sys
 
@@ -19,7 +19,7 @@ theme.apply(app)
 d = ImportDialog()
 d.folder.setText(src)
 d._folder_changed()
-print("cfg détecté :", os.path.basename(d.cfg.text()))
+print("detected cfg:", os.path.basename(d.cfg.text()))
 print("groupes :", [d.table.item(r, 0).text() + " " + d.table.item(r, 1).text() + " " + d.table.item(r, 4).text()
                     for r in range(d.table.rowCount())])
 print("avertissements :", d.warn.text() or "aucun")
@@ -30,7 +30,7 @@ if os.path.exists(out_exp):
 d.out.setText(out_exp)
 d.hyp.setChecked(True)
 d._do()
-print("exp créé :", d.result_path, "| dossier source inchangé :", sorted(os.listdir(src)) == before)
+print("exp created:", d.result_path, "| source folder unchanged:", sorted(os.listdir(src)) == before)
 
 imp = open_recording(d.result_path)
 ref = open_recording(os.path.join(src, "PA wake v2.exp"))
@@ -38,5 +38,5 @@ print(imp.summary())
 for name in ("D1", "M12", "embedded", "AccX Onboard", "GyroZ Onboard", "IR_L"):
     a, b = imp.channel(name), ref.channel(name)
     s0 = int(3600 * a.fs)
-    print(f"  {name:14s} identique à la référence : {np.array_equal(a.read(s0, s0 + 1000), b.read(s0, s0 + 1000))}")
+    print(f"  {name:14s} identical to the reference: {np.array_equal(a.read(s0, s0 + 1000), b.read(s0, s0 + 1000))}")
 print("hypnogramme :", [(t.name, t.epoch, f"{t.files[0].tstart:%H:%M:%S}") for t in imp.tracks])

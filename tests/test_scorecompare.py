@@ -53,7 +53,7 @@ def test_pool_and_reports():
     assert c.metrics("Auto", "second", "Rat1")["kappa"] == 1.0
     assert c.metrics("Auto", "second", "Rat2")["per_class"]["PS"]["recall"] == 0.0
     md = K.markdown(c, ref_name="Manual")
-    assert "| **AW** |" in md and "sensibilité" in md and "Rat2" in md and "époque de 5 s" in md
+    assert "| **AW** |" in md and "sensitivity" in md and "Rat2" in md and "per 5 s epoch" in md
     rows = K.csv_text(c).strip().splitlines()
     assert rows[0].startswith("scoring,count,recording,state,kappa")
     assert len(rows) == 1 + 2 * 3 * 4                                            # 2 comptages x (réunis + 2) x 4 états

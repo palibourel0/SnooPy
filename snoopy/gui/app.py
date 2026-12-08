@@ -28,6 +28,13 @@ def migrate_settings(new=None, old=None) -> int:
 
 def main(argv=None):
     argv = sys.argv if argv is None else argv
+    if QApplication.instance() is None:
+        # vues 3D (pyqtgraph.opengl) : certains objets (GLScatterPlotItem, GLLinePlotItem…)
+        # compilent leur shader UNE fois pour toute la classe ; sans partage, il n'est valable
+        # que dans le premier contexte OpenGL (2e vue 3D, fenêtre rouverte : « Error while
+        # drawing item », glUseProgram invalide). Contextes partagés : valable partout.
+        from PySide6.QtCore import QCoreApplication, Qt
+        QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     app = QApplication.instance() or QApplication(argv)
     app.setApplicationName("SnooPy")
     app.setOrganizationName("SnooPy")

@@ -15,6 +15,7 @@ BUILTIN = [                  # ordre = ordre dans les menus
     "microarousal",      # Outils ▸ Détection des micro-éveils (nécessite autoscore)
     "unsupervised",      # Outils ▸ Scorage non supervisé (nécessite autoscore)
     "imucalib",          # Outils ▸ Calibration IMU
+    "imu3d",             # Outils ▸ Orientation 3D (IMU), panneau « Orientation 3D »
     "quantif",           # Analyse ▸ Quantification des états (F6)
     "statespectrum",     # Analyse ▸ Spectres par état
     "scorecompare",      # Analyse ▸ Comparer des scorages (nécessite autoscore)

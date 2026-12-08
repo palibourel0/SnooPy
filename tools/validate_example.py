@@ -1,5 +1,5 @@
-"""Validation croisée sur l'exemple PA : EXP v2 (bruts) vs EXP v1 (fusionné) vs EDF,
-puis construction + contrôle de la pyramide."""
+"""Cross-validation on the PA example: EXP v2 (raw) vs EXP v1 (merged) vs EDF,
+then building + check of the pyramid."""
 import os
 import sys
 import time
@@ -18,7 +18,7 @@ edf = open_recording(os.path.join(B, "PA wake.edf"))
 S0 = 1_000_000          # on teste au milieu du fichier
 N = 256 * 60
 
-print("== v2 (bruts) vs v1 (fusionné, tout ré-échantillonné à 256 Hz)")
+print("== v2 (raw) vs v1 (merged, all resampled to 256 Hz)")
 for name in ["D1", "M12", "embedded", "light", "AccX Onboard", "MagnZ Onboard", "IR_L", "GREEN_R"]:
     a, b = v2.channel(name), v1.channel(name)
     r = int(b.fs / a.fs)                         # facteur de sur-échantillonnage du fusionné
@@ -27,10 +27,10 @@ for name in ["D1", "M12", "embedded", "light", "AccX Onboard", "MagnZ Onboard", 
     yb = b.read(s * r, s * r + N)[::r]           # échantillons d'origine (interp1 exacte)
     err = np.max(np.abs(ya - yb))
     q = abs(b.scale)                             # pas de quantification du fusionné
-    print(f"  {name:14s} fs {a.fs:5g}  max|diff| = {err:.3g}  (pas int16 fusionné {q:.3g})  "
-          f"{'OK' if err <= q * 0.51 + 1e-9 else 'ÉCART'}")
+    print(f"  {name:14s} fs {a.fs:5g}  max|diff| = {err:.3g}  (merged int16 step {q:.3g})  "
+          f"{'OK' if err <= q * 0.51 + 1e-9 else 'MISMATCH'}")
 
-print("== EDF vs v2 (D1, unités : EDF µV, EXP V)")
+print("== EDF vs v2 (D1, units: EDF µV, EXP V)")
 a, e = v2.channel("D1"), edf.channel("D1")
 ya = a.read(S0, S0 + N).astype(np.float64) * 1e6
 best = None
@@ -41,8 +41,8 @@ for lag in range(-512, 513):
         best = (lag, c, ye)
 lag, c, ye = best
 k = np.dot(ya, ye) / np.dot(ya, ya)
-print(f"  décalage EDF = {lag} échantillons ({lag / 256 * 1000:.0f} ms), corr = {c:.6f}, gain EDF/EXP = {k:.4f}")
-print(f"  (début EXP {v2.start}, début EDF {edf.start})")
+print(f"  EDF lag = {lag} samples ({lag / 256 * 1000:.0f} ms), corr = {c:.6f}, gain EDF/EXP = {k:.4f}")
+print(f"  (EXP start {v2.start}, EDF start {edf.start})")
 
 print("== Pyramide")
 for g in v2.groups + edf.groups[:1]:
@@ -50,8 +50,8 @@ for g in v2.groups + edf.groups[:1]:
     t = time.perf_counter()
     was = p.ready
     p.build()
-    print(f"  {g.name:8s} {'cache' if was else 'calculée'} en {time.perf_counter() - t:.2f} s, "
-          f"niveaux {p.blocks}, dossier {p.dir}")
+    print(f"  {g.name:8s} {'cache' if was else 'computed'} in {time.perf_counter() - t:.2f} s, "
+          f"levels {p.blocks}, folder {p.dir}")
 
 g = v2.groups[0]
 p = Pyramid(g)

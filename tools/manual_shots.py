@@ -1,10 +1,10 @@
-"""Captures d'écran du manuel (docs/manual/img/*.png), prises hors écran sur un vrai
-enregistrement. Rien n'est enregistré dans les fichiers de données : vue non sauvegardée,
-dialogues capturés à l'ouverture puis annulés, sélecteurs de fichiers court-circuités.
+"""Screenshots of the manual (docs/manual/img/*.png), taken off-screen on a real
+recording. Nothing is saved into the data files: view not saved, dialogs captured on opening
+then cancelled, file selectors short-circuited.
 
-Usage : python tools/manual_shots.py <enregistrement.exp> [dossier sortie] [--lang fr|en]
-  --lang en : interface en anglais, images dans docs/manual/img_en (manuel anglais).
-À relancer après une modification de l'interface, puis : python tools/build_manual.py"""
+Usage: python tools/manual_shots.py <recording.exp> [output folder] [--lang fr|en]
+  --lang en: English interface, images in docs/manual/img_en (English manual).
+Run again after an interface change, then: python tools/build_manual.py"""
 import os
 import sys
 import time
@@ -125,7 +125,7 @@ def shot_call(fn, name):
     try:
         fn()
     except Exception as e:                  # noqa: BLE001
-        print("   (échec)", name, ":", repr(e))
+        print("   (failed)", name, ":", repr(e))
     pump(10)
     if _current[0]:                         # pas de exec() : fenêtre ouverte autrement
         tops = [x for x in app.topLevelWidgets() if x.isVisible() and x is not w and x.windowTitle()
@@ -134,7 +134,7 @@ def shot_call(fn, name):
             save(tops[-1], name)
             tops[-1].close()
         else:
-            print("   (rien à capturer)", name)
+            print("   (nothing to capture)", name)
         _current[0] = None
     pump(10)
 
@@ -143,7 +143,7 @@ def shot_action(text, name):
     shot_call(lambda: action(text).trigger(), name)
 
 
-print("fenêtre principale et panneaux")
+print("main window and panels")
 save(w, "main")
 for dock, name in (("ChannelsPanel", "panel_channels"), ("ScoringPanel", "panel_scoring"),
                    ("navigator", "panel_navigator"), ("VideoPanel", "panel_video")):
@@ -193,7 +193,7 @@ for text, name in (("Importer (Phynitty", "import_phynitty"),
                    ("À propos", "about")):
     shot_action(text, name)
 
-print("quantification (calculée)")
+print("quantification (computed)")
 try:
     action("Quantification des états").trigger()                  # plugin quantif
     q = next(i.instance for i in w.plugins.infos if i.id == "quantif")._win
@@ -210,9 +210,9 @@ try:
                 save(q, "quantif_hypnos")
     q.close()
 except Exception as e:                      # noqa: BLE001
-    print("   (échec) quantif :", repr(e))
+    print("   (failed) quantification:", repr(e))
 
-print("liste des événements")
+print("event list")
 w.event_list()
 pump(40, 0.02)
 if "EventListPanel" in w.docks and w.docks["EventListPanel"].isVisible():

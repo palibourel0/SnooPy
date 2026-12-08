@@ -1,16 +1,15 @@
-"""Rapport de concordance d'un ou plusieurs scorages (automatiques...) avec un scorage de
-référence (manuel), sur des enregistrements .exp : matrices de concordance (effectifs et %),
-sensibilité, spécificité, VPP, F1, kappa ; enregistrements réunis et un par un ; à la seconde
-et par époque de la référence (vote majoritaire des secondes). Même calcul que Analyse ▸
-Comparer des scorages (plugin scorecompare).
+"""Agreement report of one or more scorings (automatic...) against a reference scoring (manual),
+on .exp recordings: confusion matrices (counts and %), sensitivity, specificity, PPV, F1, kappa;
+recordings pooled and one by one; per second and per reference epoch (majority vote of the
+seconds). Same computation as Analysis > Compare scorings (plugin scorecompare).
 
-Ne fait que LIRE les .exp ; écrit un NOUVEAU fichier Markdown (et .csv à côté), jamais d'écrasement.
+Only READS the .exp files; writes a NEW Markdown file (and a .csv next to it), never overwrites.
 
-Usage : python tools/scoring_report.py <rapport.md> <a.exp> [<b.exp> ...]
-        [--ref "manual"] (texte contenu dans le nom de la piste de référence)
-        [--title "..."] [--note "texte libre ajouté sous le titre"]
-Pistes comparées : toutes les autres pistes d'époques, sauf les hypnodensités ; un même nom
-de piste dans plusieurs enregistrements = un même scorage (réunis dans le résumé).
+Usage: python tools/scoring_report.py <report.md> <a.exp> [<b.exp> ...]
+       [--ref "manual"] (text contained in the name of the reference track)
+       [--title "..."] [--note "free text added under the title"]
+Compared tracks: all other epoch tracks, except hypnodensities; the same track name in several
+recordings = the same scoring (pooled in the summary).
 """
 import os
 import sys
@@ -35,7 +34,7 @@ def opt(name, default):
 
 
 REF = opt("--ref", "manual").lower()
-TITLE = opt("--title", "Scorage automatique : concordance avec le scorage manuel")
+TITLE = opt("--title", "Automatic scoring: agreement with the manual scoring")
 NOTE = opt("--note", "")
 OUT, FILES = sys.argv[1], sys.argv[2:]
 
@@ -45,18 +44,18 @@ for path in FILES:
     tracks = K.epoch_tracks(rec)
     ref = next((t for t in tracks if REF in t.name.lower()), None)
     if ref is None:
-        sys.exit(f"{path} : pas de piste de référence contenant « {REF} »")
+        sys.exit(f"{path}: no reference track containing \"{REF}\"")
     if cmp is None:
         cmp, ref_name = K.Comparison(K.ref_classes(ref)), ref.name
     name = os.path.basename(path).split("_")[0]
     for t in tracks:
         if t is not ref:
             cmp.add(name, rec, ref, t)
-    print(f"{path} : référence « {ref.name} »")
+    print(f"{path}: reference \"{ref.name}\"")
 
 path = unique_path(OUT)
 with open(path, "w", encoding="utf-8") as fh:
     fh.write(K.markdown(cmp, title=TITLE, note=NOTE, ref_name=ref_name))
 with open(unique_path(os.path.splitext(path)[0] + ".csv"), "w", encoding="utf-8", newline="") as fh:
     fh.write(K.csv_text(cmp))
-print(f"rapport : {path}")
+print(f"report: {path}")
