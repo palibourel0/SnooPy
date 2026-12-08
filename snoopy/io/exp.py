@@ -896,13 +896,13 @@ def h_stamp(dt) -> str:
     return dt.strftime("%Y-%m-%d_%H-%M-%S-") + f"{dt.microsecond // 1000:03d}"
 
 
-def h_file_name(track_name: str, span_start, epoch: float, folder: str, used=()) -> str:
+def h_file_name(track_name: str, span_start, epoch: float, folder: str, used=(), aligned: bool = True) -> str:
     """Chemin d'un nouveau .H : <nom de la piste>_<heure de sa PREMIÈRE ÉPOQUE>.H — premier
     multiple de l'époque à partir du début du .bin (grille ancrée à minuit), donc le vrai
     début du .H. Jamais un fichier existant ni déjà utilisé (sinon <nom>_v2_…, _v3_…)."""
     from ..scoring.tracks import aligned_start
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in track_name)
-    stamp = h_stamp(aligned_start(span_start, epoch))
+    stamp = h_stamp(aligned_start(span_start, epoch) if aligned else span_start)   # aligned=False : span_start = 1re époque
     used = {os.path.normcase(u) for u in used}
     prefix, k = safe, 2
     while True:
@@ -1081,9 +1081,8 @@ def export_track_files(rec: Recording, tracks, folder: str) -> list[str]:
         c.path = unique_path(os.path.join(folder, track_basename(rec, t.name) + TRACK_EXT[t.kind]))
         if t.kind == "Epoch":
             stem = c.path[:-len(TRACK_EXT["Epoch"])]
-            h, k = stem + ".H", 2
-            while os.path.exists(h):
-                h, k = f"{stem}_{k}.H", k + 1
+            # <nom de la piste>_<heure de la première époque>.H, comme les .H créés (h_file_name)
+            h = h_file_name(t.name, dt0, t.epoch, folder, aligned=False) if dt0 is not None else unique_path(stem + ".H")
             c.files = [TrackFile(h, 0, len(t.values), dt0)]
             c.density_path = stem + "_density.bin" if t.density is not None else ""
         elif t.kind == "Event":

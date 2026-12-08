@@ -242,7 +242,7 @@ def test_export_import_pysleep_tracks_with_hypnogram(tmp_path):
     files = export_track_files(rec, [h, ev, mk], str(out))
     assert len(files) == 3 and all(os.path.isfile(f) for f in files)
     assert os.path.dirname(h.path) == events_dir(rec) and h.files[0].path.startswith(events_dir(rec))  # intactes
-    assert any(f.endswith(".H") for f in os.listdir(out))
+    assert [f for f in os.listdir(out) if f.endswith(".H")] == ["Hypno_2026-01-01_08-00-00-000.H"]  # date du début
     b = tmp_path / "b"
     b.mkdir()
     rec2 = _make_rec(b, [t0 + timedelta(minutes=10)], dur_s=3600)          # commence 10 min plus tard
