@@ -432,6 +432,11 @@ voisin `../SnooPy` (ou dans le dossier donné par la variable `SNOOPY_SRC`).
   choisit le plugin, ou tous). Ils sont copiés dans `%APPDATA%\SnooPy\plugins\` ; une version
   déjà installée est gardée dans `%APPDATA%\SnooPy\plugins_backup\`. Prend effet au prochain
   démarrage, y compris avec `SnooPy.exe`.
+- **Mettre à jour** : réinstaller le `.zip` de la nouvelle version (l'ancienne est mise de côté,
+  pas besoin de la désinstaller avant).
+- **Outils ▸ Plugins… ▸ Désinstaller** : retire le plugin choisi (installé dans
+  `%APPDATA%\SnooPy\plugins\` seulement) ; il est déplacé dans `plugins_backup\<nom>_<date>_uninstalled`
+  (récupérable). Prend effet au prochain démarrage. Pour seulement le désactiver : décocher « Actif ».
 - À la main : décompresser dans `%APPDATA%\SnooPy\plugins\`.
 - **Paquet Python** (pip), pour ceux qui lancent SnooPy depuis Python : déclarer la classe
   dans le groupe d'entry points `snoopy.plugins` :

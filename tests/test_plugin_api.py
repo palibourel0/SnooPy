@@ -117,6 +117,26 @@ def test_install_zip_single_file_and_unsafe(tmp_path):
         zip_plugins(str(bad))
 
 
+def test_uninstall_plugin_moves_to_backup(tmp_path):
+    """Désinstaller : le plugin est déplacé dans plugins_backup (rien n'est supprimé) ; refusé hors du
+    dossier d'installation (plugin fourni, dossier de développement)."""
+    from snoopy.gui.pluginmanager import uninstall_plugin
+    dest = tmp_path / "SnooPy" / "plugins"
+    (dest / "imu3d").mkdir(parents=True)
+    (dest / "imu3d" / "__init__.py").write_text("V = 3")
+    (dest / "mini.py").write_text("X = 1")
+    kept = uninstall_plugin(str(dest / "imu3d"), allowed=[str(dest)])
+    assert not (dest / "imu3d").exists() and open(os.path.join(kept, "__init__.py")).read() == "V = 3"
+    assert os.path.dirname(kept) == str(tmp_path / "SnooPy" / "plugins_backup") and "_uninstalled" in kept
+    kept = uninstall_plugin(str(dest / "mini.py"), allowed=[str(dest)])
+    assert kept.endswith("_uninstalled.py") and not (dest / "mini.py").exists()
+    dev = tmp_path / "dev" / "imu3d"
+    dev.mkdir(parents=True)
+    with pytest.raises(ValueError):
+        uninstall_plugin(str(dev), allowed=[str(dest)])
+    assert dev.exists()
+
+
 # ---------------------------------------------------------------- voie à plusieurs entrées (add_combine)
 def test_combine_channel_from_plugin(tmp_path):
     import numpy as np
