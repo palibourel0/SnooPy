@@ -133,6 +133,32 @@ def install_zip(zip_path: str, dest: str | None = None, only=None) -> tuple[list
     return installed, replaced
 
 
+def installed_dirs() -> list[str]:
+    """Dossiers où SnooPy INSTALLE les plugins (pas ceux de SNOOPY_PLUGIN_PATH : dossiers de développement)."""
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    return [user_plugin_dir(), os.path.join(base, "PySleep", "plugins")]
+
+
+def uninstall_plugin(path: str, allowed: list[str] | None = None) -> str:
+    """Désinstalle un plugin installé (dossier ou .py d'un des dossiers d'installation) : il est DÉPLACÉ
+    dans « plugins_backup\\<nom>_<date>_uninstalled » (récupérable, jamais supprimé). Prend effet au
+    prochain démarrage. Refusé pour un plugin fourni, d'un paquet ou d'un dossier de développement.
+    -> chemin de la copie gardée."""
+    import shutil
+    import time
+    path = os.path.abspath(path)
+    parent = os.path.normcase(os.path.dirname(path))
+    if not any(parent == os.path.normcase(os.path.abspath(d)) for d in (allowed or installed_dirs())) \
+            or not os.path.exists(path):
+        raise ValueError(f"pas un plugin installé dans le dossier des plugins : {path}")
+    backup = os.path.join(os.path.dirname(os.path.dirname(path)), "plugins_backup")
+    os.makedirs(backup, exist_ok=True)
+    base, ext = os.path.splitext(os.path.basename(path))
+    out = os.path.join(backup, f"{base}_{time.strftime('%Y-%m-%d_%H-%M-%S')}_uninstalled{ext}")
+    shutil.move(path, out)
+    return out
+
+
 @dataclass
 class PluginInfo:
     id: str
@@ -455,6 +481,13 @@ class PluginDialog(QDialog):
         b = QPushButton(tr("Installer un plugin (.zip)…"))
         b.clicked.connect(self._install_zip)
         bb.addButton(b, QDialogButtonBox.ActionRole)
+        self.uninstall_btn = QPushButton(tr("Désinstaller"))
+        self.uninstall_btn.setToolTip(tr("Retire le plugin choisi (il est gardé dans plugins_backup) ; "
+                                         "prend effet au prochain démarrage"))
+        self.uninstall_btn.clicked.connect(self._uninstall)
+        self.uninstall_btn.setEnabled(False)
+        bb.addButton(self.uninstall_btn, QDialogButtonBox.ActionRole)
+        self._removed: set[int] = set()
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -475,6 +508,7 @@ class PluginDialog(QDialog):
         if not 0 <= r < len(self.m.infos):
             return
         i = self.m.infos[r]
+        self.uninstall_btn.setEnabled(self._can_uninstall(r))
         lines = [f"<b>{i.name}</b> {i.version}" + (f" — {i.author}" if i.author else ""),
                  tr(i.description) if i.description else "", f"<small>{tr('Identifiant')} : {i.id}<br>{i.path}</small>"]
         if i.actions:
@@ -484,6 +518,34 @@ class PluginDialog(QDialog):
             from html import escape
             html += f"<pre style='color:#c33'>{escape(i.error)}</pre>"
         self.detail.setHtml(html)
+
+    def _can_uninstall(self, r) -> bool:
+        if not 0 <= r < len(self.m.infos) or r in self._removed:
+            return False
+        i = self.m.infos[r]
+        parent = os.path.normcase(os.path.dirname(os.path.abspath(i.path))) if i.path else ""
+        return i.source == "user" and any(parent == os.path.normcase(os.path.abspath(d)) for d in installed_dirs())
+
+    def _uninstall(self):
+        r = self.table.currentRow()
+        if not self._can_uninstall(r):
+            return
+        i = self.m.infos[r]
+        if QMessageBox.question(self, tr("Plugins"), tr("Désinstaller le plugin") + f" « {tr(i.name)} » "
+                                f"({i.version}) ?\n\n{i.path}\n\n"
+                                + tr("Il est déplacé dans plugins_backup (récupérable). "
+                                     "Prend effet au prochain démarrage.")) != QMessageBox.Yes:
+            return
+        try:
+            kept = uninstall_plugin(i.path)
+        except Exception as e:                       # noqa: BLE001  (fichier ouvert, droits…)
+            QMessageBox.warning(self, tr("Plugins"), f"{tr('Désinstallation impossible')} :\n{e}")
+            return
+        self._removed.add(r)
+        self.table.item(r, 5).setText(tr("désinstallé (au prochain démarrage)"))
+        self.uninstall_btn.setEnabled(False)
+        QMessageBox.information(self, tr("Plugins"), tr("Désinstallé ; copie gardée") + f" :\n{kept}\n\n"
+                                + tr("Les changements prendront effet au prochain démarrage."))
 
     def _open_dir(self):
         d = user_plugin_dir()

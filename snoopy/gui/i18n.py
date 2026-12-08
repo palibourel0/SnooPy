@@ -1568,6 +1568,15 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Erreur du plugin": "Plugin error", "Le plugin": "Plugin",
     "Ouvrir le dossier des plugins": "Open the plugin folder",
     "Installer un plugin (.zip)…": "Install a plugin (.zip)…",
+    "Désinstaller": "Uninstall",
+    "Retire le plugin choisi (il est gardé dans plugins_backup) ; prend effet au prochain démarrage":
+        "Removes the selected plugin (it is kept in plugins_backup); takes effect at the next start",
+    "Désinstaller le plugin": "Uninstall the plugin",
+    "Il est déplacé dans plugins_backup (récupérable). Prend effet au prochain démarrage.":
+        "It is moved to plugins_backup (recoverable). Takes effect at the next start.",
+    "Désinstallation impossible": "Uninstall failed",
+    "désinstallé (au prochain démarrage)": "uninstalled (at the next start)",
+    "Désinstallé ; copie gardée": "Uninstalled; copy kept",
     "Archive de plugin": "Plugin archive",
     "Archive refusée": "Archive rejected",
     "Aucun plugin dans cette archive (dossier avec __init__.py, ou fichier .py).":
