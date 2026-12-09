@@ -67,3 +67,21 @@ def test_converted_path_same_folder(tmp_path):
     d.mkdir()
     assert converted_path(str(d / ".exp")) == str(d / "4_v2.exp")
     assert converted_path(str(d / "rat12.exp")) == str(d / "rat12_v2.exp")
+
+
+def test_convert_v1_video_nan_duration(tmp_path):
+    """SlipAnalysis writes NaN for a video it could not read (damaged header): treated as
+    missing (duration 0), the conversion must not fail."""
+    vid = """<Videos><Video><Name>Loc1</Name><SamplingRate>10</SamplingRate><Enable>true</Enable><Files>
+      <File><FileName>a_2024-03-01_20-00-00-000_Loc1.avi</FileName><TStart>2024-03-01T20:00:00</TStart>
+         <Duration>600000</Duration><SamplingRate>10</SamplingRate></File>
+      <File><FileName>b_2024-03-01_20-10-00-000_Loc1.avi</FileName><TStart>2024-03-01T20:10:00</TStart>
+         <Duration>NaN</Duration><SamplingRate>NaN</SamplingRate></File>
+    </Files></Video></Videos>"""
+    np.arange(100 * 600 * 2, dtype="<i2").tofile(tmp_path / "rec.bin")
+    np.zeros(595, "<u2").tofile(tmp_path / "rec.H")
+    (tmp_path / "rat12.exp").write_text(V1.replace("<Videos/>", vid), encoding="utf-8")
+    out = convert_to_v2(str(tmp_path / "rat12.exp"))
+    (g,) = load_exp(out).videos
+    assert [round(f.duration) for f in g.files] == [600, 0]
+    assert "NaN" not in open(out, encoding="utf-8").read()
