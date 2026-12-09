@@ -111,7 +111,7 @@ class OrientationDialog(QDialog):
         self.conv = QComboBox()
         self.conv.addItem(tr("Biologging : pitch + = nez (X) vers le haut, roll + = côté droit vers le bas"),
                           "biologging")
-        self.conv.addItem(tr("SnooPy : pitch + = X vers le bas (comme Signaux ▸ Accéléromètre)"), "snoopy")
+        self.conv.addItem(tr("SnooPy : pitch + = X vers le bas (comme clic droit ▸ Angles / activité)"), "snoopy")
         self.conv.setCurrentIndex(max(0, self.conv.findData(self.st.get("conv", "biologging"))))
         self.conv.setToolTip(tr("Seul le signe du pitch change ; cap, inclinaison et élévations sont les mêmes. "
                                 "Repère du logger : X vers l'avant, Z vers le haut (accélération + 1 g à plat)."))

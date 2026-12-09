@@ -35,6 +35,25 @@ out = args[2] if len(args) > 2 else os.path.join(ROOT, "docs", "manual", "img" i
 os.makedirs(out, exist_ok=True)
 app = QApplication([])
 theme.apply(app)
+
+# réglages de l'utilisateur touchés par les captures (fichiers récents...) : restaurés à la fin
+import atexit  # noqa: E402
+
+from PySide6.QtCore import QSettings  # noqa: E402
+
+_KEYS = ("recent", "last_dir", "recent_layouts")
+_st = QSettings("SnooPy", "SnooPy")
+_saved = {k: _st.value(k) for k in _KEYS}
+
+
+@atexit.register
+def _restore_settings():
+    for k, v in _saved.items():
+        if v is None:
+            _st.remove(k)
+        else:
+            _st.setValue(k, v)
+    _st.sync()
 MainWindow._toggle_gl = lambda self, on: None       # pas d'OpenGL hors écran
 done = []
 
@@ -178,12 +197,11 @@ shot_call(lambda: proc.add_tf(ctx, eeg[:1], w), "spectrogram")
 shot_call(lambda: proc.BandsDialog(w).exec(), "bands")
 for text, name in (("Importer (Phynitty", "import_phynitty"),
                    ("Informations sur l'enregistrement", "recinfo"),
-                   ("Vidéos (ajouter / retirer)", "videos"),
-                   ("Convertir", "convert_v1"),
+                   ("Importer des vidéos", "videos"),
                    ("Options", "options"),
                    ("Plugins", "plugins"),
                    ("Synchronisation", "sync"),
-                   ("Gestionnaire des groupes", "groups"),
+                   ("Gestionnaire de groupes", "groups"),
                    ("Gestionnaire des pistes", "tracks"),
                    ("Définitions des événements", "eventdefs"),
                    ("Spectres par état", "statespectra"),
@@ -227,4 +245,5 @@ if "EventListPanel" in w.docks and w.docks["EventListPanel"].isVisible():
 
 print(len(done), "images dans", out)
 sys.stdout.flush()
+_restore_settings()                         # os._exit saute atexit
 os._exit(0)

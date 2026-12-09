@@ -114,8 +114,8 @@ class _Decoder:
         else:
             # lecture continue : on avance sans seek si l'image demandée est juste après
             if it is None or last is None or not (last[0] < local <= last[0] + 2.0):
-                c.seek(max(0, int(local / s.time_base)), stream=s, backward=True, any_frame=False)
-                it = c.decode(s)
+                from ...io.videoseek import seek_decode
+                it = seek_decode(c, s, local)          # (index sans image clé : AVI de certains enregistreurs)
                 self._iters[f.path] = it
             fr = None
             for fr in it:

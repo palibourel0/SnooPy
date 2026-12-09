@@ -2,9 +2,9 @@
 
 *Version 0.9.7. This manual follows the code: it is updated with every change of
 functionality (see "Updating this manual" at the end). The screenshots are taken on a real
-rat recording (EEG, EMG, accelerometer) with the interface in English; this recording has
-no video, so the video panel and the video dialogs appear empty. The French manual
-(`MANUAL.md`) is the reference text.*
+recording (elephant seal, 26ses04: EEG, EMG, ECG, accelerometer, magnetometer, gyroscope,
+video) with the interface in English. The French manual (`MANUAL.md`) is the reference
+text.*
 
 SnooPy is used to **view**, **score** and **analyse** long recordings (several days) of
 electrophysiology and sensors (EEG, EMG, accelerometer, temperature, GPS…) together with
@@ -69,10 +69,10 @@ layout and the position in the recording are specific to each computer
 - **Status bar** (bottom): file, number of groups and channels, duration, cursor time,
   displayed range.
 
-Each panel can be moved, floated or closed; the top of the **View** menu shows them again
-(Navigator, Scoring, Channels, GPS, Power spectrum, Video, Event list) and **View ▸ Panels
-position** places them. **View ▸ Workspaces** saves a layout and reloads it; *Reset
-layout* goes back to the default one.
+Each panel can be moved, floated or closed; **View ▸ Panels** shows them again (Navigator,
+Scoring, Channels, GPS, Power spectrum, Video, Event list, 3D orientation). Right-click on
+the title of a panel ▸ *Move to* places it (left, right, top, bottom, floating). The layout
+is stored with the view.
 
 ![View menu](manual/img_en/menu_vue.png)
 
@@ -87,7 +87,7 @@ display groups and the scoring tracks.
 then leaves an empty window (as at start).
 
 ### 4.2 Import Phynitty data (.bin + .cfg)
-**File ▸ Import (Phynitty: .bin + .cfg)…** (Ctrl+I) creates a v2 `.exp`:
+**File ▸ Import signals ▸ Import (Phynitty: .bin + .cfg)…** (Ctrl+I) creates a v2 `.exp`:
 
 ![Phynitty import](manual/img_en/import_phynitty.png)
 
@@ -108,7 +108,7 @@ resynchronisations of the replaced `.exp` start from scratch.
 To **complete** an existing `.exp`, see below.
 
 #### Adding .bin files to an existing .exp
-**File ▸ Add .bin files to an .exp…** (or the **Add to an existing .exp…** button of the
+**File ▸ Import signals ▸ Add .bin files to an .exp…** (or the **Add to an existing .exp…** button of the
 import window): the open `.exp` is suggested; *Add…* picks the `.bin` files. As in the
 import, each file's start time comes from its name
 (`…_Imu_YYYY-MM-DD_hh-mm-ss-mmm.bin`) and its duration from its size. The
@@ -140,7 +140,8 @@ recording is saved first (scoring, view), then reopened. If the new files start 
 the recording, its start is moved earlier (reported).
 
 ### 4.3 Convert an old .exp (SlipAnalysis v1)
-**File ▸ Convert old EXP (v1)…**: choose what to keep (videos, hypnogram, state list) and
+When an old `.exp` is opened (*File ▸ Open…*), SnooPy offers to convert it to the SnooPy
+format. Conversion window: choose what to keep (videos, hypnogram, state list) and
 the name of the new `.exp`, suggested **in the same folder** as the old one
 (`<name>_v2.exp`; a file named only `.exp` takes the name of its folder). The old file is
 not modified.
@@ -153,7 +154,7 @@ units of the channels. Only the `.exp` is rewritten.
 ![Recording info](manual/img_en/recinfo.png)
 
 ### 4.5 Adding or removing videos
-**File ▸ Videos (add / remove)…**:
+**File ▸ Import videos…**:
 
 ![Video manager](manual/img_en/videos.png)
 
@@ -201,7 +202,8 @@ interrupted after 2 min without a position).
 **Time mode** (list in the toolbar, or **View ▸ Time display**): clock time, or time since
 the start (h:min:s, hours, minutes, seconds). The **Go to** field (Ctrl+G) accepts a time
 in that format (`hh:mm[:ss]`, a date, or a number of hours, minutes… depending on the
-mode). **View ▸ Amplitude unit**: automatic, µV, mV, V.
+mode). **Display unit**: default prefix of each unit in *File ▸ Options… ▸ Display ▸
+Prefix per unit* (µV, mV…); a channel can have its own (right-click ▸ *Display ▸ Unit*).
 
 ### 5.2 The navigator
 
@@ -218,15 +220,17 @@ GPS track.
   strip around the mouse (as in the signals); **double-click**: see everything.
 - **Height**: drag the edge of the panel; the rows stretch (minimum: the natural height
   of the content).
-- **Height of each row**: right-click ▸ *Row heights…* (or *View ▸ Navigator*): one height
+- **Height of each row**: right-click ▸ *Row heights…*: one height
   in px per row (band and steps of each hypnogram, each event / marker track, data files,
   videos), applied live; *Default heights* goes back to 16 px per track. Useful for a
   track whose states overlap (one state per height slice). Stored with the view
   (`.pysleep`).
-- **Right-click ▸ Add row…** (or **View ▸ Navigator**): add an overview row
-  (time-frequency of a whole channel, or a channel as a curve / as a colour code:
-  temperature, light…), choose which tracks appear (one box per track: for example the
-  automatic hypnogram, its hypnodensity, or both), *Navigator options…*.
+- **Right-click ▸ Add row…**: add an overview row (time-frequency of a whole channel, or a
+  channel as a curve / as a colour code: temperature, light…); on an overview row:
+  *Edit…*, *Move up*, *Move down*, *Remove row*.
+- **Right-click ▸ Show in navigator**: which tracks appear (one box per track: for example
+  the automatic hypnogram, its hypnodensity, or both) and which rows (hypnogram colours and
+  steps, files, videos, GPS, Y sub-grid).
 - Unscored parts of the hypnogram are empty: this is normal until that part is scored.
 
 ## 6. Channels and their display
@@ -244,36 +248,54 @@ GPS track.
 - **Double-click on the right scale**: display range (min / max, unit).
 - *View ▸ Show all channels* shows the hidden channels again.
 
-### 6.2 The Signals menu
-The processing applies to the **selected channels**:
+### 6.2 Processing channels (right-click)
+The processing applies to the **selected channels** (click, Ctrl + click): **right-click**
+on a channel (in the traces or the Channels panel) opens their menu:
 
-![Signals menu, two EEG channels selected](manual/img_en/menu_signaux.png)
+- *Rename…* (F2), *Duplicate*, *Hide*, *Delete* (computed channels), *Split traces*
+  (overlaid channel);
+- **Display**: *Range* (display range, original range, auto range), mode (line or
+  intensity map; stacked areas for a channel with several traces), **Unit**, **Channel
+  height** (×0.5 to ×6), *Overlay on one axis* (≥ 2 channels), **Colour**;
+- **Display group** (§ 6.3);
+- **Preprocessing chain…**, **Combine** (≥ 2 channels), **Angles / activity (X, Y, Z)**
+  (3 channels), **Spectral**, **Rate** (below).
 
 **Preprocessing chain…** — filters applied to the channel for display (the data do not
 change): high-pass, low-pass, band-pass, band-stop, notch, DC removal, moving mean or
 RMS, rectification, Hilbert amplitude. The filters come from the **preprocessing bank**
-(named, reusable filters); ↑ ↓ set the order.
+(named, reusable filters; *Signals ▸ Processing list…* shows them all); ↑ ↓ set the order.
 
 ![Preprocessing chain](manual/img_en/preproc.png)
 
-**Band power / amplitude…** — creates a computed channel: power or amplitude of a band
-(delta, theta… or free limits), method (Hilbert, RMS) and sliding window. Settings apply
-live; *Cancel* removes the channel.
+**Spectral ▸ Band power / amplitude…** — creates a computed channel: power or amplitude of a
+band (delta, theta… or free limits), method (Hilbert, RMS) and sliding window. Settings
+apply live; *Cancel* removes the channel. **Spectral ▸ All bands (stacked areas)**: the
+power of every defined band, in % of the total.
 
 ![Band power / amplitude](manual/img_en/band.png)
 
-**Spectrogram…** — time-frequency channel: multitaper (MTT), STFT, Welch, wavelets
-(Morlet, Paul…), superlets; frequencies, window, step, colour map. The computation runs
-in the background.
+**Spectral ▸ Spectrogram…** — time-frequency channel: multitaper (MTT), STFT, Welch,
+wavelets (Morlet, Paul…), superlets; frequencies, window, step, colour map. The computation
+runs in the background. **Spectral ▸ Instantaneous frequency…**: frequency (Hz) within a
+band, live settings. **Spectral ▸ Power spectrum**: opens the panel (§ 6.4).
 
 ![Spectrogram](manual/img_en/spectrogram.png)
 
-**Frequency band definitions…** — the named bands (delta 0.5–4 Hz…) used everywhere (band
-power, spectra, power spectrum).
+**Rate ▸ Threshold crossing rate…** (breathing, beats…) and **Rate ▸ Inter-peak
+interval…** (between two successive peaks: their interval, or the instantaneous frequency
+1 / interval): new channel, threshold suggested from the visible part, live settings.
+Filtering the channel first (preprocessing chain) makes the detection safer.
 
-**Combine** (≥ 2 channels) — difference A − B (the order is that of the selection: the
-first one clicked = A), **overlay on the same axis**, norm √(Σx²) (e.g. accelerometer X Y
-Z), mean, sum. The result is a new channel; the original channel stays.
+**Combine** (≥ 2 channels) — difference A − B or B − A (A = the first channel clicked), norm
+√(Σx²) (e.g. accelerometer X Y Z), mean, sum. The result is a new channel; the original
+channel stays.
+
+The **Signals** menu only holds *Processing list…*, *Frequency band definitions…* (the named
+bands, delta 0.5–4 Hz…, used everywhere: band power, spectra, power spectrum) and *Group
+manager…* (§ 6.3), plus processing added by plugins.
+
+![Signals menu](manual/img_en/menu_signaux.png)
 
 #### Accelerometer: elevation, bank, VeDBA
 Select the **3 channels X, Y, Z** of an accelerometer (click them in that order), right-click
@@ -322,20 +344,21 @@ A **display group** (EEG, EMG, Accelero…) gathers channels that share colour, 
 range and preprocessing chain: setting the group sets all its channels, and a channel
 added to the group immediately receives its settings.
 
-- **Signals ▸ New group from selection…**, *Add to group*, *Remove from group*.
-- **Signals ▸ Display group manager…**: create, rename, colour, set.
+- Right-click on the channels ▸ **Display group**: *New group from selection…*, *Add to
+  group*, *Remove from group*.
+- **Signals ▸ Group manager…**: create, rename, colour, set.
 
 ![Display group manager](manual/img_en/groups.png)
 
 Groups are saved in the `.pysleep` and restored when the file is reopened.
 
 ### 6.4 Power spectrum
-The **Power spectrum** panel (**View** menu) shows the spectral density of the selected
+The **Power spectrum** panel (**View ▸ Panels**, or right-click ▸ *Spectral ▸ Power
+spectrum*) shows the spectral density of the selected
 channel over the displayed window, with the power per band (absolute / relative).
 
 ### 6.5 Layouts (montages)
-**File ▸ Layout (montage)** — *Save layout as…* (Ctrl+Shift+L) / *Load layout…* (Ctrl+L):
-reuse the order, visibility, ranges and processing of the channels on another recording
+**File ▸ Layout** — *Save…* (Ctrl+Shift+L) / *Load…* (Ctrl+L) / *Recent*: reuse the order, visibility, ranges and processing of the channels on another recording
 of the same type.
 
 ## 7. Scoring
@@ -371,12 +394,24 @@ hides the track in the signals.
 - **Key of a state**: scores the epoch under the cursor, then moves to the next one (the
   cursor is placed in the middle of the epoch). Holding the key scores the following
   epochs continuously.
+- **Backspace**: erases the previous epoch and goes back to it (the inverse of a state
+  key); holding the key keeps going back.
+- **Ctrl + Shift + state key**: the whole displayed window takes this state (one undo step;
+  the view does not move).
 - Scoring keys take priority over shortcuts without modifier (e.g. "+").
 - **Alt + E**: one-epoch window.
 - You can score **during playback** (Space): the key scores the current epoch.
 - **Ctrl + Z**: undo; **Ctrl + S**: save (see also the automatic save, § 7.10).
 - **Several hypnograms** shown as bands are stacked (one row each, with its name on the
   left): compare, for example, manual and automatic scoring.
+
+**Scoring ▸ Hypnogram editing…**: batch edits of a hypnogram, over the *Whole recording* or
+the *Displayed view*: **Reassign / merge** states (several states into one), **Fill gaps**
+(the stretches of a state, usually unscored, up to a maximum duration take a chosen state),
+**Close episodes** (two episodes of a state separated by at most a gap are joined), **Short
+bouts** (the episodes of a state of at most a duration take the state of their neighbours).
+Result in a **new track** ("… (edited)", default) or in *This track* (Ctrl+Z undoes; refused
+if the track is locked).
 
 ### 7.4 Events and markers
 **With the keyboard** (armed event or marker tracks, § 7.2), as in BORIS:
@@ -428,6 +463,9 @@ computer.
 - **Hypnogram (.exp)…**: hypnograms of another `.exp` (SlipAnalysis). Option: also save its
   states as a reusable definition (unchecked by default).
 - **Events (.mat)…**: SlipAnalysis events.
+- **YouSleep hypnogram (.json)…**: U-Sleep / YouSleep hypnogram, new track.
+- **SleepWorks / NeuroWorks (hypnogram .csv, events .txt)…**: files paired by their
+  prefix; several days gathered in one hypnogram track and one event track.
 - **SnooPy tracks (hypnograms, events, markers)…**: exported tracks (§ 7.9) or tracks
   of another recording (`.epochs.tsv`, `.events.tsv`, `.markers.tsv`), placed at the same
   date and time. A hypnogram becomes a new track of this recording (on its grid,
@@ -478,7 +516,7 @@ every minute. An old `.exp` (v1) is not saved automatically: convert it (§ 4.3)
 
 ## 8. Playback and video
 
-![Video panel (French interface: the rat recording used for the English screenshots has no video)](manual/img/panel_video.png)
+![Video panel](manual/img_en/panel_video.png)
 
 - The **Video** panel shows the image of each camera at the cursor time (during scoring:
   in the middle of the epoch). The ⏮ ⏭ buttons go to the previous / next video; "No video
@@ -585,7 +623,7 @@ from the spectra; option: CSV with the time of each window.
 **Tools ▸ Automatic scoring…**: learns from recordings scored by hand, then scores other
 animals **second by second**.
 
-![Automatic scoring](manual/img/autoscore.png)
+![Automatic scoring](manual/img_en/autoscore.png)
 
 **The window**
 
@@ -680,7 +718,7 @@ only the decision differs.
 - **Accelerometer**: gravity = 2-s moving mean; **movement** (VeDBA) = norm of the rest:
   mean, variability, 90th percentile, **fraction of time above 0.02 g** (channel unit
   converted: g, mg, m/s²), movement over the second; **posture**: elevation and lateral tilt
-  (same formulas and sign as *Signals ▸ Accelerometer*).
+  (same formulas and sign as right-click ▸ *Angles / activity (X, Y, Z)*, § 6.2).
 - **PPG** (if a channel is chosen): filtered in the expected range, over 8 centred seconds:
   **heart rate** (spectral peak, bpm), **regularity** (share of power around the peak),
   **amplitude**.
@@ -985,8 +1023,8 @@ rewritten and extended to multimodal measures.
   shows the state of each step (✓, *to redo*, —).
 - **Cloud** (right): each point is a time step, placed on the first two dimensions of the
   reduction; a click goes to that time in the signals. **Colours** menu: *Clusters*,
-  *Hypnogram: <track>* (state colour of an existing hypnogram, grey = not scored) or
-  *Variable: <measure>* (gradient from the 5th to the 95th percentile). After step 2, the
+  *Hypnogram: \<track\>* (state colour of an existing hypnogram, grey = not scored) or
+  *Variable: \<measure\>* (gradient from the 5th to the 95th percentile). After step 2, the
   cloud is shown **before clustering**: colouring by a hypnogram shows at once whether the
   reduction separates the states.
 - **Plot next to the cloud**: the mean **EEG spectrum**, or the **distribution of a
@@ -1129,7 +1167,7 @@ Same computation from the command line: `tools/scoring_report.py`.
    | Quaternion / rotation | quaternion w, x, y, z (body → world East, North, Up; unitless, for export), *Rotation from reference* (*All to zero* reference) |
 
    **Signs**: *Biologging* (pitch + = nose up, roll + = right side down; default) or
-   *SnooPy* (pitch + = X down, as *Signals ▸ Accelerometer*); only pitch changes, and its
+   *SnooPy* (pitch + = X down, as right-click ▸ *Angles / activity (X, Y, Z)*); only pitch changes, and its
    name says so: "Pitch (nose up +)" or "Pitch (nose down +)".
    The **heading** name says what can be computed: with the magnetometer, *Magnetic
    heading* (from magnetic north); with the gyroscope only, *Relative yaw (gyroscope,
@@ -1166,9 +1204,9 @@ traces), *Scoring* (display of the tracks, band height, **show the hypnodensity*
 
 ![Options](manual/img_en/options.png)
 
-Settings (filter and state presets, workspaces, colours, units) are specific to each
-computer; to take them along, export / import the presets (`.psfilters`, `.psstates`,
-`.psworkspace`).
+Settings (filter and state presets, colours, units) are specific to each computer; to take
+them along, export / import the presets (`.psfilters`, `.psstates`) or a layout
+(`.pslayout`).
 
 ### Plugins
 Imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), tools (automatic scoring,
@@ -1223,9 +1261,8 @@ template `docs/plugin_template/`.
 | Keys | Action |
 |---|---|
 | Ctrl+O / Ctrl+I | open / import Phynitty |
-| Ctrl+W | close the recording |
-| Ctrl+Shift+I | recording info |
-| Ctrl+Shift+S | save the view |
+| Ctrl+W · Ctrl+Q | close the recording · quit |
+| Ctrl+Shift+I · Ctrl+, | recording info · options |
 | Ctrl+L / Ctrl+Shift+L | load / save a layout |
 | ← → · Ctrl+← → · Shift+← → | epoch · window · small step |
 | + − · ↑ ↓ | window length · amplitude |
@@ -1234,6 +1271,8 @@ template `docs/plugin_template/`.
 | Ctrl+G | go to a time |
 | Space | play / pause |
 | state key | score the epoch then advance · open / close an event · marker |
+| Backspace | erase the previous epoch and go back to it |
+| Ctrl+Shift+state key | score the whole displayed window |
 | Esc | abandon an event opened with the keyboard |
 | Shift+drag · Shift+click · Shift+right-click | event · marker · delete |
 | wheel · Alt+wheel · Ctrl+wheel · Shift+wheel | epoch · window · time zoom · amplitude |

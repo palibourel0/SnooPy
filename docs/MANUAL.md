@@ -2,8 +2,8 @@
 
 *Version 0.9.7. Ce manuel suit le code : il est mis à jour à chaque changement de
 fonctionnalité (voir « Mettre à jour ce manuel » à la fin). Les captures d'écran sont
-prises sur un vrai enregistrement (manchot, 26ses04 : EEG, EMG, ECG, accéléromètre,
-gyroscope, vidéo).*
+prises sur un vrai enregistrement (éléphant de mer, 26ses04 : EEG, EMG, ECG, accéléromètre,
+magnétomètre, gyroscope, vidéo).*
 
 SnooPy sert à **visualiser**, **scorer** et **analyser** des enregistrements longs
 (plusieurs jours) d'électrophysiologie et de capteurs (EEG, EMG, accéléromètre,
@@ -41,7 +41,7 @@ changement.
 | `*.bin` + `*.cfg` | données brutes du logger (Phynitty) | l'enregistreur — **jamais modifiés** |
 | vidéos (`.avi`, `.mp4`…) + `_Timers.txt` | images et horodatage | la caméra — **jamais modifiées** |
 | `<nom>.exp` | description de l'enregistrement : groupes d'acquisition, voies, vidéos, fuseau horaire, recalages | import, ajout de .bin, Informations, Synchronisation |
-| `<nom>.exp.before_append_<date>.bak` | copie du `.exp` faite avant d'y ajouter des `.bin` | Fichier ▸ Ajouter des fichiers .bin à un .exp |
+| `<nom>.exp.before_append_<date>.bak` | copie du `.exp` faite avant d'y ajouter des `.bin` | Fichier ▸ Importer des signaux ▸ Ajouter des fichiers .bin à un .exp |
 | `*.pscalib` | une calibration IMU (accéléromètre, magnétomètre, gyroscope) et, si elle est définie, la position de référence du logger ; réutilisable | Outils ▸ Calibration IMU |
 | `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | le scorage : une piste par fichier, avec ses états (`*_density.bin` : hypnodensité d'un scorage automatique) | Ctrl+S, sauvegarde automatique, outils de scorage automatique |
 | `<nom>_autoscored.exp` | un enregistrement scoré automatiquement dans un nouveau fichier (mêmes données) | Outils ▸ Scorage automatique |
@@ -73,10 +73,10 @@ disposition des fenêtres et la position dans l'enregistrement sont propres à c
 - **Barre d'état** (en bas) : fichier, nombre de groupes et de voies, durée, heure du
   curseur, plage affichée.
 
-Chaque panneau se déplace, se détache ou se ferme ; le haut du menu **Vue** les
-réaffiche (Navigateur, Scorage, Voies, GPS, Power spectrum, Vidéo, Liste des événements)
-et **Vue ▸ Position des panneaux** les place. **Vue ▸ Espaces de travail** enregistre une
-disposition et la recharge ; *Réinitialiser la disposition* revient à celle par défaut.
+Chaque panneau se déplace, se détache ou se ferme ; **Vue ▸ Panneaux** les réaffiche
+(Navigateur, Scorage, Voies, GPS, Power spectrum, Vidéo, Liste des événements, Orientation
+3D). Clic droit sur le titre d'un panneau ▸ *Déplacer vers* le place (gauche, droite, haut,
+bas, détaché). La disposition est mémorisée avec la vue.
 
 ![Menu Vue](manual/img/menu_vue.png)
 
@@ -91,7 +91,7 @@ voies, les groupes d'affichage et les pistes de scorage.
 modifié, mémorise la vue, puis laisse une fenêtre vide (comme au démarrage).
 
 ### 4.2 Importer des données Phynitty (.bin + .cfg)
-**Fichier ▸ Importer (Phynitty : .bin + .cfg)…** (Ctrl+I) crée un `.exp` v2 :
+**Fichier ▸ Importer des signaux ▸ Importer (Phynitty : .bin + .cfg)…** (Ctrl+I) crée un `.exp` v2 :
 
 ![Import Phynitty](manual/img/import_phynitty.png)
 
@@ -113,7 +113,7 @@ l'enregistrement* et les recalages vidéo du `.exp` remplacé sont, eux, repris 
 Pour **compléter** un `.exp` déjà créé, voir ci-dessous.
 
 #### Ajouter des fichiers .bin à un .exp existant
-**Fichier ▸ Ajouter des fichiers .bin à un .exp…** (ou le bouton **Ajouter à un .exp
+**Fichier ▸ Importer des signaux ▸ Ajouter des fichiers .bin à un .exp…** (ou le bouton **Ajouter à un .exp
 existant…** de la fenêtre d'import) : le `.exp` ouvert est proposé ; *Ajouter…* choisit
 les `.bin`. Comme à l'import, l'heure de début de chaque fichier vient de son nom
 (`…_Imu_AAAA-MM-JJ_hh-mm-ss-mmm.bin`) et sa durée de sa taille. La **configuration des
@@ -146,7 +146,8 @@ L'enregistrement ouvert est d'abord enregistré (scorage, vue), puis rouvert. Si
 nouveaux fichiers commencent avant l'enregistrement, son début est avancé (signalé).
 
 ### 4.3 Convertir un ancien .exp (SlipAnalysis v1)
-**Fichier ▸ Convertir un ancien EXP (v1)…** : choisir ce que l'on reprend (vidéos,
+À l'ouverture d'un ancien `.exp` (*Fichier ▸ Ouvrir…*), SnooPy propose de le convertir
+au format SnooPy. Fenêtre de conversion : choisir ce que l'on reprend (vidéos,
 hypnogramme, liste d'états) et le nom du nouveau `.exp`, proposé **dans le même dossier**
 que l'ancien (`<nom>_v2.exp` ; un fichier nommé seulement `.exp` prend le nom de son
 dossier). L'ancien fichier n'est pas modifié.
@@ -159,7 +160,7 @@ groupes, noms et unités des voies. Seul le `.exp` est réécrit.
 ![Informations sur l'enregistrement](manual/img/recinfo.png)
 
 ### 4.5 Ajouter ou retirer des vidéos
-**Fichier ▸ Vidéos (ajouter / retirer)…** :
+**Fichier ▸ Importer des vidéos…** :
 
 ![Gestionnaire de vidéos](manual/img/videos.png)
 
@@ -209,8 +210,9 @@ le fichier a des positions (la barre s'interrompt après 2 min sans position).
 **Mode d'heure** (liste de la barre d'outils, ou **Vue ▸ Affichage du temps**) : heure
 d'horloge, ou temps depuis le début (h:min:s, heures, minutes, secondes). Le champ
 **Aller à…** (Ctrl+G) accepte un instant dans ce format (`hh:mm[:ss]`, une date, ou un
-nombre d'heures, minutes… selon le mode). **Vue ▸ Unité d'amplitude** : automatique, µV,
-mV, V.
+nombre d'heures, minutes… selon le mode). **Unité d'affichage** : préfixe par défaut de
+chaque unité dans *Fichier ▸ Options… ▸ Affichage ▸ Préfixe par unité* (µV, mV…) ; une voie
+peut avoir le sien (clic droit ▸ *Affichage ▸ Unité*).
 
 ### 5.2 Le navigateur
 
@@ -228,16 +230,17 @@ visibles), une ligne par caméra et une ligne par trace GPS.
   voir.
 - **Hauteur** : tirer le bord du panneau ; les lignes s'étirent (minimum : la hauteur
   naturelle du contenu).
-- **Hauteur de chaque ligne** : clic droit ▸ *Hauteur des lignes…* (ou *Vue ▸ Navigateur*) :
+- **Hauteur de chaque ligne** : clic droit ▸ *Hauteur des lignes…* :
   une hauteur en px par ligne (bandeau et marches de chaque hypnogramme, chaque piste
   d'événements / marqueurs, fichiers de données, vidéos), appliquée en direct ;
   *Hauteurs par défaut* revient à 16 px par piste. Utile pour une piste dont les états
   se chevauchent (un état par tranche de hauteur). Mémorisé avec la vue (`.pysleep`).
-- **Clic droit ▸ Ajouter une ligne…** (ou **Vue ▸ Navigateur**) : ajouter une ligne
-  d'aperçu (temps-fréquence de toute une voie, ou une voie en courbe / en code couleur :
-  température, lumière…), choisir quelles pistes y figurent (une case par piste :
-  par exemple l'hypnogramme automatique, son hypnodensité, ou les deux), *Options du
-  navigateur…*.
+- **Clic droit ▸ Ajouter une ligne…** : ajouter une ligne d'aperçu (temps-fréquence de
+  toute une voie, ou une voie en courbe / en code couleur : température, lumière…) ; sur
+  une ligne d'aperçu : *Modifier…*, *Monter*, *Descendre*, *Supprimer la ligne*.
+- **Clic droit ▸ Afficher dans le navigateur** : quelles pistes y figurent (une case par
+  piste : par exemple l'hypnogramme automatique, son hypnodensité, ou les deux) et quelles
+  lignes (couleurs et marches des hypnogrammes, fichiers, vidéos, GPS, sous-grille Y).
 - Les zones non scorées de l'hypnogramme sont vides : c'est normal tant qu'on n'a pas
   scoré cette partie.
 
@@ -256,37 +259,59 @@ visibles), une ligne par caméra et une ligne par trace GPS.
 - **Double-clic sur l'échelle de droite** : plage d'affichage (min / max, unité).
 - *Vue ▸ Afficher toutes les voies* réaffiche les voies masquées.
 
-### 6.2 Le menu Signaux
-Les traitements s'appliquent aux **voies sélectionnées** :
+### 6.2 Traiter les voies (clic droit)
+Les traitements s'appliquent aux **voies sélectionnées** (clic, Ctrl + clic) : **clic droit**
+sur une voie (dans les tracés ou le panneau Voies) ouvre leur menu :
 
-![Menu Signaux, deux voies EEG sélectionnées](manual/img/menu_signaux.png)
+- *Renommer…* (F2), *Dupliquer*, *Masquer*, *Supprimer* (voies calculées), *Séparer les
+  traces* (voie superposée) ;
+- **Affichage** : *Plage* (plage d'affichage, plage d'origine, échelle automatique), mode
+  (tracé ou carte d'intensité ; aires empilées pour une voie à plusieurs tracés), **Unité**,
+  **Hauteur de la voie** (×0,5 à ×6), *Superposer sur un même axe* (≥ 2 voies), **Couleur** ;
+- **Groupe d'affichage** (§ 6.3) ;
+- **Chaîne de prétraitement…**, **Combiner** (≥ 2 voies), **Angles / activité (X, Y, Z)**
+  (3 voies), **Spectral**, **Taux** (ci-dessous).
 
 **Chaîne de prétraitement…** — filtres appliqués à la voie à l'affichage (les données ne
 changent pas) : passe-haut, passe-bas, passe-bande, coupe-bande, notch, retrait de la
 composante continue, moyenne ou RMS glissante, redressement, amplitude de Hilbert. Les
-filtres viennent de la **banque de prétraitements** (filtres nommés, réutilisables) ;
-↑ ↓ règlent l'ordre.
+filtres viennent de la **banque de prétraitements** (filtres nommés, réutilisables ;
+*Signaux ▸ Liste des traitements…* les montre tous) ; ↑ ↓ règlent l'ordre.
 
 ![Chaîne de prétraitement](manual/img/preproc.png)
 
-**Puissance / amplitude de bande…** — crée une voie calculée : puissance ou amplitude
-d'une bande (delta, thêta… ou bornes libres), méthode (Hilbert, RMS) et fenêtre
+**Spectral ▸ Puissance / amplitude de bande…** — crée une voie calculée : puissance ou
+amplitude d'une bande (delta, thêta… ou bornes libres), méthode (Hilbert, RMS) et fenêtre
 glissante. Les réglages s'appliquent en direct ; *Annuler* retire la voie.
+**Spectral ▸ Toutes les bandes (aires empilées)** : la puissance de chaque bande définie,
+en % du total.
 
 ![Puissance / amplitude de bande](manual/img/band.png)
 
-**Spectrogramme…** — voie temps-fréquence : multitaper (MTT), STFT, Welch, ondelettes
-(Morlet, Paul…), superlets ; fréquences, fenêtre, pas, palette de couleurs. Le calcul se
-fait en tâche de fond.
+**Spectral ▸ Spectrogramme…** — voie temps-fréquence : multitaper (MTT), STFT, Welch,
+ondelettes (Morlet, Paul…), superlets ; fréquences, fenêtre, pas, palette de couleurs. Le
+calcul se fait en tâche de fond. **Spectral ▸ Fréquence instantanée…** : fréquence (Hz)
+dans une bande, réglages en direct. **Spectral ▸ Power spectrum** : ouvre le panneau
+(§ 6.4).
 
 ![Spectrogramme](manual/img/spectrogram.png)
 
-**Définition des bandes de fréquence…** — les bandes nommées (delta 0,5–4 Hz…) utilisées
-partout (puissance de bande, spectres, power spectrum).
+**Taux ▸ Taux de franchissement de seuil…** (respiration, battements…) et **Taux ▸
+Intervalle entre pics…** (entre deux pics successifs : leur intervalle, ou la fréquence
+instantanée 1 / intervalle) : nouvelle voie, seuil proposé d'après la portion visible,
+réglages en direct. Filtrer la voie avant (chaîne de prétraitement) rend la détection plus
+sûre.
 
-**Combiner** (≥ 2 voies) — différence A − B (l'ordre est celui de la sélection : la
-1re cliquée = A), **superposer sur un même axe**, norme √(Σx²) (ex. accéléromètre X Y Z),
-moyenne, somme. Le résultat est une nouvelle voie ; la voie d'origine reste.
+**Combiner** (≥ 2 voies) — différence A − B ou B − A (A = la 1re voie cliquée), norme
+√(Σx²) (ex. accéléromètre X Y Z), moyenne, somme. Le résultat est une nouvelle voie ; la
+voie d'origine reste.
+
+Le menu **Signaux** (*Signals*) ne contient que *Liste des traitements…*, *Définition des
+bandes de fréquence…* (les bandes nommées, delta 0,5–4 Hz…, utilisées partout : puissance
+de bande, spectres, power spectrum) et *Gestionnaire de groupes…* (§ 6.3), plus les
+traitements ajoutés par des plugins.
+
+![Menu Signaux](manual/img/menu_signaux.png)
 
 #### Accéléromètre : élévation, inclinaison latérale, VeDBA
 Sélectionner les **3 voies X, Y, Z** d'un accéléromètre (cliquer dans cet ordre), clic droit
@@ -338,22 +363,22 @@ Un **groupe d'affichage** (EEG, EMG, Accéléro…) réunit des voies qui partag
 plage d'affichage et chaîne de prétraitement : régler le groupe règle toutes ses voies,
 et une voie ajoutée au groupe reçoit aussitôt ses réglages.
 
-- **Signaux ▸ Nouveau groupe avec la sélection…**, *Ajouter au groupe*, *Retirer du
-  groupe*.
-- **Signaux ▸ Gestionnaire des groupes d'affichage…** : créer, renommer, colorer,
-  régler.
+- Clic droit sur les voies ▸ **Groupe d'affichage** : *Nouveau groupe avec la sélection…*,
+  *Ajouter au groupe*, *Retirer du groupe*.
+- **Signaux ▸ Gestionnaire de groupes…** : créer, renommer, colorer, régler.
 
 ![Gestionnaire des groupes d'affichage](manual/img/groups.png)
 
 Les groupes sont enregistrés dans le `.pysleep` et retrouvés à la réouverture.
 
 ### 6.4 Power spectrum
-Le panneau **Power spectrum** (menu **Vue**) montre la densité spectrale de la voie
+Le panneau **Power spectrum** (**Vue ▸ Panneaux**, ou clic droit ▸ *Spectral ▸ Power
+spectrum*) montre la densité spectrale de la voie
 sélectionnée sur la fenêtre affichée, avec la puissance par bande (absolue / relative).
 
 ### 6.5 Layouts (montages)
-**Fichier ▸ Layout (montage)** — *Enregistrer le layout sous…* (Ctrl+Maj+L) /
-*Charger un layout…* (Ctrl+L) : réutiliser l'ordre, la visibilité, les échelles et les
+**Fichier ▸ Layout** — *Enregistrer…* (Ctrl+Maj+L) / *Charger…* (Ctrl+L) / *Récents* :
+réutiliser l'ordre, la visibilité, les échelles et les
 traitements des voies sur un autre enregistrement du même type.
 
 ## 7. Scorer
@@ -390,6 +415,10 @@ La **case œil** affiche ou masque la piste dans les signaux.
 - **Touche d'un état** : score l'époque sous le curseur, puis avance à la suivante (le
   curseur se place au milieu de l'époque). Maintenir la touche score les époques
   suivantes en continu.
+- **Retour arrière** : efface l'époque précédente et y revient (l'inverse d'une touche
+  d'état) ; maintenir la touche recule en continu.
+- **Ctrl + Maj + touche d'un état** : toute la fenêtre affichée prend cet état (une seule
+  étape d'annulation ; la vue ne bouge pas).
 - Les touches de scorage passent avant les raccourcis sans modificateur (ex. « + »).
 - **Alt + E** : fenêtre d'une époque.
 - On peut scorer **pendant la lecture** (Espace) : la touche score l'époque en cours.
@@ -398,6 +427,15 @@ La **case œil** affiche ou masque la piste dans les signaux.
 - **Plusieurs hypnogrammes** affichés en bandeau sont empilés (une ligne chacun, avec
   son nom à gauche) : on compare par exemple le scorage manuel et le scorage
   automatique.
+
+**Scorage ▸ Édition des hypnogrammes…** : retouches en série d'un hypnogramme, sur *Tout
+l'enregistrement* ou la *Vue affichée* : **Réassigner / fusionner** des états (plusieurs
+états vers un même état), **Boucher les trous** (les plages d'un état, en général non
+scoré, jusqu'à une durée maximale, prennent un état choisi), **Épisodes proches** (deux
+épisodes d'un état séparés d'au plus un écart sont réunis), **Épisodes courts** (les
+épisodes d'un état d'au plus une durée prennent l'état de leurs voisins). Résultat dans une
+**nouvelle piste** (« … (edited) », par défaut) ou dans *Cette piste* (Ctrl+Z annule ;
+refusé si la piste est verrouillée).
 
 ### 7.4 Événements et marqueurs
 **Au clavier** (pistes d'événements ou de marqueurs armées, § 7.2), comme dans BORIS :
@@ -456,6 +494,10 @@ transporter sur un autre PC.
 - **Hypnogramme (.exp)…** : hypnogrammes d'un autre `.exp` (SlipAnalysis). Option :
   enregistrer aussi ses états comme définition réutilisable (non cochée par défaut).
 - **Événements (.mat)…** : événements SlipAnalysis.
+- **Hypnogramme YouSleep (.json)…** : hypnogramme U-Sleep / YouSleep, nouvelle piste.
+- **SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt)…** : fichiers appariés par
+  leur préfixe ; plusieurs jours réunis dans une piste d'hypnogramme et une piste
+  d'événements.
 - **Pistes SnooPy (hypnogrammes, événements, marqueurs)…** : pistes exportées
   (§ 7.9) ou d'un autre enregistrement (`.epochs.tsv`, `.events.tsv`, `.markers.tsv`),
   placées aux mêmes date et heure. Un hypnogramme devient une nouvelle piste de cet
@@ -724,7 +766,7 @@ HMM) ; seule la décision diffère.
 - **Accéléromètre** : gravité = moyenne glissante sur 2 s ; **mouvement** (VeDBA) = norme du
   reste : moyenne, variabilité, 90e centile, **part du temps au-dessus de 0,02 g** (unité de
   la voie convertie : g, mg, m/s²), mouvement sur la seconde ; **posture** : élévation et
-  inclinaison latérale (mêmes formules et même signe que *Signaux ▸ Accéléromètre*).
+  inclinaison latérale (mêmes formules et même signe que clic droit ▸ *Angles / activité (X, Y, Z)*, § 6.2).
 - **PPG** (si une voie est choisie) : filtré dans la plage attendue, sur 8 s centrées :
   **fréquence cardiaque** (pic du spectre, bpm), **régularité** (part de la puissance autour
   du pic), **amplitude**.
@@ -1042,8 +1084,8 @@ multimodales.
   ligne indique l'état de chaque étape (✓, *à refaire*, —).
 - **Nuage** (à droite) : chaque point est un pas de temps, placé selon les deux premières
   dimensions de la réduction ; un clic va à cet instant dans les signaux. Menu **Couleurs** :
-  *Clusters*, *Hypnogramme : <piste>* (couleur de l'état d'un hypnogramme existant, gris =
-  non scoré) ou *Variable : <mesure>* (dégradé du 5e au 95e centile). Après l'étape 2, le
+  *Clusters*, *Hypnogramme : \<piste\>* (couleur de l'état d'un hypnogramme existant, gris =
+  non scoré) ou *Variable : \<mesure\>* (dégradé du 5e au 95e centile). Après l'étape 2, le
   nuage s'affiche **avant le clustering** : colorer par un hypnogramme montre tout de suite
   si la réduction sépare les états.
 - **Graphe à côté du nuage** : le **spectre EEG** moyen, ou la **distribution d'une mesure**
@@ -1191,7 +1233,7 @@ curseur (panneau **Orientation 3D**), et voies d'angles calculées avec les autr
    | Quaternion / rotation | quaternion w, x, y, z (corps → monde Est, Nord, Haut ; sans unité, pour l'export), *Rotation from reference* (référence *Tout à zéro*) |
 
    **Signes** : *Biologging* (pitch + = nez vers le haut, roll + = côté droit vers le bas ;
-   défaut) ou *SnooPy* (pitch + = X vers le bas, comme *Signaux ▸ Accéléromètre*) ; seul le
+   défaut) ou *SnooPy* (pitch + = X vers le bas, comme clic droit ▸ *Angles / activité (X, Y, Z)*) ; seul le
    pitch change, et son nom le dit : « Pitch (nose up +) » ou « Pitch (nose down +) ».
    Le nom du **cap** dit ce qu'il est possible de calculer : avec le magnétomètre,
    *Magnetic heading* (depuis le nord magnétique) ; avec le gyroscope seul, *Relative yaw
@@ -1228,9 +1270,9 @@ l'hypnodensité**, **sauvegarde automatique** et son délai), *Navigateur*.
 
 ![Options](manual/img/options.png)
 
-Les réglages (préréglages de filtres et d'états, espaces de travail, couleurs, unités)
-sont propres à chaque PC ; pour les transporter, exporter / importer les préréglages
-(`.psfilters`, `.psstates`, `.psworkspace`).
+Les réglages (préréglages de filtres et d'états, couleurs, unités) sont propres à chaque
+PC ; pour les transporter, exporter / importer les préréglages (`.psfilters`, `.psstates`)
+ou un layout (`.pslayout`).
 
 ### Plugins
 Les imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), les outils (scorage automatique,
@@ -1286,9 +1328,8 @@ part : https://github.com/palibourel0/snoopy.plugin. Écrire un plugin : guide
 | Touches | Action |
 |---|---|
 | Ctrl+O / Ctrl+I | ouvrir / importer Phynitty |
-| Ctrl+W | fermer l'enregistrement |
-| Ctrl+Maj+I | informations sur l'enregistrement |
-| Ctrl+Maj+S | enregistrer la vue |
+| Ctrl+W · Ctrl+Q | fermer l'enregistrement · quitter |
+| Ctrl+Maj+I · Ctrl+, | informations sur l'enregistrement · options |
 | Ctrl+L / Ctrl+Maj+L | charger / enregistrer un layout |
 | ← → · Ctrl+← → · Maj+← → | époque · fenêtre · petit pas |
 | + − · ↑ ↓ | durée de fenêtre · amplitude |
@@ -1297,6 +1338,8 @@ part : https://github.com/palibourel0/snoopy.plugin. Écrire un plugin : guide
 | Ctrl+G | aller à un instant |
 | Espace | lecture / pause |
 | touche d'état | scorer l'époque puis avancer · ouvrir / fermer un événement · marqueur |
+| Retour arrière | effacer l'époque précédente et y revenir |
+| Ctrl+Maj+touche d'état | scorer toute la fenêtre affichée |
 | Échap | abandonner un événement ouvert au clavier |
 | Maj+glisser · Maj+clic · Maj+clic droit | événement · marqueur · supprimer |
 | molette · Alt+molette · Ctrl+molette · Maj+molette | époque · fenêtre · zoom temporel · amplitude |

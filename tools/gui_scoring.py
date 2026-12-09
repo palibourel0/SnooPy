@@ -54,6 +54,25 @@ with open(edf, "wb") as f:
 app = QApplication(sys.argv)
 theme.apply(app)
 
+# réglages de l'utilisateur touchés par ce test (fichiers récents...) : restaurés à la fin
+import atexit  # noqa: E402
+
+from PySide6.QtCore import QSettings  # noqa: E402
+
+_KEYS = ("recent", "last_dir", "score/autosave", "recent_layouts")
+_st = QSettings("SnooPy", "SnooPy")
+_saved = {k: _st.value(k) for k in _KEYS}
+
+
+@atexit.register
+def _restore_settings():
+    for k, v in _saved.items():
+        if v is None:
+            _st.remove(k)
+        else:
+            _st.setValue(k, v)
+    _st.sync()
+
 
 def pump(k=10):
     for _ in range(k):
