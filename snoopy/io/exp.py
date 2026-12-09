@@ -22,6 +22,7 @@ défaut (cas historique).
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -102,9 +103,10 @@ def _txt(node, tag, default=""):
 def _float(node, tag, default=0.0):
     t = _txt(node, tag, "")
     try:
-        return float(t.replace(",", "."))
+        v = float(t.replace(",", "."))
     except ValueError:
         return default
+    return v if math.isfinite(v) else default     # NaN / Inf (SlipAnalysis : vidéo illisible) = absent
 
 
 def _bool(node, tag, default=True):
@@ -591,7 +593,7 @@ def _write_files(parent, files, exp_dir, default_dir="", duration=True):
         if f.get("TimeScale", 1.0) not in (None, 1.0):
             _sub(fe, "TimeScale", _fmt(round(f["TimeScale"], 9)))      # étirement (dérive d'horloge)
         if duration:
-            _sub(fe, "Duration", int(round(f.get("Duration", 0))))
+            _sub(fe, "Duration", int(round(d)) if math.isfinite(d := float(f.get("Duration", 0) or 0)) else 0)
     return fs, fdir
 
 
