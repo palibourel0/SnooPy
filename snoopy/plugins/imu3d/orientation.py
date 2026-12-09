@@ -9,7 +9,7 @@ Repères (main droite) :
 R (3×3) : v_monde = R · v_corps ; ses lignes sont Est, Nord, Haut vus dans le corps, ses colonnes
 les axes du corps vus dans le monde. Au repos, l'accéléromètre mesure le Haut (−pesanteur).
 
-Angles (°), mêmes conventions que Signaux ▸ Accéléromètre (snoopy.core.derived : roll, pitch) :
+Angles (°), mêmes conventions que clic droit ▸ Angles / activité (X, Y, Z) (snoopy.core.derived : roll, pitch) :
   roll    = atan2(a_y, a_z)                 rotation autour de X
   pitch   = atan2(−a_x, √(a_y² + a_z²))     élévation de X (positif : X vers le bas)
   heading = cap de X, 0–360° depuis le nord magnétique, sens horaire (magnétomètre requis) ;
@@ -34,7 +34,7 @@ import numpy as np
 #   Quaternion       : q_w, q_x, q_y, q_z (corps -> monde Est, Nord, Haut ; w ≥ 0), rot_ref (angle de
 #                      la rotation depuis la référence « tout à zéro », 0–180°)
 # Signes (conv) : « biologging » (pitch + = nez (X) vers le haut ; roll + = côté droit (−Y) vers le
-# bas ; cap horaire) ou « snoopy » (pitch + = X vers le bas, comme Signaux ▸ Accéléromètre). Seul le
+# bas ; cap horaire) ou « snoopy » (pitch + = X vers le bas, comme clic droit ▸ Angles / activité (X, Y, Z)). Seul le
 # signe du pitch diffère ; les élévations, l'inclinaison et le cap sont les mêmes.
 EULER = ("roll", "pitch", "heading")
 TILT = ("tilt", "tilt_dir")

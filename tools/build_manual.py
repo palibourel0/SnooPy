@@ -30,6 +30,15 @@ def build(preview=None, SRC=None, OUT=None, title=""):
     with open(SRC, encoding="utf-8") as f:
         md = f.read()
     md = re.sub(r"\]\((?!https?:)([^)]+\.md)\)", r"](\1)", md)
+    # "<word>" outside `code` is read as an HTML tag: everything after it disappears from the PDF
+    bad = []
+    for n, line in enumerate(md.splitlines(), 1):
+        plain = re.sub(r"`[^`]*`", "", line)
+        if re.search(r"(?<![\\])<[A-Za-zÀ-ɏ][^<>]*>", plain):
+            bad.append(f"  line {n}: {line.strip()[:100]}")
+    if bad:
+        raise SystemExit(f"{os.path.basename(SRC)}: '<…>' outside `code` (write \\<…\\> or `<…>`):\n"
+                         + "\n".join(bad))
 
     writer = QPdfWriter(OUT)
     writer.setResolution(DPI)

@@ -167,7 +167,7 @@ repository (and this file): anything the other PC must know goes in the code, in
   "Compute all"), each redone only if its settings change. Fixed: context, continuity (5 s), pulse
   window (8 s), UMAP neighbours / min dist (30 / 0). Default reduction: PCA. Channels processed at
   THEIR rate; common resampling = unchecked option. Manual § 10.7. Posture: same angles, signs and
-  names as Signals ▸ Accelerometer (snoopy/core/derived.py).
+  names as right-click ▸ Angles / activity (X, Y, Z) (snoopy/core/derived.py).
 - **Hypnogram editing** (CORE, not a plugin: `snoopy/scoring/hypnoedit.py` +
   `snoopy/gui/hypnoedit.py`, Scoring ▸ Hypnogram editing): reassign / merge states, fill gaps,
   merge close episodes, remove too-short episodes; all or view; result in a NEW track
@@ -214,7 +214,7 @@ repository (and this file): anything the other PC must know goes in the code, in
 - **3D orientation (IMU)** (plugin `snoopy/plugins/imu3d/`, BUILT IN since 2026-12-08 at the
   user's request; first written in the snoopy.plugin repository, removed from it; imports only
   `snoopy.plugin`): 3D panel of the logger at the cursor + angle channels ("Roll", "Pitch",
-  "Heading", "Tilt from vertical"); same conventions as Signals ▸ Accelerometer; heading 0–360°
+  "Heading", "Tilt from vertical"); same conventions as right-click ▸ Angles / activity (X, Y, Z); heading 0–360°
   from magnetic north; reference at the cursor: "level" (default) or "all to zero". STL / OBJ
   models read without dependency, simplified above 150 000 faces, ALIGNED on import on their
   principal axes (longest -> X forward, shortest -> Z up), "Orient…" in degrees (live preview),

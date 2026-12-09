@@ -188,13 +188,14 @@ class AudioPlayer:
                 nch = getattr(s.codec_context, "channels", 2)
             ch = 2 if (nch or 2) >= 2 else 1
             res = av.AudioResampler(format="s16", layout="stereo" if ch == 2 else "mono", rate=self.rate)
-            c.seek(int(self.start / s.time_base), stream=s, backward=True, any_frame=False)
+            from ..io.videoseek import seek_decode
+            frames = seek_decode(c, s, self.start)
             self._out = _open_out(self.rate, ch)
             self._out.volume(self._vol)
             self._ready.set()
             block = int(self.BLOCK * self.rate) * 2 * ch
             acc = bytearray()
-            for fr in c.decode(s):
+            for fr in frames:
                 if self._stop.is_set():
                     break
                 t0 = fr.time or 0.0

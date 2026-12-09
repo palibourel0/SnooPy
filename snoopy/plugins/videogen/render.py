@@ -186,8 +186,8 @@ class _VideoSource:
         if last is not None and abs((last.time or 0) - local) <= half:
             return last
         if it is None or last is None or not ((last.time or 0) < local <= (last.time or 0) + 2.0):
-            c.seek(max(0, int(local / s.time_base)), stream=s, backward=True, any_frame=False)
-            it = c.decode(s)
+            from snoopy.io.videoseek import seek_decode
+            it = seek_decode(c, s, local)          # (index sans image clé : AVI de certains enregistreurs)
         fr = None
         for fr in it:
             if fr.time is None or fr.time >= local - half:
@@ -222,9 +222,9 @@ def _audio_for(group, a, b):
                 s = c.streams.audio[0]
                 res = av.AudioResampler(format="s16", layout="stereo", rate=AUDIO_RATE)
                 local0 = fa - f.start
-                c.seek(max(0, int(local0 / s.time_base)), stream=s, backward=True, any_frame=False)
+                from snoopy.io.videoseek import seek_decode
                 pos = None
-                for fr in c.decode(s):
+                for fr in seek_decode(c, s, local0):
                     t = fr.time or 0.0
                     if t > fb - f.start:
                         break

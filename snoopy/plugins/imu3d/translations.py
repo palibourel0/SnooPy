@@ -17,8 +17,8 @@ EN = {
     "Signes": "Signs",
     "Biologging : pitch + = nez (X) vers le haut, roll + = côté droit vers le bas":
         "Biologging: pitch + = nose (X) up, roll + = right side down",
-    "SnooPy : pitch + = X vers le bas (comme Signaux ▸ Accéléromètre)":
-        "SnooPy: pitch + = X down (as Signals ▸ Accelerometer)",
+    "SnooPy : pitch + = X vers le bas (comme clic droit ▸ Angles / activité)":
+        "SnooPy: pitch + = X down (as right-click ▸ Angles / activity)",
     "Seul le signe du pitch change ; cap, inclinaison et élévations sont les mêmes. Repère du logger : X vers "
     "l'avant, Z vers le haut (accélération + 1 g à plat).":
         "Only the sign of pitch changes; heading, tilt and elevations are the same. Logger frame: X forward, "
