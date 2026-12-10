@@ -33,7 +33,7 @@ from snoopy.core.vigilance import NORM_TIP
 from snoopy.gui.i18n import tr
 from snoopy.gui.theme import css
 
-PERIODS = (("phases", "N h au milieu du jour + N h au milieu de la nuit"),
+PERIODS = (("times", "plages horaires choisies (chaque jour)"),
            ("first", "les N premières heures scorées"),
            ("all", "tout le scoré"))
 OUTPUTS = (("tracks", "Nouvelles pistes dans l'enregistrement"),
@@ -433,57 +433,61 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.period = QComboBox()
         for k, lab in PERIODS:
             self.period.addItem(tr(lab), k)
-        self.period.setCurrentIndex(max(0, self.period.findData(self.st.value("autoscore/period", "phases"))))
+        per = self.st.value("autoscore/period", "times")
+        self.period.setCurrentIndex(max(0, self.period.findData("times" if per == "phases" else per)))
         self.hours = QDoubleSpinBox()
         self.hours.setRange(0.5, 48)
         self.hours.setDecimals(1)
         self.hours.setSuffix(" h")
         self.hours.setValue(float(self.st.value("autoscore/hours", 2.0)))
+        self.hours_lab = QLabel("N =")
         ph.addWidget(self.period, 1)
-        ph.addWidget(QLabel("N ="))
+        ph.addWidget(self.hours_lab)
         ph.addWidget(self.hours)
         f.addRow(tr("Période apprise"), ph)
-        # phase claire (jour) : déduite du sommeil (rongeurs) ou heures fixes d'allumage / extinction
-        lh = QHBoxLayout()
-        self.light_mode = QComboBox()
-        self.light_mode.addItem(tr("Automatique : les 12 h les plus riches en sommeil"), "auto")
-        self.light_mode.addItem(tr("Heures fixes"), "clock")
-        self.light_mode.setCurrentIndex(max(0, self.light_mode.findData(self.st.value("autoscore/light_mode", "auto"))))
-        self.light_on, self.light_off = QTimeEdit(), QTimeEdit()
-        for w_, k, dflt in ((self.light_on, "light_on", "07:00"), (self.light_off, "light_off", "19:00")):
-            w_.setDisplayFormat("HH:mm")
-            w_.setTime(QTime.fromString(str(self.st.value(f"autoscore/{k}", dflt)), "HH:mm"))
-        self.light_on.setToolTip(tr("Allumage : début de la phase claire (heure de l'enregistrement)"))
-        self.light_off.setToolTip(tr("Extinction : début de la phase sombre (heure de l'enregistrement)"))
-        lh.addWidget(self.light_mode, 1)
-        lh.addWidget(QLabel(tr("allumage")))
-        lh.addWidget(self.light_on)
-        lh.addWidget(QLabel(tr("extinction")))
-        lh.addWidget(self.light_off)
-        f.addRow(tr("Phase claire"), lh)
+        # plages horaires apprises (heure de l'enregistrement), autant qu'on veut, chaque jour
+        self.times = QTableWidget(0, 2)
+        self.times.setHorizontalHeaderLabels([tr("de"), tr("à")])
+        self.times.verticalHeader().setVisible(False)
+        self.times.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.times.setMaximumWidth(320)
+        self.times.setToolTip(tr("Heures de l'enregistrement ; une plage peut passer minuit (ex. 22:00 à 02:00). "
+                                 "Chaque plage est prise chaque jour de l'enregistrement."))
+        try:
+            saved = J.parse_times(self.st.value("autoscore/times", J.DEFAULT_TIMES) or J.DEFAULT_TIMES)
+        except ValueError:
+            saved = J.parse_times(J.DEFAULT_TIMES)
+        for a, b in saved:
+            self._add_time_row(a, b)
+        tb = QVBoxLayout()
+        self.b_time_add, self.b_time_del = QPushButton("+"), QPushButton("−")
+        self.b_time_add.setToolTip(tr("Ajouter une plage"))
+        self.b_time_del.setToolTip(tr("Retirer la plage choisie"))
+        self.b_time_add.clicked.connect(lambda: self._add_time_row("12:00", "14:00"))
+        self.b_time_del.clicked.connect(self._del_time_row)
+        tb.addWidget(self.b_time_add)
+        tb.addWidget(self.b_time_del)
+        tb.addStretch(1)
+        th = QHBoxLayout()
+        th.addWidget(self.times)
+        th.addLayout(tb)
+        th.addStretch(1)
+        f.addRow(tr("Plages horaires"), th)
 
         def _period_state(*_):
             per = self.period.currentData()
-            self.hours.setEnabled(per != "all")
-            self.light_mode.setEnabled(per == "phases")
-            clock = per == "phases" and self.light_mode.currentData() == "clock"
-            self.light_on.setEnabled(clock)
-            self.light_off.setEnabled(clock)
+            self.hours.setEnabled(per == "first")
+            self.hours_lab.setEnabled(per == "first")
+            for w_ in (self.times, self.b_time_add, self.b_time_del):
+                w_.setEnabled(per == "times")
         self.period.currentIndexChanged.connect(_period_state)
-        self.light_mode.currentIndexChanged.connect(_period_state)
         _period_state()
-        hint = QLabel(tr("Jour = phase claire : les 12 h les plus riches en sommeil (rongeurs), ou les heures "
-                         "d'allumage / extinction choisies (toute espèce). Les heures scorées non apprises servent "
-                         "à mesurer la concordance (kappa)."))
+        hint = QLabel(tr("Plages horaires : heures de l'enregistrement apprises, chaque jour (toute espèce). Les "
+                         "heures scorées non apprises servent à mesurer la concordance (kappa)."))
         hint.setWordWrap(True)
         f.addRow("", hint)
         self.cls_list = QListWidget()
-        self.sleep_list = QListWidget()
-        sl = QHBoxLayout()
-        sl.addWidget(self.cls_list)
-        sl.addWidget(QLabel(tr("Sommeil :")))
-        sl.addWidget(self.sleep_list)
-        f.addRow(tr("États appris"), sl)
+        f.addRow(tr("États appris"), self.cls_list)
         tv.addLayout(f)
         v.addWidget(self.train_box, 1)
         return w
@@ -539,16 +543,13 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
     def _fill_states(self):
         if self.model is not None and self.r_load.isChecked():
             labs, keep = self.model.classes, set(self.model.classes)
-            sleep = set()
         else:
             labs = self._labels()
             seen = getattr(self, "_seen", set())
-            # états déjà vus : choix de l'utilisateur gardé ; nouveaux états : cochés (sommeil : d'après le nom)
+            # états déjà vus : choix de l'utilisateur gardé ; nouveaux états : cochés
             keep = {lab for lab in labs if (lab in _checked(self.cls_list)) or lab not in seen}
-            sleep = {lab for lab in labs if (lab in _checked(self.sleep_list)) or
-                     (lab not in seen and lab.upper() in J.SLEEP_LABELS)}
             self._seen = seen | set(labs)
-        for w, items, chk in ((self.cls_list, labs, keep), (self.sleep_list, labs, sleep)):
+        for w, items, chk in ((self.cls_list, labs, keep),):
             w.clear()
             for lab in items:
                 it = QListWidgetItem(lab)
@@ -879,9 +880,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             return
         rules = self._read_rules()
         for k, v in (("period", self.period.currentData()), ("hours", self.hours.value()),
-                     ("light_mode", self.light_mode.currentData()),
-                     ("light_on", self.light_on.time().toString("HH:mm")),
-                     ("light_off", self.light_off.time().toString("HH:mm")),
+                     ("times", ", ".join(f"{a}-{b}" for a, b in self._times_list())),
                      ("output", self.out.currentData()), ("track_name", self.track_name.text()),
                      ("density", self.conf.isChecked()), ("copy_ref", self.copy_ref.isChecked())):
             self.st.setValue(f"autoscore/{k}", v)
@@ -972,29 +971,63 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
     def _train_key(self):
         return (tuple(self.train_paths), tuple(self.entries[p].ref for p in self.train_paths),
                 tuple(self.entries[p].cmap.key() for p in self.train_paths), self.period.currentData(),
-                self.hours.value(), self._light_key(), tuple(_checked(self.cls_list)), self.norm.currentData(),
+                self.hours.value(), self._times_key(), tuple(_checked(self.cls_list)), self.norm.currentData(),
                 self.qw.currentData(), self.act_src.currentData(), self.act_track.text().strip(), self.act_smooth.value(),
                 self.notch.currentData(),
                 self.pulse_min.value(), self.pulse_max.value(),
                 self.resample_hz.value() if self.resample.isChecked() else None)
 
-    def _light_key(self):
-        if self.period.currentData() != "phases" or self.light_mode.currentData() != "clock":
-            return None
-        return (self.light_on.time().toString("HH:mm"), self.light_off.time().toString("HH:mm"))
+    # --- plages horaires apprises
+    def _add_time_row(self, a, b):
+        r = self.times.rowCount()
+        self.times.insertRow(r)
+        for c, txt in enumerate((a, b)):
+            te = QTimeEdit()
+            te.setDisplayFormat("HH:mm")
+            te.setTime(QTime(0, 0).addSecs(int(J.parse_clock(txt))))
+            te.setFrame(False)
+            self.times.setCellWidget(r, c, te)
+        self._fit_times()
 
-    def _light_for(self, e):
-        """Phase claire à heures fixes pour l'enregistrement `e` : (allumage, extinction, début) en s
-        depuis minuit ; None = automatique ; False = impossible (message affiché)."""
-        k = self._light_key()
+    def _fit_times(self):
+        """Hauteur du tableau des plages : toutes les lignes visibles (jusqu'à 6)."""
+        rows = min(6, max(1, self.times.rowCount()))
+        self.times.setFixedHeight(rows * self.times.verticalHeader().defaultSectionSize()
+                                  + self.times.horizontalHeader().sizeHint().height() + 2 * self.times.frameWidth() + 2)
+
+    def _del_time_row(self):
+        r = self.times.currentRow()
+        if r < 0:
+            r = self.times.rowCount() - 1
+        if r >= 0 and self.times.rowCount() > 1:            # au moins une plage
+            self.times.removeRow(r)
+            self._fit_times()
+
+    def _times_list(self):
+        return [(self.times.cellWidget(r, 0).time().toString("HH:mm"), self.times.cellWidget(r, 1).time().toString("HH:mm"))
+                for r in range(self.times.rowCount())
+                if self.times.cellWidget(r, 0).time() != self.times.cellWidget(r, 1).time()]
+
+    def _times_key(self):
+        if self.period.currentData() != "times":
+            return None
+        return tuple(self._times_list())
+
+    def _times_for(self, e):
+        """Plages pour l'enregistrement `e` (train_mask) ; None si la période apprise n'en a pas
+        besoin ; False = impossible (message affiché)."""
+        k = self._times_key()
         if k is None:
             return None
-        start = J.clock_seconds(getattr(e.rec, "start", None))
-        if start is None:
-            QMessageBox.warning(self, self.windowTitle(), f"{os.path.basename(e.path)} : "
-                                + tr("heure de début inconnue : phase claire à heures fixes impossible"))
+        if not k:
+            QMessageBox.warning(self, self.windowTitle(), tr("Ajoutez au moins une plage horaire (de ≠ à)."))
             return False
-        return (J.parse_clock(k[0]), J.parse_clock(k[1]), start)
+        try:
+            return J.times_for(e.rec, k)
+        except ValueError:
+            QMessageBox.warning(self, self.windowTitle(), f"{os.path.basename(e.path)} : "
+                                + tr("heure de début inconnue : plages horaires impossibles"))
+            return False
 
     def _train_spec(self, rules):
         """Étiquettes (lues ici, dans le fil de l'interface : la piste de l'enregistrement ouvert
@@ -1005,10 +1038,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                                     tr("Ajoutez au moins un enregistrement scoré et choisissez au moins deux états."))
             self.tabs.setCurrentIndex(0)
             return None
-        sleep_labs = _checked(self.sleep_list)
         dropped = []
         for _pass in range(2):           # 2e passage : sans les états absents de la période apprise
-            sleep = [classes.index(c) for c in sleep_labs if c in classes]
             items = []
             for p in self.train_paths:
                 e = self.entries[p]
@@ -1016,10 +1047,10 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                 if tk is None:
                     continue
                 y = J.track_labels(tk, e.n_sec, classes)
-                light = self._light_for(e)
-                if light is False:
+                times = self._times_for(e)
+                if times is False:
                     return None
-                m = J.train_mask(y, self.period.currentData(), self.hours.value(), sleep, light=light)
+                m = J.train_mask(y, self.period.currentData(), self.hours.value(), times=times)
                 items.append((p, e.cmap.copy(), y, m))
             if not items:
                 QMessageBox.information(self, self.windowTitle(), tr("Aucune piste de référence."))
@@ -1044,7 +1075,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         first = self.entries[self.train_paths[0]].ref_track()
         states = [(s.code, s.label, s.key, s.color) for s in first.states]
         grids = {p: J.track_grid(self.entries[p].ref_track()) for p, *_ in items}   # comparaison : époques du manuel
-        return {"light": self._light_key(), "items": items, "classes": classes, "states": states, "default": first.default, "grids": grids,
+        return {"times": self._times_key(), "items": items, "classes": classes, "states": states, "default": first.default, "grids": grids,
                 "key": self._train_key(), "acts": acts}
 
     def _resolve_act(self, w, path, act, rules):
@@ -1101,7 +1132,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             raise ValueError(tr("les enregistrements appris doivent avoir le même nombre de voies EEG"))
         w.log.emit(f"{tr('Apprentissage')} : {len(items)} {tr('enregistrement(s)')} ; {tr('états')} "
                    f"{', '.join(classes)} ; {tr('accéléromètre')} {tr('oui') if use_acc else tr('non')}"
-                   + (f" ; {tr('phase claire')} {spec['light'][0]}–{spec['light'][1]}" if spec.get("light") else ""))
+                   + (f" ; {tr('plages')} " + ", ".join(f"{a}–{b}" for a, b in spec["times"]) if spec.get("times") else ""))
         Xs, ys, tests = [], [], []
         names = None
         for i, (p, cm, y, m) in enumerate(items):

@@ -105,8 +105,8 @@ An **epoch** track (hypnogram) scored by hand, e.g. "Hypnogram".
 - The learnt states are those of the track, except the default state and `ND`.
   `--states "AW,QW,SWS,PS"` chooses them.
 - Unscored epochs are ignored, as are states not learnt.
-- The **sleep** states are used to find the day for the training period. They are guessed from
-  their names (SWS, PS, NREM, REM…); `--sleep "SWS,PS"` sets them.
+- The recording's **start time** must be known: the training time slots are read at the
+  recording's clock (§ 4.2).
 
 ### Suggested layout
 
@@ -150,6 +150,10 @@ python tools\autoscore_batch.py train D:\Models\cohort1.psmodel D:\Data\Cohort1 
 # chosen animals, chosen states, 3 computations in parallel
 python tools\autoscore_batch.py train D:\Models\cohort1.psmodel "@D:\lists\train.txt" `
     --states "AW,QW,SWS,PS" --track "Hypnogram" --jobs 3 --cache D:\Cache\autoscore
+
+# chosen training time slots (recording clock, every day): here 3 slots of 1 h 30
+python tools\autoscore_batch.py train D:\Models\cohort1.psmodel D:\Data\Cohort1 `
+    --times "10:00-11:30, 16:00-17:30, 02:00-03:30" --cache D:\Cache\autoscore
 ```
 
 While computing, the tool prints:
@@ -162,18 +166,20 @@ While computing, the tool prints:
 
 The model is never overwritten: if it already exists, the tool stops. `--overwrite` replaces it.
 
-**Training period** (`--period`, `--hours N`, `--lights`):
+**Training period** (`--period`, `--times`, `--hours N`):
 
 | Value | Seconds learnt | Use |
 |---|---|---|
-| `phases` (default) | N h in the middle of the day + N h in the middle of the night (day = the 12 h richest in sleep, or the light phase given by `--lights 07:00-19:00`) | recordings of 24 h or more, fully scored |
-| `first` | the first N scored hours | partial manual scoring, at the start |
+| `times` (default) | the time slots given by `--times`, at the recording's clock, **every day** of the recording (default `"12:00-14:00, 00:00-02:00"`) | any species; recordings of a day or more |
+| `first` | the first N scored hours (`--hours N`, default 2) | partial manual scoring, at the start |
 | `all` | everything scored | little data; no agreement measure |
 
-The day is found from sleep by default (true for rodents, not for every species). `--lights ON-OFF`
-gives it as fixed lights-on / lights-off times instead, read at the recording's clock (e.g.
-`--lights 07:00-19:00`; a light phase across midnight is allowed, e.g. `20:00-08:00`). Same option
-in the window: *Light phase* ▸ *Fixed times*.
+`--times` takes as many slots as wanted, separated by commas: `"HH:MM-HH:MM, HH:MM-HH:MM, …"`.
+A slot may cross midnight (`"22:00-02:00"`). Choose slots that contain every state, for
+example one in the middle of the light phase and one in the middle of the dark phase. Same
+setting in the window: *Training period* ▸ *chosen time slots (every day)*, then the *Time
+slots* table (**+** / **−**). The day is no longer guessed from sleep (2026-12-10: true for
+rodents only); `--period phases`, `--lights` and `--sleep` no longer exist.
 
 The scored hours not learnt are used to measure the agreement. A state absent from the training
 period is removed, with a message.
@@ -250,9 +256,10 @@ other rules are **fixed by the model**.
 | Option | Default | Role |
 |---|---|---|
 | `--track NAME` | first scored track | reference track |
-| `--states` / `--sleep` | all / from the names | learnt states / sleep states |
-| `--period phases\|first\|all`, `--hours N` | `phases`, 2 | training period |
-| `--lights ON-OFF` | from sleep | light phase at fixed times (`phases` only), e.g. `07:00-19:00` |
+| `--states` | all | learnt states |
+| `--period times\|first\|all` | `times` | training period |
+| `--times "HH:MM-HH:MM, …"` | `12:00-14:00, 00:00-02:00` | time slots learnt every day (`times` only) |
+| `--hours N` | 2 | hours learnt (`first` only) |
 | `--norm inactive\|inactive_daily\|activity\|all` | `inactive` | normalisation reference (§ 7) |
 | `--qw split\|learnt\|activity` | `split` | quiet wake separation (§ 7) |
 | `--activity-smooth S` | 10 | s, for `--norm activity` |
@@ -462,7 +469,8 @@ for p in train:
     rec, X, names, act = prepare(p, rules)
     ref = next(t for t in J.epoch_tracks(rec) if t.name == "Hypnogram")
     y = J.track_labels(ref, len(X), CLASSES)                 # state index per second, -1 = unscored
-    m = J.train_mask(y, "phases", 2.0, sleep_idx=[2, 3])     # 2 h day + 2 h night
+    tw = J.times_for(rec, J.parse_times("12:00-14:00, 00:00-02:00"))   # recording clock
+    m = J.train_mask(y, "times", times=tw)                    # these slots, every day
     Xs.append(X)
     ys.append(np.where(m, y, -1))
 states = [(s.code, s.label, s.key, s.color) for s in ref.states]
@@ -488,7 +496,9 @@ J.write_result(p, model, pred, post, mode="file", copy_track="Hypnogram",
 | `A.features(rec, (eeg, emg, acc, ppg), …)` | features `(X, names)`, one row per second |
 | `J.reference(rec, rules, n)` + `J.resolve_reference(…)` | movement: `{"inactive", "active_s"}` or `None` |
 | `J.track_labels(track, n, classes)` | per-second labels of an epoch track |
-| `J.train_mask(y, mode, hours, sleep_idx, light=None)` | seconds learnt (`phases`, `first`, `all`); `light` = (on, off, start) s since midnight |
+| `J.parse_times("12:00-14:00, 00:00-02:00")` | read the time slots (checked) |
+| `J.times_for(rec, slots)` | slots in s since midnight + the recording's start, for `train_mask` |
+| `J.train_mask(y, mode, hours, times=None)` | seconds learnt (`times`, `first`, `all`) |
 | `J.Model(…).fit(Xs, ys)`, `.predict(X, full=True, ref=act)` | training / prediction |
 | `J.Model.save(path)` / `J.Model.load(path)` | `.psmodel` model |
 | `J.write_result(path, model, pred, post, mode, name, copy_track, dest)` | writing the result (§ 6) |
@@ -527,8 +537,8 @@ print(f"kappa {m['kappa']:.3f}", {c: round(v["f1"], 2) for c, v in m["per_class"
   brings nothing to training: the tool warns about it ("only N min scored"). Remove it from the
   training list and score it with the model. A file's kappa is only printed with at least 30 min
   scored outside the training period.
-- **`phases` period**: meant for recordings of at least 24 h. For a short or partly scored
-  recording, use `first` or `all`.
+- **`times` period**: needs the recording's start time. Slots outside the scored part of a
+  recording bring nothing: for a short or partly scored recording, use `first` or `all`.
 - **Old models.** Models of versions 1 and 2 (old features) are refused: retrain.
 - **Security.** A `.psmodel` is a Python pickle: only open models coming from SnooPy.
 

@@ -675,11 +675,21 @@ score d'autres animaux **à la seconde**.
 - **Apprentissage** : les enregistrements scorés (*Ajouter des fichiers…*, *Ajouter un
   dossier…*, *Ajouter l'enregistrement ouvert*), la **piste de référence** de chacun, la
   **période apprise** et les **états appris** (un état absent de la période apprise est
-  écarté). Périodes : *N h au milieu du jour + N h au milieu de la nuit* (jour = les 12 h
-  les plus riches en sommeil, d'après les états cochés « Sommeil »), *les N premières
-  heures scorées*, ou *tout le scoré*. Les heures scorées non apprises servent à mesurer
-  la concordance. *Enregistrer le modèle…* (`.psmodel`) / *Utiliser un modèle enregistré* :
-  scorer de nouveaux animaux sans réapprendre.
+  écarté). Périodes :
+  - *plages horaires choisies (chaque jour)* (défaut) : tableau *Plages horaires*, une
+    ligne par plage *de* / *à*, à l'heure de l'enregistrement, prise **chaque jour** de
+    l'enregistrement ; **+** ajoute une plage, **−** retire la plage choisie ; une plage
+    peut passer minuit (22:00 à 02:00). Défaut : 12:00–14:00 et 00:00–02:00. Choisir des
+    plages qui contiennent tous les états (par exemple le milieu de la phase claire et le
+    milieu de la phase sombre de l'espèce). L'heure de début de l'enregistrement doit être
+    connue ;
+  - *les N premières heures scorées* ;
+  - *tout le scoré*.
+
+  Les heures scorées non apprises servent à mesurer la concordance. *Enregistrer le
+  modèle…* (`.psmodel`) / *Utiliser un modèle enregistré* : scorer de nouveaux animaux sans
+  réapprendre. Chaque modèle appris est aussi gardé automatiquement : *Dernier modèle
+  appris* le recharge, même après la fermeture de la fenêtre ou de SnooPy.
 - **Animaux à scorer** : les fichiers, et le **résultat** : nouvelles pistes dans
   l'enregistrement, ou nouveau fichier `<nom>_autoscored.exp` (avec, au choix, la copie
   de la piste de référence pour comparer). Un ancien `.exp` (v1) donne toujours un
@@ -896,6 +906,18 @@ tout dans un dossier de sortie).
 dizaines d'enregistrements (`score`) en ligne de commande, avec le même code et les mêmes
 fichiers `.psmodel` que la fenêtre (un modèle se passe de l'un à l'autre). Cache des mesures,
 calcul en parallèle, résultat en nouvelles pistes ou en nouveaux `.exp`, `.csv` à la seconde.
+Exemples :
+
+```powershell
+# apprendre sur tous les animaux scorés d'un dossier, plages 12:00-14:00 et 00:00-02:00 chaque jour
+python tools\autoscore_batch.py train D:\Modeles\cohorte1.psmodel D:\Data\Cohorte1 --cache D:\Cache\autoscore
+# autres plages horaires (autant qu'on veut, séparées par des virgules)
+python tools\autoscore_batch.py train D:\Modeles\cohorte1.psmodel D:\Data\Cohorte1 `
+    --times "10:00-11:30, 16:00-17:30, 02:00-03:30" --cache D:\Cache\autoscore
+# scorer de nouveaux animaux avec ce modèle
+python tools\autoscore_batch.py score D:\Modeles\cohorte1.psmodel D:\Data\Cohorte1\rat8 D:\Data\Cohorte1\rat9
+```
+
 Guide complet (en anglais) : `docs/AUTOSCORE.md`. Pour mesurer l'accord avec le scorage
 manuel : *Analyse ▸ Comparer des scorages…* (§ 10.8) ou `tools/scoring_report.py`.
 Exemple, 6 rats ISIKOU de 24 h, chacun scoré par un modèle appris sur les 5 autres

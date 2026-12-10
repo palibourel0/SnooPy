@@ -629,11 +629,20 @@ animals **second by second**.
 
 - **Training**: the scored recordings (*Add files…*, *Add folder…*, *Add the open
   recording*), the **reference track** of each, the **trained period** and the **trained
-  states** (a state absent from the trained period is left out). Periods: *N h in the
-  middle of the day + N h in the middle of the night* (day = the 12 h richest in sleep,
-  according to the states ticked "Sleep"), *the first N scored hours*, or *all the scored
-  part*. The scored hours not used for training measure the agreement. *Save model…*
-  (`.psmodel`) / *Use a saved model*: score new animals without retraining.
+  states** (a state absent from the trained period is left out). Periods:
+  - *chosen time slots (every day)* (default): *Time slots* table, one row per slot
+    *from* / *to*, at the recording's clock, taken on **every day** of the recording;
+    **+** adds a slot, **−** removes the selected slot; a slot may cross midnight
+    (22:00 to 02:00). Default: 12:00–14:00 and 00:00–02:00. Choose slots that contain every
+    state (for example the middle of the light phase and the middle of the dark phase of
+    the species). The recording's start time must be known;
+  - *the first N scored hours*;
+  - *everything scored*.
+
+  The scored hours not used for training measure the agreement. *Save model…*
+  (`.psmodel`) / *Use a saved model*: score new animals without retraining. Every trained
+  model is also kept automatically: *Last trained model* reloads it, even after closing the
+  window or SnooPy.
 - **Animals to score**: the files, and the **result**: new tracks in the recording, or a
   new file `<name>_autoscored.exp` (optionally with a copy of the reference track, to
   compare). An old `.exp` (v1) always gives a new file. *Hypnodensity* box.
@@ -842,8 +851,19 @@ output folder).
 **Without opening SnooPy**: `tools/autoscore_batch.py` trains a model (`train`) and scores
 dozens of recordings (`score`) from the command line, with the same code and the same
 `.psmodel` files as the window (a model goes from one to the other). Feature cache,
-parallel computation, result as new tracks or new `.exp` files, per-second `.csv`. Full
-guide: `docs/AUTOSCORE.md`. To measure the agreement with the manual scoring: *Analysis ▸
+parallel computation, result as new tracks or new `.exp` files, per-second `.csv`. Examples:
+
+```powershell
+# train on every scored animal of a folder, slots 12:00-14:00 and 00:00-02:00 every day
+python tools\autoscore_batch.py train D:\Models\cohort1.psmodel D:\Data\Cohort1 --cache D:\Cache\autoscore
+# other time slots (as many as needed, separated by commas)
+python tools\autoscore_batch.py train D:\Models\cohort1.psmodel D:\Data\Cohort1 `
+    --times "10:00-11:30, 16:00-17:30, 02:00-03:30" --cache D:\Cache\autoscore
+# score new animals with that model
+python tools\autoscore_batch.py score D:\Models\cohort1.psmodel D:\Data\Cohort1\rat8 D:\Data\Cohort1\rat9
+```
+
+Full guide: `docs/AUTOSCORE.md`. To measure the agreement with the manual scoring: *Analysis ▸
 Compare scorings…* (§ 10.8) or `tools/scoring_report.py`. Example, 6 ISIKOU rats of 24 h,
 each scored by a model trained on the other 5 (2026-12-08): kappa **0.862** on the 5 s
 epochs with the convention above (0.809 with the plain majority vote).
