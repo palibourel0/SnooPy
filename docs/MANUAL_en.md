@@ -802,7 +802,16 @@ Then:
    - **Wake learnt as one state, then AW / QW by movement**: AW and QW learnt as a single
      "wake" state, then the same rule. The model no longer learns motionless wake on its
      own: some motionless paradoxical sleep is taken for quiet wake (PS 0.84 instead of
-     0.90).
+     0.90);
+   - **One wake state (AW and QW merged, no separation)**: for scorings without quiet wake.
+     The QW of the reference scoring counts as AW (QW is no longer a learnt state) and the
+     result has a single wake state, never split.
+
+   **Without a quiet wake state** among the learnt states (a single wake state scored, e.g.
+   `Wake / NREM / REM`, or names not recognised), wake is not split: both "… by movement"
+   settings become "Learnt (without movement)", with a message in the report. Recognised
+   names (case ignored): active wake `AW`, `Wake`, `W`, `EA`, `Awake`, `Active wake`; quiet
+   wake `QW`, `EC`, `Quiet wake`.
 5. **Movement** (for the AW / QW rule and the "Activity track" normalisation):
    - **Computed: VeDBA > 0.05 g, ≥ 1 s** (default): computed on the accelerometer of each
      recording, during the computation, with the default settings of *Tools ▸ Activity
@@ -1156,8 +1165,9 @@ scorer…) with a **reference** (usually the manual scoring).
   counted with those of the open recording (pooled results, then per recording). These
   files are only read.
 - **Compute**: confusion matrices, sensitivity, specificity, PPV, F1 per state, kappa.
-  **Save the report…**: Markdown report (`.md`, per second and per epoch) and a `.csv` table
-  next to it. No track is modified.
+  **Save the report…**: report per second and per epoch; choose the **type** in the save
+  dialog: *PDF* (default), *Markdown* (`.md`), *CSV table* (`.csv`), or *PDF + Markdown + CSV*
+  (all three, same name). SnooPy remembers the last type chosen. No track is modified.
 
 Same computation from the command line: `tools/scoring_report.py`.
 

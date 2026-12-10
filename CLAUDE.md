@@ -137,6 +137,10 @@ repository (and this file): anything the other PC must know goes in the code, in
   first N hours, or all. NO day guessed from sleep ("12 h richest in sleep": true for rodents
   only) and no light / dark phase setting: removed, do not bring back (`--period phases`,
   `--lights`, `--sleep` gone).
+  Quiet wake (2026-12-10, user): mode "wake" = ONE wake state (QW of the reference counted as AW,
+  QW removed from the learnt states, no separation), NOT the default (default stays "split").
+  Without an AW + QW pair among the learnt states (single wake, other names), "split" /
+  "activity" fall back to "learnt" with a message instead of failing (`job.fallback_qw`).
   Every trained model is also kept as `last-trained-model.psmodel` in the plugin cache (button
   "Last trained model"), so closing the window without saving loses nothing (2026-12-10).
 - **Micro-arousals** (plugin `snoopy/plugins/microarousal/detect.py`, Tools ▸ Micro-arousal
@@ -182,7 +186,8 @@ repository (and this file): anything the other PC must know goes in the code, in
 - **Compare scorings** (plugin `snoopy/plugins/scorecompare/`, Analysis ▸ Compare scorings; same
   computation as `tools/scoring_report.py`): reference + compared scorings; per second or per
   reference epoch (majority, tie: first state); confusion matrices, sensitivity, specificity, PPV,
-  F1, kappa; report .md + .pdf + .csv only on request (`snoopy.plugin.markdown_pdf`).
+  F1, kappa; report only on request, format chosen in the save dialog (PDF default / .md / .csv /
+  all three; 2026-12-10, user) (`snoopy.plugin.markdown_pdf`).
 - **Scoring track display**: right-click on the track in the Channels panel (shading / band /
   both, own height in px); heights saved with the view (`track_heights`). **Layouts** (.pslayout):
   channels + navigator + displayed tracks.

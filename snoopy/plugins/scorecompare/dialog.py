@@ -99,7 +99,8 @@ class ScoreCompareDialog(QDialog):
         bottom = QHBoxLayout()
         self.b_save = QPushButton(tr("Enregistrer le rapport…"))
         self.b_save.setEnabled(False)
-        self.b_save.setToolTip(tr("Rapport Markdown (.md) et PDF, à la seconde et par époque, et tableau .csv à côté."))
+        self.b_save.setToolTip(tr("Rapport à la seconde et par époque : PDF, Markdown (.md), tableau CSV, ou les trois "
+                                  "(choix du type dans la boîte d'enregistrement)."))
         self.b_save.clicked.connect(self.save)
         b_close = QPushButton(tr("Fermer"))
         b_close.clicked.connect(self.accept)
@@ -221,30 +222,60 @@ class ScoreCompareDialog(QDialog):
                          note=self._note(), ref_name=self.ref_name)
         self.view.setMarkdown(txt)
 
+    # formats du rapport : le filtre choisi dans la boîte d'enregistrement décide de ce qui est écrit
+    FORMATS = (("pdf", "PDF (*.pdf)"), ("md", "Markdown (*.md)"), ("csv", "Tableau CSV (*.csv)"),
+               ("all", "PDF + Markdown + CSV (*.pdf)"))
+
     def save(self):
         if self.cmp is None:
             return
-        from snoopy.plugin import markdown_pdf, unique_path
+        from snoopy.plugin import unique_path
         base = getattr(self.rec, "path", "") or ""
         d = os.path.dirname(base) if base else ""
-        sug = unique_path(os.path.join(d, f"{K.recording_name(self.rec)}_scoring_comparison.md"))
-        path, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer le rapport"), sug, "Markdown (*.md)")
+        st = QSettings("SnooPy", "SnooPy")
+        last = st.value("scorecompare/format", "pdf")
+        filters = [tr(f) for _k, f in self.FORMATS]
+        keys = [k for k, _f in self.FORMATS]
+        k0 = last if last in keys else "pdf"
+        ext0 = "csv" if k0 == "csv" else ("md" if k0 == "md" else "pdf")
+        sug = unique_path(os.path.join(d, f"{K.recording_name(self.rec)}_scoring_comparison.{ext0}"))
+        path, flt = QFileDialog.getSaveFileName(self, tr("Enregistrer le rapport"), sug, ";;".join(filters),
+                                                filters[keys.index(k0)])
         if not path:
             return
-        if not path.lower().endswith(".md"):
-            path += ".md"
-        md = K.markdown(self.cmp, title=tr("Concordance des scorages"), note=self._note(), ref_name=self.ref_name)
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(md)
-        csv_path = unique_path(os.path.splitext(path)[0] + ".csv")
-        with open(csv_path, "w", encoding="utf-8", newline="") as fh:
-            fh.write(K.csv_text(self.cmp))
-        done = [path, csv_path]
-        pdf_path = unique_path(os.path.splitext(path)[0] + ".pdf")
-        try:
-            markdown_pdf(md, pdf_path, title=tr("Concordance des scorages"))
-            done.append(pdf_path)
-        except Exception as e:                  # noqa: BLE001  (le .md et le .csv restent écrits)
-            done.append(f"PDF : {e}")
+        kind = keys[filters.index(flt)] if flt in filters else k0
+        st.setValue("scorecompare/format", kind)
+        done = self.write_report(path, kind)
         QMessageBox.information(self, tr("Comparer des scorages"),
                                 tr("Rapport enregistré") + " :\n" + "\n".join(done))
+
+    def write_report(self, path, kind):
+        """Écrit le rapport au format `kind` (pdf, md, csv, all : les trois, même nom) ; -> chemins écrits
+        (ou message d'erreur du PDF)."""
+        from snoopy.plugin import markdown_pdf, unique_path
+        ext = {"pdf": ".pdf", "md": ".md", "csv": ".csv", "all": ".pdf"}[kind]
+        root, e = os.path.splitext(path)
+        if e.lower() != ext:
+            root = path                                  # extension absente ou autre : on ajoute la bonne
+        path = root + ext
+        title = tr("Concordance des scorages")
+        done = []
+        if kind in ("md", "all", "pdf"):
+            md = K.markdown(self.cmp, title=title, note=self._note(), ref_name=self.ref_name)
+        if kind in ("pdf", "all"):
+            try:
+                markdown_pdf(md, path, title=title)
+                done.append(path)
+            except Exception as err:            # noqa: BLE001  (les autres formats restent écrits)
+                done.append(f"PDF : {err}")
+        if kind in ("md", "all"):
+            p = path if kind == "md" else unique_path(root + ".md")
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(md)
+            done.append(p)
+        if kind in ("csv", "all"):
+            p = path if kind == "csv" else unique_path(root + ".csv")
+            with open(p, "w", encoding="utf-8", newline="") as fh:
+                fh.write(K.csv_text(self.cmp))
+            done.append(p)
+        return done
