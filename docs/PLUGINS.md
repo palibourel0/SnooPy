@@ -268,7 +268,7 @@ Everything a plugin needs is imported from `snoopy.plugin` (and nothing else fro
 | Tracks | `State`, `Event`, `EventTrack`, `EpochTrack`, `MarkerTrack`, `new_event_track(rec, name, states)`, `new_marker_track(rec, name, states)`, `new_epoch_track(rec, name, states, epoch=30)`, `unique_track_name(rec, name)`, `save_tracks(rec)`, `save_states_preset(type, name, states)` |
 | Stages | `stage_states(labels)` (hypnogram states from "W", "N2", "R"…), `STAGE_ORDER`, `STAGE_COLORS`, `UNSCORED` |
 | Time | `wall_seconds(rec, datetime)` (wall-clock time -> s from the start), `fmt_clock(rec.start, t)`, `fmt_duration(s)` |
-| Files | `open_recording(path)` (reads another .exp / .edf), `recording_dir()` (folder of the open .exp, for exports), `unique_path(path)` (never overwrite), `write_xlsx(path, sheets)` |
+| Files | `open_recording(path)` (reads another .exp / .edf), `recording_dir()` (folder of the open .exp, for exports), `unique_path(path)` (never overwrite), `write_xlsx(path, sheets)`, `markdown_pdf(md, path, title)` (Markdown report -> A4 PDF, wide tables in landscape) |
 | Adding signals | `add_signal_group(exp, name, fs, files, channels, dtype)` (new acquisition group made of .bin files written by the plugin: .bak copy of the .exp, hypnograms extended), `exp_problems(exp)` (can signals be added?), `free_group_name(name, taken)` |
 | Channels | `channel_key(channel)`, `base_channel_names(channel)`, `acquisition_range(channel)`, `parse_unit(unit)`, `frequency_bands()`, `new_lane(ctx, spec, after, name)` |
 | GUI | `css(style)`, `ink(colour)` (adapted to the light / dark theme), `colormap(name)` |

@@ -425,6 +425,13 @@ def write_xlsx(path: str, sheets) -> None:
     _w(path, sheets)
 
 
+def markdown_pdf(md: str, path: str, title: str = "", landscape=None) -> int:
+    """Rapport Markdown -> PDF A4 (tableaux bordés ; paysage automatique si un tableau est large).
+    Renvoie le nombre de pages. Demande une QApplication (fil principal)."""
+    from .gui.mdpdf import markdown_pdf as _m
+    return _m(md, path, title, landscape)
+
+
 def exp_problems(exp_path: str) -> list[str]:
     """Raisons d'empêcher l'ajout de signaux à ce .exp (ancien format, .bin introuvables) ;
     liste vide : add_signal_group est possible."""
@@ -551,6 +558,6 @@ def __getattr__(name):
 
 __all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "tr", "css", "ink", "colormap",
            "stage_states", "wall_seconds", "fmt_clock", "fmt_duration", "parse_unit", "open_recording",
-           "recording_dir", "unique_path", "write_xlsx", "exp_problems", "free_group_name", "add_signal_group", "unique_track_name", "new_event_track",
+           "recording_dir", "unique_path", "write_xlsx", "markdown_pdf", "exp_problems", "free_group_name", "add_signal_group", "unique_track_name", "new_event_track",
            "new_marker_track", "new_epoch_track", "save_tracks", "save_states_preset", "channel_key", "new_lane",
            "base_channel_names", "acquisition_range", "frequency_bands", *_LAZY]
