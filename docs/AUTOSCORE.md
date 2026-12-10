@@ -261,7 +261,7 @@ other rules are **fixed by the model**.
 | `--times "HH:MM-HH:MM, …"` | `12:00-14:00, 00:00-02:00` | time slots learnt every day (`times` only) |
 | `--hours N` | 2 | hours learnt (`first` only) |
 | `--norm inactive\|inactive_daily\|activity\|all` | `inactive` | normalisation reference (§ 7) |
-| `--qw split\|learnt\|activity` | `split` | quiet wake separation (§ 7) |
+| `--qw split\|learnt\|activity\|wake` | `split` | quiet wake separation; `wake` = one wake state (§ 7) |
 | `--activity-smooth S` | 10 | s, for `--norm activity` |
 | `--notch 0\|50\|60` | 0 | EEG mains notch |
 | `--pulse "MIN,MAX"` | `200,700` | pulse range in bpm (rat; human: `40,180`) |
@@ -419,6 +419,13 @@ It is described in detail in the manual, § 10.4. In short:
    | `split` (default) | the 4 states learnt; then each second predicted AW or QW becomes AW if the animal moves during the whole second (VeDBA > 0.05 g, movements of at least 1 s), QW otherwise |
    | `learnt` | QW learnt like the other states, without movement |
    | `activity` | 3 states learnt (wake, SWS, PS), then the same separation |
+   | `wake` | **one wake state**: the QW of the reference scoring counts as AW (QW is removed from the learnt states), no separation; for scorings without quiet wake |
+
+   **Without a quiet wake state** among the learnt states (only one wake state scored, e.g.
+   `Wake / NREM / REM`, or wake states whose names are not recognised), `split` and
+   `activity` fall back to `learnt` with a message: wake is not split, nothing fails.
+   Recognised names (case ignored): active wake `AW`, `Wake`, `W`, `EA`, `Awake`,
+   `Active wake`; quiet wake `QW`, `EC`, `Quiet wake`.
 
    `split` and `activity` need the movement:
    - `--activity compute`: computed from the accelerometer;

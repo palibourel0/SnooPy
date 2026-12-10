@@ -207,6 +207,13 @@ def cmd_train(a):
         raise SystemExit("no scored recording")
     labels = list(dict.fromkeys(s.label.strip() for _p, _r, tk, _c in entries for s in J.track_states(tk)))
     classes = names(a.states) or labels
+    aliases = {}
+    if rules["qw"] == "wake":                            # un seul éveil : le QW du scorage compté comme AW
+        classes, aliases = J.merge_wake(classes)
+    q, fell = J.fallback_qw(rules, classes)
+    if fell:
+        rules["qw"] = q
+        say("no active wake + quiet wake pair among the learnt states: wake is not split by movement")
     times = None
     if a.period == "times":                              # plages horaires (heure de l'enregistrement)
         try:
@@ -216,7 +223,7 @@ def cmd_train(a):
     for _pass in range(2):                               # 2e passage : sans les états absents de la période
         items = []
         for p, rec, tk, cm in entries:
-            y = J.track_labels(tk, int(rec.duration // 1), classes)
+            y = J.track_labels(tk, int(rec.duration // 1), classes, aliases)
             try:
                 tw = J.times_for(rec, times) if times else None
             except ValueError as e:
@@ -407,7 +414,8 @@ def main(argv=None):
     t.add_argument("--hours", type=float, default=2.0, help="N (h) for --period first, default 2")
     t.add_argument("--norm", choices=("inactive", "inactive_daily", "activity", "all"), default="inactive",
                    help="normalisation reference (default: inactive)")
-    t.add_argument("--qw", choices=J.QW_MODES, default="split", help="quiet wake separation (default: split)")
+    t.add_argument("--qw", choices=J.QW_MODES, default="split", help="quiet wake: split (default) / learnt / activity / wake = one wake state, AW and QW merged, "
+                        "no separation")
     t.add_argument("--activity-smooth", type=float, default=10.0, help="s, for --norm activity (default 10)")
     t.add_argument("--notch", type=int, choices=(0, 50, 60), default=0, help="EEG mains notch, Hz (default: 0 = none)")
     t.add_argument("--pulse", help="pulse range (bpm), default \"200,700\" (rat); human: \"40,180\"")

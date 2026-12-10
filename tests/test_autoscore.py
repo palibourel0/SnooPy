@@ -195,8 +195,9 @@ def test_quiet_wake_from_activity_track():
     assert list(p2) == [1] * 5 + [0] * 5 + [1] * 5
     p3, _ = A.split_wake_activity(path, np.tile([1.0, 0, 0, 0], (15, 1)), act, 0, 1, 5.0, 1.0, 2.0)
     assert list(p3[2:7]) == [1] * 5 and list(p3[7:12]) == [0] * 5          # grille décalée (minuit) : [7, 12) active
-    with pytest.raises(ValueError):
-        J.Model(["AW", "SWS", "PS"], st, 0, rules, names, has_acc=False).fit([X], [np.minimum(y, 2)])
+    # sans éveil calme parmi les états : plus d'erreur, repli sans séparation (2026-12-10)
+    mm = J.Model(["AW", "SWS", "PS"], st, 0, dict(rules), names, has_acc=False).fit([X], [np.minimum(y, 2)])
+    assert J.qw_of(mm.rules) == "learnt"
     assert J.qw_of({}) == "learnt" and not J.needs_activity({"qw": "learnt"})
     assert J.qw_of(J.DEFAULT_RULES) == "split" and J.needs_activity(J.DEFAULT_RULES)
     assert J.needs_activity({"norm": "activity"}) and J.needs_activity({"qw": "activity"})
@@ -315,6 +316,15 @@ def test_batch_tool_train_and_score(tmp_path):
     n_cache = len(os.listdir(cache))
     with pytest.raises(SystemExit):                      # jamais d'écrasement sans --overwrite
         B.main(["train", model, str(data / "rat1")])
+    # un seul éveil (--qw wake) : QW compté comme AW, pas de QW dans le modèle
+    mw = str(tmp_path / "mw.psmodel")
+    B.main(["train", mw, exps[0], exps[1], "--period", "all", "--qw", "wake", "--cache", cache])
+    w = J.Model.load(mw)
+    assert w.classes == ["AW", "SWS", "PS"] and J.qw_of(w.rules) == "wake"
+    # éveil calme non appris, séparation par défaut : repli sans séparation (au lieu d'échouer)
+    mf = str(tmp_path / "mf.psmodel")
+    B.main(["train", mf, exps[0], exps[1], "--period", "all", "--states", "AW,SWS,PS", "--cache", cache])
+    assert J.qw_of(J.Model.load(mf).rules) == "learnt"
     # plages horaires (défaut du lot) : à l'heure de l'enregistrement ; plage illisible refusée
     m2 = str(tmp_path / "m2.psmodel")
     with pytest.raises(SystemExit):
@@ -377,3 +387,25 @@ def test_train_mask_time_slots():
     assert J.parse_clock("19") == 19 * 3600
     with pytest.raises(ValueError):
         J.parse_clock("25:00")
+
+
+def test_single_wake_state_and_other_names():
+    """Un seul éveil scoré, ou d'autres noms (Wake / NREM / REM) : l'apprentissage et la prédiction
+    marchent avec la séparation AW / QW par défaut (repli : pas de séparation)."""
+    rng = np.random.default_rng(0)
+    X = rng.standard_normal((600, 5))
+    y = rng.integers(0, 3, 600)
+    for cls in (["Wake", "NREM", "REM"], ["W", "SWS", "PS"], ["Éveil", "SL", "SP"]):
+        for q in ("split", "activity"):
+            m = J.Model(cls, [], 0, {**J.DEFAULT_RULES, "qw": q}, [f"f{i}" for i in range(5)], has_acc=True).fit([X], [y])
+            assert J.qw_of(m.rules) == "learnt"
+            path, conf = m.predict(X, ref=None)
+            assert len(path) == 600 and set(np.unique(path)) <= {0, 1, 2}
+    # mode « wake » : QW retiré des états appris, ses secondes comptées comme AW
+    classes, al = J.merge_wake(["AW", "QW", "SWS", "PS"])
+    assert classes == ["AW", "SWS", "PS"] and al == {"QW": "AW"}
+    assert J.merge_wake(["Wake", "NREM"]) == (["Wake", "NREM"], {})
+    t = EpochTrack("H", [State(1, "AW"), State(2, "QW"), State(3, "SWS")], epoch=1.0, rate=1.0)
+    t.values = np.array([1, 2, 3], np.int16)
+    assert list(J.track_labels(t, 3, classes, al)) == [0, 0, 1]
+    assert list(J.track_labels(t, 3, classes)) == [0, -1, 1]

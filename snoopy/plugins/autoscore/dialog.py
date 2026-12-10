@@ -633,10 +633,11 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         f.addRow("    " + tr("Lissage de l'activité"), self.act_smooth)
         self.qw = QComboBox()
         for k, lab in (("split", "Appris, puis AW / QW selon le mouvement"), ("learnt", "Appris (sans le mouvement)"),
-                       ("activity", "Éveil appris en bloc, puis AW / QW selon le mouvement")):
+                       ("activity", "Éveil appris en bloc, puis AW / QW selon le mouvement"),
+                       ("wake", "Un seul éveil (AW et QW fusionnés, sans séparation)")):
             self.qw.addItem(tr(lab), k)
         self.qw.setCurrentIndex(max(0, self.qw.findData(J.qw_of(r))))
-        self.qw.setToolTip(tr("Comment l'éveil calme (QW) est séparé de l'éveil actif (AW). « Appris, puis AW / QW selon le mouvement » (défaut) : les 4 états (AW, QW, SWS, PS) sont appris sur le scorage de référence ; ensuite, chaque seconde prédite éveil (AW ou QW) devient AW si l'animal bouge pendant toute cette seconde (VeDBA > 0,05 g pendant la seconde entière), QW sinon ; SWS et PS ne changent pas. « Appris (sans le mouvement) » : les 4 états appris, rien d'autre. « Éveil appris en bloc, puis AW / QW selon le mouvement » : AW et QW appris comme un seul état « éveil », puis la même règle. À la seconde, sans époque ; la comparaison au scorage manuel se fait sur ses époques. Fixé à l'apprentissage du modèle."))
+        self.qw.setToolTip(tr("Comment l'éveil calme (QW) est séparé de l'éveil actif (AW). « Appris, puis AW / QW selon le mouvement » (défaut) : les 4 états (AW, QW, SWS, PS) sont appris sur le scorage de référence ; ensuite, chaque seconde prédite éveil (AW ou QW) devient AW si l'animal bouge pendant toute cette seconde (VeDBA > 0,05 g pendant la seconde entière), QW sinon ; SWS et PS ne changent pas. « Appris (sans le mouvement) » : les 4 états appris, rien d'autre. « Éveil appris en bloc, puis AW / QW selon le mouvement » : AW et QW appris comme un seul état « éveil », puis la même règle. « Un seul éveil (AW et QW fusionnés, sans séparation) » : le QW du scorage de référence est compté comme AW, le résultat n'a qu'un éveil. À la seconde, sans époque ; la comparaison au scorage manuel se fait sur ses époques. Sans état d'éveil calme (un seul éveil scoré, ou noms non reconnus), l'éveil n'est jamais séparé. Fixé à l'apprentissage du modèle."))
         f.addRow(tr("Éveil calme (QW)"), self.qw)
         self.act_src = QComboBox()
         self.act_src.addItem(tr("Calculé : VeDBA > 0,05 g, ≥ 1 s"), "compute")
@@ -803,6 +804,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                    f"({tr('lissage')} {float(m.rules.get('activity_smooth_s', 10)):g} s)"
         if J.qw_of(m.rules) == "activity":
             txt += f" | QW : {tr("Éveil appris en bloc, puis AW / QW selon le mouvement")}"
+        elif J.qw_of(m.rules) == "wake":
+            txt += f" | QW : {tr("Un seul éveil (AW et QW fusionnés, sans séparation)")}"
         elif J.qw_of(m.rules) == "split":
             txt += f" | QW : {tr("Appris, puis AW / QW selon le mouvement")}"
         if i.get("kappa") is not None:
@@ -1038,6 +1041,14 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                                     tr("Ajoutez au moins un enregistrement scoré et choisissez au moins deux états."))
             self.tabs.setCurrentIndex(0)
             return None
+        aliases = {}
+        if J.qw_of(rules) == "wake":     # un seul éveil : le QW du scorage compté comme AW
+            classes, aliases = J.merge_wake(classes)
+        q, fell = J.fallback_qw(rules, classes)
+        if fell:
+            rules["qw"] = q
+            self._say(tr("Pas d'éveil actif et d'éveil calme parmi les états appris : l'éveil n'est pas séparé "
+                         "selon le mouvement"))
         dropped = []
         for _pass in range(2):           # 2e passage : sans les états absents de la période apprise
             items = []
@@ -1046,7 +1057,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                 tk = e.ref_track()
                 if tk is None:
                     continue
-                y = J.track_labels(tk, e.n_sec, classes)
+                y = J.track_labels(tk, e.n_sec, classes, aliases)
                 times = self._times_for(e)
                 if times is False:
                     return None
