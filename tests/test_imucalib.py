@@ -314,3 +314,19 @@ def test_failed_sensor_does_not_stop_the_others():
     res = C.calibrate_recording(ch[:3], ch[3:6], ch[6:], method={"acc": "dynamic", "mag": "dynamic"})
     assert "acc" in res and "gyro" in res and "mag" not in res
     assert res["info"]["failed"]["mag"] == C.FIT_FAILED
+
+
+def test_points_kept_for_graphs_gyro_and_failed_sensor():
+    """Graphes : les points des moments immobiles du gyroscope sont gardés (offset retiré :
+    centrés sur 0) ; un capteur dont l'ajustement échoue garde ses points bruts."""
+    acc, gyro, _Mg, bias = _calibration_session()
+    for meth in ("auto", "offset"):
+        res = C.calibrate_recording(acc, None, gyro, source="file", method={"gyro": meth})
+        g = res["info"]["points"]["gyro"]
+        assert len(g) >= 10
+        np.testing.assert_allclose(np.median(res["gyro"].apply(g), 0), 0, atol=0.2)
+    flat = _fake_rec(["MX", "MY", "MZ"], np.tile([[1.0, 2.0, 3.0]], (6000, 1))
+                     + np.random.default_rng(1).normal(scale=1e-3, size=(6000, 3)), 100.0, ["uT"] * 3)
+    res = C.calibrate_recording(None, flat, None, source="file")
+    assert "mag" in res["info"]["failed"] and "mag" not in res
+    assert len(res["info"]["points"]["mag"]) > 0
