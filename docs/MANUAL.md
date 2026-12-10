@@ -855,7 +855,16 @@ Ensuite :
    - **Éveil appris en bloc, puis AW / QW selon le mouvement** : AW et QW appris comme un
      seul état « éveil », puis la même règle. Le modèle n'apprend plus l'éveil immobile à
      part : du sommeil paradoxal immobile est pris pour de l'éveil calme (PS 0,84 au lieu de
-     0,90).
+     0,90) ;
+   - **Un seul éveil (AW et QW fusionnés, sans séparation)** : pour qui ne score pas
+     l'éveil calme. Le QW du scorage de référence est compté comme AW (QW n'est plus un
+     état appris) et le résultat n'a qu'un éveil, jamais séparé.
+
+   **Sans état d'éveil calme** parmi les états appris (un seul éveil scoré, par exemple
+   `Wake / NREM / REM`, ou des noms non reconnus), l'éveil n'est pas séparé : les deux
+   réglages « … selon le mouvement » deviennent « Appris (sans le mouvement) », avec un
+   message dans le rapport. Noms reconnus (sans tenir compte des majuscules) : éveil actif
+   `AW`, `Wake`, `W`, `EA`, `Awake`, `Active wake` ; éveil calme `QW`, `EC`, `Quiet wake`.
 5. **Mouvement** (pour la règle AW / QW et la normalisation « Piste d'activité ») :
    - **Calculé : VeDBA > 0,05 g, ≥ 1 s** (défaut) : calculé sur l'accéléromètre de chaque
      enregistrement, pendant le calcul, avec les réglages par défaut de *Outils ▸ Détection
@@ -1222,8 +1231,10 @@ scorage manuel).
   comptées avec celles de l'enregistrement ouvert (résultats réunis, puis par
   enregistrement). Ces fichiers sont seulement lus.
 - **Calculer** : matrices de confusion, sensibilité, spécificité, VPP, F1 par état, kappa.
-  **Enregistrer le rapport…** : rapport Markdown (`.md`, à la seconde et par époque) et
-  tableau `.csv` à côté. Aucune piste n'est modifiée.
+  **Enregistrer le rapport…** : rapport à la seconde et par époque ; choisir le **type** dans
+  la boîte d'enregistrement : *PDF* (défaut), *Markdown* (`.md`), *Tableau CSV* (`.csv`), ou
+  *PDF + Markdown + CSV* (les trois, même nom). SnooPy retient le dernier type choisi.
+  Aucune piste n'est modifiée.
 
 Même calcul en ligne de commande : `tools/scoring_report.py`.
 

@@ -87,3 +87,27 @@ def test_exp_files_of_folder(tmp_path):
         f.write_text("")
     got = [os.path.relpath(p, tmp_path).replace("\\", "/") for p in exp_files(str(tmp_path))]
     assert got == ["Rat0.exp", "a/Rat1.exp", "b/Rat2.exp"]
+
+
+def test_report_format_choice(tmp_path):
+    """Enregistrer le rapport : seulement le format choisi (PDF, Markdown, CSV), ou les trois ;
+    extension ajoutée si absente ; jamais d'écrasement des fichiers d'à côté."""
+    from types import SimpleNamespace
+    from snoopy.plugins.scorecompare.dialog import ScoreCompareDialog as D
+    man = _track("Hypnogram", [1, 1, 3, 3, 4, 4], 5.0)
+    auto = _track("Automatic hypnogram", [1] * 10 + [3] * 10 + [4] * 10, 1.0)
+    c = K.Comparison(K.ref_classes(man))
+    c.add("Rat1", _Rec([man, auto], 30.0), man, auto)
+    fake = SimpleNamespace(cmp=c, _note=lambda: "", ref_name="Hypnogram")
+    for kind, ext in (("pdf", ".pdf"), ("md", ".md"), ("csv", ".csv")):
+        d = tmp_path / kind
+        d.mkdir()
+        done = D.write_report(fake, str(d / "rep"), kind)
+        assert done == [str(d / ("rep" + ext))] and sorted(os.listdir(d)) == ["rep" + ext]
+    d = tmp_path / "all"
+    d.mkdir()
+    (d / "rep.md").write_text("old", encoding="utf-8")                  # déjà là : gardé, nouveau nom
+    done = D.write_report(fake, str(d / "rep.pdf"), "all")
+    assert len(done) == 3 and (d / "rep.pdf").read_bytes()[:4] == b"%PDF"
+    assert (d / "rep.md").read_text(encoding="utf-8") == "old" and (d / "rep.csv").is_file()
+    assert any(p.endswith(".md") and p != str(d / "rep.md") for p in done)
