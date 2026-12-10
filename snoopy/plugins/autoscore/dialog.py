@@ -20,12 +20,12 @@ import threading
 import time
 
 import numpy as np
-from PySide6.QtCore import QSettings, Qt, QThread, Signal
+from PySide6.QtCore import QSettings, Qt, QThread, QTime, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
                                QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
                                QPushButton, QRadioButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
-                               QToolButton, QVBoxLayout, QWidget, QWidgetAction)
+                               QTimeEdit, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from . import job as J
 from snoopy.core import vigilance as V
@@ -327,9 +327,11 @@ class FilesChannelsMixin:
 
 class AutoScoreDialog(FilesChannelsMixin, QDialog):
     CHAN_PPG = True
-    def __init__(self, ctx, parent=None):
+    def __init__(self, ctx, parent=None, cache_dir=None):
         super().__init__(parent)
         self.ctx, self.mw = ctx, parent
+        # copie du dernier modèle appris (retrouvée après fermeture de la fenêtre ou de SnooPy)
+        self.last_path = os.path.join(cache_dir or J.default_cache_dir(), J.LAST_MODEL)
         self.setWindowTitle(tr("Scorage automatique"))
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
         self.resize(980, 680)
@@ -399,19 +401,23 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         g.addButton(self.r_new)
         g.addButton(self.r_load)
         self.b_load = QPushButton(tr("Charger un modèle…"))
+        self.b_last = QPushButton(tr("Dernier modèle appris"))
+        self.b_last.clicked.connect(lambda: self._load_model(self.last_path))
         self.b_save = QPushButton(tr("Enregistrer le modèle…"))
         self.b_save.setEnabled(False)
-        self.b_load.clicked.connect(self._load_model)
+        self.b_load.clicked.connect(lambda: self._load_model())
         self.b_save.clicked.connect(self._save_model)
         self.r_new.toggled.connect(self._mode_changed)
         src.addWidget(self.r_new)
         src.addWidget(self.r_load)
         src.addStretch(1)
+        src.addWidget(self.b_last)
         src.addWidget(self.b_load)
         src.addWidget(self.b_save)
         v.addLayout(src)
         self.model_lab = QLabel(tr("Aucun modèle."))
         v.addWidget(self.model_lab)
+        self._update_last()
 
         self.train_box = QGroupBox(tr("Enregistrements scorés à la main"))
         tv = QVBoxLayout(self.train_box)
@@ -433,14 +439,42 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         self.hours.setDecimals(1)
         self.hours.setSuffix(" h")
         self.hours.setValue(float(self.st.value("autoscore/hours", 2.0)))
-        self.period.currentIndexChanged.connect(lambda: self.hours.setEnabled(self.period.currentData() != "all"))
-        self.hours.setEnabled(self.period.currentData() != "all")
         ph.addWidget(self.period, 1)
         ph.addWidget(QLabel("N ="))
         ph.addWidget(self.hours)
         f.addRow(tr("Période apprise"), ph)
-        hint = QLabel(tr("Jour = les 12 h les plus riches en sommeil. Les heures scorées non apprises servent à "
-                         "mesurer la concordance (kappa)."))
+        # phase claire (jour) : déduite du sommeil (rongeurs) ou heures fixes d'allumage / extinction
+        lh = QHBoxLayout()
+        self.light_mode = QComboBox()
+        self.light_mode.addItem(tr("Automatique : les 12 h les plus riches en sommeil"), "auto")
+        self.light_mode.addItem(tr("Heures fixes"), "clock")
+        self.light_mode.setCurrentIndex(max(0, self.light_mode.findData(self.st.value("autoscore/light_mode", "auto"))))
+        self.light_on, self.light_off = QTimeEdit(), QTimeEdit()
+        for w_, k, dflt in ((self.light_on, "light_on", "07:00"), (self.light_off, "light_off", "19:00")):
+            w_.setDisplayFormat("HH:mm")
+            w_.setTime(QTime.fromString(str(self.st.value(f"autoscore/{k}", dflt)), "HH:mm"))
+        self.light_on.setToolTip(tr("Allumage : début de la phase claire (heure de l'enregistrement)"))
+        self.light_off.setToolTip(tr("Extinction : début de la phase sombre (heure de l'enregistrement)"))
+        lh.addWidget(self.light_mode, 1)
+        lh.addWidget(QLabel(tr("allumage")))
+        lh.addWidget(self.light_on)
+        lh.addWidget(QLabel(tr("extinction")))
+        lh.addWidget(self.light_off)
+        f.addRow(tr("Phase claire"), lh)
+
+        def _period_state(*_):
+            per = self.period.currentData()
+            self.hours.setEnabled(per != "all")
+            self.light_mode.setEnabled(per == "phases")
+            clock = per == "phases" and self.light_mode.currentData() == "clock"
+            self.light_on.setEnabled(clock)
+            self.light_off.setEnabled(clock)
+        self.period.currentIndexChanged.connect(_period_state)
+        self.light_mode.currentIndexChanged.connect(_period_state)
+        _period_state()
+        hint = QLabel(tr("Jour = phase claire : les 12 h les plus riches en sommeil (rongeurs), ou les heures "
+                         "d'allumage / extinction choisies (toute espèce). Les heures scorées non apprises servent "
+                         "à mesurer la concordance (kappa)."))
         hint.setWordWrap(True)
         f.addRow("", hint)
         self.cls_list = QListWidget()
@@ -772,23 +806,39 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             txt += f" | QW : {tr("Appris, puis AW / QW selon le mouvement")}"
         if i.get("kappa") is not None:
             txt += f" | kappa {i['kappa']:.3f}"
-        if i.get("path"):
+        if i.get("last"):
+            txt += f"\n{tr('Dernier modèle appris')} ({i['last']}) : {tr('enregistrez-le pour le garder')}"
+        elif i.get("path"):
             txt += f"\n{i['path']}"
         self.model_lab.setText(txt)
         self.b_save.setEnabled(True)
 
-    def _load_model(self):
-        d = self.st.value("autoscore/model_dir", "") or ""
-        p, _ = QFileDialog.getOpenFileName(self, tr("Charger un modèle"), d, f"SnooPy model (*{J.MODEL_EXT})")
-        if not p:
-            return
+    def _update_last(self):
+        """Bouton « Dernier modèle appris » : actif s'il y a une copie, date en info-bulle."""
+        when = J.last_model_time(self.last_path)
+        self.b_last.setEnabled(when is not None)
+        self.b_last.setToolTip(f"{tr('Modèle du dernier apprentissage, gardé automatiquement')} ({when})" if when
+                               else tr("Aucun apprentissage encore : le modèle de chaque apprentissage est "
+                                       "gardé ici automatiquement"))
+
+    def _load_model(self, p=None):
+        last = p is not None
+        if not last:
+            d = self.st.value("autoscore/model_dir", "") or ""
+            p, _ = QFileDialog.getOpenFileName(self, tr("Charger un modèle"), d, f"SnooPy model (*{J.MODEL_EXT})")
+            if not p:
+                return
         try:
             m = J.Model.load(p)
         except Exception as ex:      # noqa: BLE001
             QMessageBox.warning(self, self.windowTitle(), f"{tr('Modèle illisible')} : {ex}")
             return
-        self.st.setValue("autoscore/model_dir", os.path.dirname(p))
-        m.info["path"] = p
+        if last:
+            m.info["path"], m.info["last"] = "", J.last_model_time(p)
+        else:
+            self.st.setValue("autoscore/model_dir", os.path.dirname(p))
+            m.info["path"] = p
+            m.info.pop("last", None)
         self.model = m
         r = m.rules
         self.strength.setValue(r["strength"])
@@ -814,6 +864,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         mr = self.model.rules
         self.model.rules = self._read_rules() | {k: mr.get(k, J.DEFAULT_RULES[k]) for k in J.FIXED_RULES} | {
             "norm": J.norm_of(mr), "qw": J.qw_of(mr)}
+        self.model.info.pop("last", None)
         self.model.save(p)
         self.st.setValue("autoscore/model_dir", os.path.dirname(p))
         self.model.info["path"] = p
@@ -828,6 +879,9 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             return
         rules = self._read_rules()
         for k, v in (("period", self.period.currentData()), ("hours", self.hours.value()),
+                     ("light_mode", self.light_mode.currentData()),
+                     ("light_on", self.light_on.time().toString("HH:mm")),
+                     ("light_off", self.light_off.time().toString("HH:mm")),
                      ("output", self.out.currentData()), ("track_name", self.track_name.text()),
                      ("density", self.conf.isChecked()), ("copy_ref", self.copy_ref.isChecked())):
             self.st.setValue(f"autoscore/{k}", v)
@@ -865,6 +919,12 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             m = model
             if spec is not None:
                 m = self._train(w, spec, rules, cache)
+                if m is not None:                 # copie gardée : retrouvée même sans « Enregistrer »
+                    try:
+                        J.save_last_model(m, self.last_path)
+                        w.log.emit(tr("Modèle gardé : bouton « Dernier modèle appris » (pensez à l'enregistrer)."))
+                    except OSError as ex:
+                        w.log.emit(f"{tr('Copie du modèle impossible')} : {ex}")
             if m is not None and not train:
                 m.rules.update({k: v for k, v in rules.items() if k not in J.FIXED_RULES})
             results = []
@@ -912,11 +972,29 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
     def _train_key(self):
         return (tuple(self.train_paths), tuple(self.entries[p].ref for p in self.train_paths),
                 tuple(self.entries[p].cmap.key() for p in self.train_paths), self.period.currentData(),
-                self.hours.value(), tuple(_checked(self.cls_list)), self.norm.currentData(), self.qw.currentData(),
-                self.act_src.currentData(), self.act_track.text().strip(), self.act_smooth.value(),
+                self.hours.value(), self._light_key(), tuple(_checked(self.cls_list)), self.norm.currentData(),
+                self.qw.currentData(), self.act_src.currentData(), self.act_track.text().strip(), self.act_smooth.value(),
                 self.notch.currentData(),
                 self.pulse_min.value(), self.pulse_max.value(),
                 self.resample_hz.value() if self.resample.isChecked() else None)
+
+    def _light_key(self):
+        if self.period.currentData() != "phases" or self.light_mode.currentData() != "clock":
+            return None
+        return (self.light_on.time().toString("HH:mm"), self.light_off.time().toString("HH:mm"))
+
+    def _light_for(self, e):
+        """Phase claire à heures fixes pour l'enregistrement `e` : (allumage, extinction, début) en s
+        depuis minuit ; None = automatique ; False = impossible (message affiché)."""
+        k = self._light_key()
+        if k is None:
+            return None
+        start = J.clock_seconds(getattr(e.rec, "start", None))
+        if start is None:
+            QMessageBox.warning(self, self.windowTitle(), f"{os.path.basename(e.path)} : "
+                                + tr("heure de début inconnue : phase claire à heures fixes impossible"))
+            return False
+        return (J.parse_clock(k[0]), J.parse_clock(k[1]), start)
 
     def _train_spec(self, rules):
         """Étiquettes (lues ici, dans le fil de l'interface : la piste de l'enregistrement ouvert
@@ -938,7 +1016,10 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                 if tk is None:
                     continue
                 y = J.track_labels(tk, e.n_sec, classes)
-                m = J.train_mask(y, self.period.currentData(), self.hours.value(), sleep)
+                light = self._light_for(e)
+                if light is False:
+                    return None
+                m = J.train_mask(y, self.period.currentData(), self.hours.value(), sleep, light=light)
                 items.append((p, e.cmap.copy(), y, m))
             if not items:
                 QMessageBox.information(self, self.windowTitle(), tr("Aucune piste de référence."))
@@ -963,7 +1044,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         first = self.entries[self.train_paths[0]].ref_track()
         states = [(s.code, s.label, s.key, s.color) for s in first.states]
         grids = {p: J.track_grid(self.entries[p].ref_track()) for p, *_ in items}   # comparaison : époques du manuel
-        return {"items": items, "classes": classes, "states": states, "default": first.default, "grids": grids,
+        return {"light": self._light_key(), "items": items, "classes": classes, "states": states, "default": first.default, "grids": grids,
                 "key": self._train_key(), "acts": acts}
 
     def _resolve_act(self, w, path, act, rules):
@@ -1019,7 +1100,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         if len(n_eeg) > 1:
             raise ValueError(tr("les enregistrements appris doivent avoir le même nombre de voies EEG"))
         w.log.emit(f"{tr('Apprentissage')} : {len(items)} {tr('enregistrement(s)')} ; {tr('états')} "
-                   f"{', '.join(classes)} ; {tr('accéléromètre')} {tr('oui') if use_acc else tr('non')}")
+                   f"{', '.join(classes)} ; {tr('accéléromètre')} {tr('oui') if use_acc else tr('non')}"
+                   + (f" ; {tr('phase claire')} {spec['light'][0]}–{spec['light'][1]}" if spec.get("light") else ""))
         Xs, ys, tests = [], [], []
         names = None
         for i, (p, cm, y, m) in enumerate(items):
@@ -1088,6 +1170,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             self.model = model
             self._trained_key = model.info.get("key")
         self._describe_model()
+        self._update_last()
         for p, pred, post in results:
             self._add_to_open(p, model, pred, post, out)
         self.prog.setValue(1000)

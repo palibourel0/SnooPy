@@ -162,13 +162,18 @@ While computing, the tool prints:
 
 The model is never overwritten: if it already exists, the tool stops. `--overwrite` replaces it.
 
-**Training period** (`--period`, `--hours N`):
+**Training period** (`--period`, `--hours N`, `--lights`):
 
 | Value | Seconds learnt | Use |
 |---|---|---|
-| `phases` (default) | N h in the middle of the day + N h in the middle of the night (day = the 12 h richest in sleep) | recordings of 24 h or more, fully scored |
+| `phases` (default) | N h in the middle of the day + N h in the middle of the night (day = the 12 h richest in sleep, or the light phase given by `--lights 07:00-19:00`) | recordings of 24 h or more, fully scored |
 | `first` | the first N scored hours | partial manual scoring, at the start |
 | `all` | everything scored | little data; no agreement measure |
+
+The day is found from sleep by default (true for rodents, not for every species). `--lights ON-OFF`
+gives it as fixed lights-on / lights-off times instead, read at the recording's clock (e.g.
+`--lights 07:00-19:00`; a light phase across midnight is allowed, e.g. `20:00-08:00`). Same option
+in the window: *Light phase* ▸ *Fixed times*.
 
 The scored hours not learnt are used to measure the agreement. A state absent from the training
 period is removed, with a message.
@@ -247,6 +252,7 @@ other rules are **fixed by the model**.
 | `--track NAME` | first scored track | reference track |
 | `--states` / `--sleep` | all / from the names | learnt states / sleep states |
 | `--period phases\|first\|all`, `--hours N` | `phases`, 2 | training period |
+| `--lights ON-OFF` | from sleep | light phase at fixed times (`phases` only), e.g. `07:00-19:00` |
 | `--norm inactive\|inactive_daily\|activity\|all` | `inactive` | normalisation reference (§ 7) |
 | `--qw split\|learnt\|activity` | `split` | quiet wake separation (§ 7) |
 | `--activity-smooth S` | 10 | s, for `--norm activity` |
@@ -482,7 +488,7 @@ J.write_result(p, model, pred, post, mode="file", copy_track="Hypnogram",
 | `A.features(rec, (eeg, emg, acc, ppg), …)` | features `(X, names)`, one row per second |
 | `J.reference(rec, rules, n)` + `J.resolve_reference(…)` | movement: `{"inactive", "active_s"}` or `None` |
 | `J.track_labels(track, n, classes)` | per-second labels of an epoch track |
-| `J.train_mask(y, mode, hours, sleep_idx)` | seconds learnt (`phases`, `first`, `all`) |
+| `J.train_mask(y, mode, hours, sleep_idx, light=None)` | seconds learnt (`phases`, `first`, `all`); `light` = (on, off, start) s since midnight |
 | `J.Model(…).fit(Xs, ys)`, `.predict(X, full=True, ref=act)` | training / prediction |
 | `J.Model.save(path)` / `J.Model.load(path)` | `.psmodel` model |
 | `J.write_result(path, model, pred, post, mode, name, copy_track, dest)` | writing the result (§ 6) |

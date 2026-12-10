@@ -63,6 +63,12 @@ def test_model_fit_save_load(tmp_path):
     p2, c2, post = m2.predict(X, full=True)
     assert post.shape == (len(X), 4) and np.allclose(post.sum(1), 1, atol=1e-5)
     assert np.array_equal(p2, pred) and np.allclose(post[np.arange(len(X)), p2], c2)
+    # copie du dernier modèle appris (cache) : écrite sans fichier temporaire restant, relue
+    last = tmp_path / "cache" / J.LAST_MODEL
+    assert J.last_model_time(str(last)) is None
+    J.save_last_model(m, str(last))
+    assert J.last_model_time(str(last)) and not (tmp_path / "cache" / (J.LAST_MODEL + ".tmp")).exists()
+    assert np.array_equal(J.Model.load(str(last)).predict(X)[0], pred)
 
 
 def test_auto_path_same_folder(tmp_path):
@@ -325,3 +331,23 @@ def test_batch_tool_train_and_score(tmp_path):
     B.main(["score", model, exps[2], "--out-dir", str(out), "--cache", cache])
     assert (out / "rat3" / "rat3_autoscored_2.exp").is_file()        # deuxième résultat : nouveau nom
     assert len(os.listdir(cache)) == n_cache + 2                     # rat3 : descripteurs + mouvement, une fois
+
+
+def test_train_mask_fixed_light_phase():
+    """Phase claire à heures fixes (toute espèce) : N h au milieu de la phase claire et de la
+    sombre, à l'heure de l'enregistrement, quel que soit le sommeil."""
+    n = 24 * 3600
+    y = np.zeros(n, np.int32)                       # aucun sommeil : l'automatique ne voit rien
+    start = 10 * 3600                               # enregistrement commencé à 10:00
+    m = J.train_mask(y, "phases", 2.0, light=(J.parse_clock("07:00"), J.parse_clock("19:00"), start))
+    assert m.sum() == 4 * 3600
+    on = np.where(m)[0]
+    # milieu de la phase claire 13:00 -> 12:00–14:00 = 2–4 h après le début ; sombre 01:00 -> 00:00–02:00 = 14–16 h
+    assert on.min() == 2 * 3600 and on.max() == 16 * 3600 - 1
+    assert m[2 * 3600:4 * 3600].all() and m[14 * 3600:16 * 3600].all()
+    # phase claire qui passe minuit (nocturne inversé : allumage 20:00, extinction 08:00)
+    m2 = J.train_mask(y, "phases", 2.0, light=(J.parse_clock("20:00"), J.parse_clock("8:00"), start))
+    assert m2[15 * 3600:17 * 3600].all() and m2[3 * 3600:5 * 3600].all()     # milieux 02:00 et 14:00
+    assert J.parse_clock("19") == 19 * 3600
+    with pytest.raises(ValueError):
+        J.parse_clock("25:00")
