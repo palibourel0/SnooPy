@@ -5,8 +5,8 @@ with the manual scoring. Only READS the data folder: everything is written into 
 Same code as Tools > Automatic scoring (plugin snoopy.plugins.autoscore), default settings:
   1. features at 1 s (common chain, 2 s spectral window); cache in <output>/cache;
   2. activity track (Tools > Activity detection, defaults: VeDBA > 0.05 g, >= 1 s);
-  3. training: 2 h in the middle of the light phase + 2 h in the middle of the dark phase of each
-     FULLY scored animal (light phase = the 12 h richest in sleep);
+  3. training: in each FULLY scored animal, chosen time slots of the recording clock, every day
+     (--times, default "12:00-14:00, 00:00-02:00");
   4. hypnogram written: fully scored animal -> model trained on the OTHER animals (transfer: honest
      comparison with the 24 h of manual scoring); other animals -> model trained on all the fully
      scored animals;
@@ -18,6 +18,7 @@ Same code as Tools > Automatic scoring (plugin snoopy.plugins.autoscore), defaul
      sensitivity / specificity per state, kappa (seconds scored by hand).
 
 Usage: python tools/autoscore_rat.py <animals folder> <output folder> [animals, e.g. 1,2,3]
+       [--times "12:00-14:00,00:00-02:00"]
 One sub-folder per animal: <n>/<n>_v2.exp, <n>/Rat<n>.exp or <n>/<n>.exp (current format).
 "Fully scored" animal: at least 95 % of the recording scored in "Hypnogram".
 """
@@ -41,13 +42,18 @@ from snoopy.core import vigilance as V  # noqa: E402
 from snoopy.io.exp import load_exp, new_epoch_track, new_event_track, save_exp, unique_path  # noqa: E402
 from snoopy.scoring.tracks import State  # noqa: E402
 
+TIMES = J.DEFAULT_TIMES
+if "--times" in sys.argv:
+    i = sys.argv.index("--times")
+    TIMES = sys.argv[i + 1]
+    del sys.argv[i:i + 2]
+TIMES = J.parse_times(TIMES)
 ROOT, OUT = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 if os.path.normcase(OUT).startswith(os.path.normcase(ROOT) + os.sep) or os.path.normcase(OUT) == os.path.normcase(ROOT):
     sys.exit("the output folder must be OUTSIDE the data folder")
 CACHE = os.path.join(OUT, "cache")
 os.makedirs(CACHE, exist_ok=True)
 CLASSES = ["AW", "QW", "SWS", "PS"]
-SLEEP = ["SWS", "PS"]
 MANUAL = "Hypnogram"
 FULL = 0.95
 rules = dict(J.DEFAULT_RULES)
@@ -91,7 +97,7 @@ for a in animals:
 SCORED = [a for a in animals if np.mean(Y[a] >= 0) >= FULL]
 say("animals:", animals, "| fully scored:", SCORED, "| partly:",
     [f"{a} ({np.mean(Y[a] >= 0):.0%})" for a in animals if a not in SCORED and np.any(Y[a] >= 0)])
-TRAIN = {a: J.train_mask(Y[a], "phases", 2.0, sleep_idx=[CLASSES.index(c) for c in SLEEP]) for a in SCORED}
+TRAIN = {a: J.train_mask(Y[a], "times", times=J.times_for(recs[a], TIMES)) for a in SCORED}
 ref_man = next(man[a] for a in animals if man[a] is not None)
 states = [(s.code, s.label, s.key, s.color) for s in ref_man.states]
 default = ref_man.default

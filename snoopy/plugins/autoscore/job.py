@@ -243,15 +243,6 @@ def track_labels(track, n, classes):
     return y
 
 
-def light_phase_start(y, sleep_idx, hour=3600):
-    """Début (s) des 12 h les plus riches en sommeil (fenêtre circulaire)."""
-    sleep = np.isin(y, list(sleep_idx)).astype(float)
-    hours = [sleep[h * hour:(h + 1) * hour].mean() for h in range(max(1, len(y) // hour))]
-    n = len(hours)
-    span = min(12, n)
-    return max(range(n), key=lambda h: sum(hours[(h + i) % n] for i in range(span))) * hour
-
-
 def clock_seconds(dt):
     """Heure d'une date (s depuis minuit, heure de l'enregistrement), ou None."""
     if dt is None:
@@ -270,37 +261,66 @@ def parse_clock(txt):
     return h * 3600 + m * 60 + sec
 
 
-def train_mask(y, mode, hours=2.0, sleep_idx=(), light=None):
+DEFAULT_TIMES = "12:00-14:00, 00:00-02:00"      # plages d'apprentissage proposées par défaut
+
+
+def parse_times(txt):
+    """« 12:00-14:00, 00:00-02:00 » -> [(« 12:00 », « 14:00 »), …] (vérifiées) ; ValueError sinon."""
+    out = []
+    for part in str(txt).replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        ab = [x.strip() for x in part.split("-")]
+        if len(ab) != 2:
+            raise ValueError(f"plage illisible : {part!r} (hh:mm-hh:mm)")
+        a, b = (parse_clock(x) for x in ab)
+        if a == b:
+            raise ValueError(f"plage vide : {part!r}")
+        out.append((ab[0], ab[1]))
+    if not out:
+        raise ValueError("aucune plage d'apprentissage")
+    return out
+
+
+def times_for(rec, times):
+    """Plages pour train_mask : ([(début, fin) en s depuis minuit], heure de début de
+    l'enregistrement). ValueError si l'heure de début est inconnue."""
+    start = clock_seconds(getattr(rec, "start", None))
+    if start is None:
+        raise ValueError("heure de début de l'enregistrement inconnue : plages horaires impossibles")
+    return [(parse_clock(a), parse_clock(b)) for a, b in times], start
+
+
+def train_mask(y, mode, hours=2.0, times=None):
     """Secondes utilisées pour l'apprentissage.
-    mode : "all" (tout le scoré), "phases" (`hours` h au milieu de la phase claire + `hours` h au
-    milieu de la phase sombre), "first" (les `hours` premières heures scorées).
-    Phase claire : `light` = (allumage, extinction, début de l'enregistrement), en secondes depuis
-    minuit (heures fixes, toute espèce) ; None = les 12 h les plus riches en sommeil (`sleep_idx`)."""
+    mode : "all" (tout le scoré), "first" (les `hours` premières heures scorées), "times" (plages
+    horaires choisies, CHAQUE JOUR de l'enregistrement : `times` = ([(début, fin) en s depuis
+    minuit], début de l'enregistrement en s depuis minuit) ; une plage peut passer minuit).
+    Décidé le 2026-12-10 (utilisateur) : plages choisies au lieu d'une phase claire / sombre (le
+    « jour = 12 h les plus riches en sommeil » ne vaut que pour les rongeurs)."""
     n = len(y)
     scored = y >= 0
     if mode == "all":
         return scored
     m = np.zeros(n, bool)
-    H = 3600
     if mode == "first":
-        idx = np.where(scored)[0][:int(hours * H)]
+        idx = np.where(scored)[0][:int(hours * 3600)]
         m[idx] = True
         return m
-    half = hours * H / 2
-    if light is None:
-        L = light_phase_start(y, sleep_idx)
-        for mid in (L + 6 * H, L + 18 * H):
-            a = int(mid - half)
-            m[np.arange(a, a + int(hours * H)) % max(n, 1)] = True
-        return m & scored
-    on, off, start = (float(x) for x in light)
+    if mode != "times":
+        raise ValueError(f"période apprise inconnue : {mode!r}")
+    if not times or not times[0]:
+        raise ValueError("aucune plage d'apprentissage")
+    wins, start = times
     D = 86400
-    dl = (off - on) % D or D                       # durée de la phase claire (extinction le lendemain : ok)
-    for mid in (on + dl / 2, off + (D - dl) / 2):  # milieu de la phase claire, de la phase sombre
-        a = int(mid - half - start) % D            # 1re occurrence après le début de l'enregistrement
-        idx = np.arange(a, a + int(hours * H))
-        idx = idx[idx < n]
-        m[idx] = True
+    for f, t in wins:
+        dur = int((float(t) - float(f)) % D) or D
+        a0 = int(float(f) - float(start)) % D - D      # la veille aussi : plage commencée avant le début
+        for a in range(a0, n, D):
+            lo, hi = max(0, a), min(n, a + dur)
+            if hi > lo:
+                m[lo:hi] = True
     return m & scored
 
 

@@ -11,8 +11,9 @@ Variants (normalisation x quiet wake):
   - qw   : "learnt" (QW learnt: 4 states) / "activity" (3 learnt states: wake / SWS / PS, then
            each wake second is AW if it contains movement (--active s, default 1 s), QW
            otherwise; --epoch: epoch of the rule, default 5 s).
-Evaluation: transfer (learnt on the OTHER animals, 2 h of day + 2 h of night each, tested on the
-24 h of the animal) and held-out hours (learnt on all). Plus the agreement of the manual AW / QW
+Evaluation: transfer (learnt on the OTHER animals, time slots of the recording clock each day,
+--times, default "12:00-14:00, 00:00-02:00", tested on the 24 h of the animal) and held-out
+hours (learnt on all). Plus the agreement of the manual AW / QW
 scoring with the activity track alone (what the rule can reach).
 
 To check on screen: a NEW recording per animal in the output folder,
@@ -24,6 +25,7 @@ manual hypnogram, the activity track (events) and the hypnogram of each variant 
 Usage: python tools/compare_autoscore.py <animals folder> <output folder>
         [animals, e.g. 1,2,3,4,5] [--norm activity (default) | inactive,activity,all] [--qw learnt,activity]
         [--sens 3] [--smooth 10] [--epoch 5] [--active 1] [--trees 400] [--no-exp]
+        [--times "12:00-14:00,00:00-02:00"]  (time slots learnt, recording clock, every day)
         [--thr 0.05] [--min-mvt 1]  (fixed VeDBA threshold in g and minimum movement duration in s;
                                      without --thr: learnt threshold, noise + --sens standard deviations)
         [--theta-delta] [--emg-ref] [--eeg-mean] [--rel-spectrum] [--flat-spectrum]   (trials: theta/delta
@@ -144,7 +146,7 @@ if os.path.normcase(OUT).startswith(os.path.normcase(ROOT) + os.sep) or os.path.
     sys.exit("the output folder must be OUTSIDE the data folder")
 os.makedirs(OUT, exist_ok=True)
 CLASSES = ["AW", "QW", "SWS", "PS"]
-SLEEP_IDX = [2, 3]
+TIMES = J.parse_times(opt("--times", J.DEFAULT_TIMES))   # plages apprises (heure de l'enregistrement)
 MANUAL = "Hypnogram"
 t_start = time.perf_counter()
 
@@ -167,9 +169,10 @@ animals = [a.strip() for a in animals if exp_of(a.strip())]
 say("animals:", animals, "| normalisations:", NORMS, "| quiet wake:", QWS)
 
 # ---------------------------------------------------------------- descripteurs (lecture seule)
-RAW, Y = {}, {}
+RAW, Y, TW = {}, {}, {}
 for a in animals:
     rec = load_exp(exp_of(a))
+    TW[a] = J.times_for(rec, TIMES)
     man = next((t for t in J.epoch_tracks(rec) if t.name == MANUAL), None)
     cp = os.path.join(OUT, f"raw_v2_{a}.npz")                 # mesures de la chaîne commune (avant normalisation)
     if os.path.isfile(cp):
@@ -189,7 +192,7 @@ for a in animals:
         ", ".join(f"{c} {np.mean(Y[a] == k):.0%}" for k, c in enumerate(CLASSES)))
 states = [(s.code, s.label, s.key, s.color) for s in next(
     t for t in J.epoch_tracks(load_exp(exp_of(animals[0]))) if t.name == MANUAL).states]
-TRAIN = {a: J.train_mask(Y[a], "phases", 2.0, sleep_idx=SLEEP_IDX) for a in animals}
+TRAIN = {a: J.train_mask(Y[a], "times", times=TW[a]) for a in animals}
 
 # ---------------------------------------------------------------- piste d'activité (lecture seule)
 EVENTS, REF, ACT_INFO = {}, {}, {}
@@ -305,7 +308,7 @@ def pooled(norm, qw, ev):
 # ---------------------------------------------------------------- rapport
 L = [f"# Automatic scoring: comparison of variants\n",
      f"Data: `{ROOT}` (read only). Animals: {', '.join(animals)}. States: {', '.join(CLASSES)}. "
-     f"Training: 2 h of day + 2 h of night per animal; random forest {TREES} trees + HMM; spectral window {WIN:g} s; "
+     f"Training: time slots {', '.join(f'{a}-{b}' for a, b in TIMES)} (recording clock, every day) per animal; random forest {TREES} trees + HMM; spectral window {WIN:g} s; "
      f"activity track: accelerometer (VeDBA, moving mean {D.VEDBA_WIN:g} s), sensitivity {SENS:g}; \"activity\" normalisation: smoothing "
      f"{SMOOTH:g} s; \"activity\" quiet wake: AW if at least {ACTIVE:g} s of movement in the epoch "
      f"of {EPOCH:g} s.\n",

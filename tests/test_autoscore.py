@@ -34,9 +34,10 @@ def test_train_mask_modes():
     n = 24 * 3600
     y = np.zeros(n, np.int32)
     y[: 12 * 3600] = 1                           # 12 premières heures : sommeil
-    m = J.train_mask(y, "phases", 2.0, sleep_idx=[1])
-    assert m.sum() == 4 * 3600
-    assert m[5 * 3600:7 * 3600].all() and m[17 * 3600:19 * 3600].all()
+    with pytest.raises(ValueError):                  # plages obligatoires : plus de jour déduit du sommeil
+        J.train_mask(y, "times", 2.0)
+    with pytest.raises(ValueError):
+        J.train_mask(y, "phases", 2.0)
     assert J.train_mask(y, "first", 1.0).sum() == 3600
     y[:100] = -1
     assert J.train_mask(y, "all").sum() == n - 100
@@ -314,6 +315,17 @@ def test_batch_tool_train_and_score(tmp_path):
     n_cache = len(os.listdir(cache))
     with pytest.raises(SystemExit):                      # jamais d'écrasement sans --overwrite
         B.main(["train", model, str(data / "rat1")])
+    # plages horaires (défaut du lot) : à l'heure de l'enregistrement ; plage illisible refusée
+    m2 = str(tmp_path / "m2.psmodel")
+    with pytest.raises(SystemExit):
+        B.main(["train", m2, str(data / "rat1"), "--times", "12:00", "--cache", cache])
+    with pytest.raises(SystemExit):                      # plus de phase claire déduite du sommeil
+        B.main(["train", m2, str(data / "rat1"), "--period", "phases", "--cache", cache])
+    st = load_exp(exps[0]).start
+    t0 = f"{st.hour:02d}:{st.minute:02d}"
+    t1 = f"{(st.hour + 1) % 24:02d}:{st.minute:02d}"
+    B.main(["train", m2, exps[0], exps[1], "--times", f"{t0}-{t1}", "--cache", cache])
+    assert J.Model.load(m2).info["n_files"] == 2
     out = tmp_path / "results"
     B.main(["score", model, exps[2], "--out-dir", str(out), "--copy-track", "Hypnogram", "--csv", "--cache", cache])
     res = out / "rat3" / "rat3_autoscored.exp"
@@ -333,21 +345,35 @@ def test_batch_tool_train_and_score(tmp_path):
     assert len(os.listdir(cache)) == n_cache + 2                     # rat3 : descripteurs + mouvement, une fois
 
 
-def test_train_mask_fixed_light_phase():
-    """Phase claire à heures fixes (toute espèce) : N h au milieu de la phase claire et de la
-    sombre, à l'heure de l'enregistrement, quel que soit le sommeil."""
-    n = 24 * 3600
-    y = np.zeros(n, np.int32)                       # aucun sommeil : l'automatique ne voit rien
+def test_train_mask_time_slots():
+    """Plages horaires choisies (toute espèce), à l'heure de l'enregistrement, chaque jour,
+    quel que soit le sommeil ; une plage peut passer minuit."""
+    n = 48 * 3600 + 1800
+    y = np.zeros(n, np.int32)
     start = 10 * 3600                               # enregistrement commencé à 10:00
-    m = J.train_mask(y, "phases", 2.0, light=(J.parse_clock("07:00"), J.parse_clock("19:00"), start))
-    assert m.sum() == 4 * 3600
-    on = np.where(m)[0]
-    # milieu de la phase claire 13:00 -> 12:00–14:00 = 2–4 h après le début ; sombre 01:00 -> 00:00–02:00 = 14–16 h
-    assert on.min() == 2 * 3600 and on.max() == 16 * 3600 - 1
-    assert m[2 * 3600:4 * 3600].all() and m[14 * 3600:16 * 3600].all()
-    # phase claire qui passe minuit (nocturne inversé : allumage 20:00, extinction 08:00)
-    m2 = J.train_mask(y, "phases", 2.0, light=(J.parse_clock("20:00"), J.parse_clock("8:00"), start))
-    assert m2[15 * 3600:17 * 3600].all() and m2[3 * 3600:5 * 3600].all()     # milieux 02:00 et 14:00
+    tw = ([(J.parse_clock("12:00"), J.parse_clock("14:00")), (J.parse_clock("00:00"), J.parse_clock("02:00"))], start)
+    m = J.train_mask(y, "times", times=tw)
+    assert m.sum() == 2 * 4 * 3600                 # 2 jours x (2 h + 2 h)
+    for d in (0, 24):
+        assert m[(d + 2) * 3600:(d + 4) * 3600].all() and m[(d + 14) * 3600:(d + 16) * 3600].all()
+    # plage à cheval sur minuit + plage déjà commencée au début de l'enregistrement (09:00-11:00)
+    m2 = J.train_mask(y[:24 * 3600], "times", times=([(J.parse_clock("23:00"), J.parse_clock("1:00")),
+                                                     (J.parse_clock("9:00"), J.parse_clock("11:00"))], start))
+    assert m2[13 * 3600:15 * 3600].all() and m2[:3600].all() and m2[23 * 3600:].all()
+    assert m2.sum() == 2 * 3600 + 3600 + 3600       # 23-01 ; 10-11 au début ; 09-10 le lendemain
+    # seules les secondes scorées
+    y2 = y.copy()
+    y2[2 * 3600:3 * 3600] = -1
+    assert J.train_mask(y2, "times", times=tw).sum() == 2 * 4 * 3600 - 3600
+    assert J.parse_times(" 12:00-14:00; 0:00-2:00 ,") == [("12:00", "14:00"), ("0:00", "2:00")]
+    for bad in ("", "12:00", "12:00-12:00", "25:00-26:00", "a-b"):
+        with pytest.raises(ValueError):
+            J.parse_times(bad)
+
+    class R:
+        start = None
+    with pytest.raises(ValueError):
+        J.times_for(R(), [("12:00", "14:00")])
     assert J.parse_clock("19") == 19 * 3600
     with pytest.raises(ValueError):
         J.parse_clock("25:00")

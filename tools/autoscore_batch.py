@@ -207,26 +207,21 @@ def cmd_train(a):
         raise SystemExit("no scored recording")
     labels = list(dict.fromkeys(s.label.strip() for _p, _r, tk, _c in entries for s in J.track_states(tk)))
     classes = names(a.states) or labels
-    sleep_labs = names(a.sleep) or [c for c in classes if c.upper() in J.SLEEP_LABELS]
-    lights = None
-    if a.lights and a.period == "phases":                # phase claire à heures fixes : « 07:00-19:00 »
+    times = None
+    if a.period == "times":                              # plages horaires (heure de l'enregistrement)
         try:
-            on, off = (J.parse_clock(x) for x in a.lights.split("-"))
+            times = J.parse_times(a.times)
         except ValueError as e:
-            raise SystemExit(f"--lights: {e} (expected e.g. 07:00-19:00)")
-        lights = (on, off)
+            raise SystemExit(f"--times: {e} (expected e.g. \"12:00-14:00,00:00-02:00\")")
     for _pass in range(2):                               # 2e passage : sans les états absents de la période
-        sleep = [classes.index(c) for c in sleep_labs if c in classes]
         items = []
         for p, rec, tk, cm in entries:
             y = J.track_labels(tk, int(rec.duration // 1), classes)
-            light = None
-            if lights:
-                start = J.clock_seconds(getattr(rec, "start", None))
-                if start is None:
-                    raise SystemExit(f"{os.path.basename(p)}: unknown start time, --lights impossible")
-                light = (*lights, start)
-            items.append((p, cm, y, J.train_mask(y, a.period, a.hours, sleep, light=light)))
+            try:
+                tw = J.times_for(rec, times) if times else None
+            except ValueError as e:
+                raise SystemExit(f"{os.path.basename(p)}: {e}")
+            items.append((p, cm, y, J.train_mask(y, a.period, a.hours, times=tw)))
         present = {int(k) for _p, _c, y, m in items for k in np.unique(y[m & (y >= 0)])}
         absent = [c for k, c in enumerate(classes) if k not in present]
         if not absent:
@@ -243,10 +238,9 @@ def cmd_train(a):
     use_ppg = all(cm.has_ppg for *_x, cm in entries)
     if len({len(cm.eeg) for *_x, cm in entries}) > 1:
         raise SystemExit("the training recordings must have the same number of EEG channels (--eeg)")
-    say(f"training: {len(items)} recording(s); states {', '.join(classes)} (sleep: "
-        f"{', '.join(c for c in sleep_labs if c in classes)}); period {a.period}"
-        f"{'' if a.period == 'all' else f' ({a.hours:g} h)'}"
-        f"{f'; light phase {a.lights}' if lights else ''}; accelerometer {'yes' if use_acc else 'no'}; "
+    say(f"training: {len(items)} recording(s); states {', '.join(classes)}; period {a.period}"
+        f"{f' ({a.hours:g} h)' if a.period == 'first' else ''}"
+        f"{'; time slots ' + ', '.join(f'{x}-{y}' for x, y in times) if times else ''}; accelerometer {'yes' if use_acc else 'no'}; "
         f"PPG {'yes' if use_ppg else 'no'}")
     cache = Cache(a.cache)
     try:
@@ -406,12 +400,11 @@ def main(argv=None):
     common(t)
     t.add_argument("--track", help="reference track (default: the first scored epoch track)")
     t.add_argument("--states", help="learnt states, e.g. \"AW,QW,SWS,PS\" (default: all those of the track)")
-    t.add_argument("--sleep", help="sleep states (to find the day), default from the names")
-    t.add_argument("--period", choices=("phases", "first", "all"), default="phases",
-                   help="training period: N h mid-day + N h mid-night / first N hours / all (default: phases)")
-    t.add_argument("--hours", type=float, default=2.0, help="N (h), default 2")
-    t.add_argument("--lights", help="light phase at fixed times, recording clock, e.g. \"07:00-19:00\" "
-                                    "(default: the 12 h richest in sleep)")
+    t.add_argument("--period", choices=("times", "first", "all"), default="times",
+                   help="training period: chosen time slots every day / first N hours / all (default: times)")
+    t.add_argument("--times", default=J.DEFAULT_TIMES,
+                   help=f"time slots learnt, recording clock, every day (default: \"{J.DEFAULT_TIMES}\")")
+    t.add_argument("--hours", type=float, default=2.0, help="N (h) for --period first, default 2")
     t.add_argument("--norm", choices=("inactive", "inactive_daily", "activity", "all"), default="inactive",
                    help="normalisation reference (default: inactive)")
     t.add_argument("--qw", choices=J.QW_MODES, default="split", help="quiet wake separation (default: split)")

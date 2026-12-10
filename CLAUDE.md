@@ -131,9 +131,12 @@ repository (and this file): anything the other PC must know goes in the code, in
   only 1 min of manual scoring: do not use it as a reference. History 2026-12-03 (OLD features):
   4 learnt states 0.812 > 3 states + Activity 0.786; manual QW holds 26–53 % of seconds with
   movement. Output: "Automatic hypnogram" + its **hypnodensity** (probabilities per state,
-  attached to the track), new files `<name>_autoscored.exp`. Training period "phases": the light
-  phase is the 12 h richest in sleep by default, or FIXED lights-on / lights-off times (2026-12-10,
-  user: "true for rodents, not for every animal"; window *Light phase*, batch `--lights 07:00-19:00`).
+  attached to the track), new files `<name>_autoscored.exp`. Training period (2026-12-10, user):
+  CHOSEN TIME SLOTS of the recording clock, as many as wanted, taken every day ("times", default
+  12:00-14:00 + 00:00-02:00; window *Time slots* table, batch `--times "HH:MM-HH:MM, …"`), or the
+  first N hours, or all. NO day guessed from sleep ("12 h richest in sleep": true for rodents
+  only) and no light / dark phase setting: removed, do not bring back (`--period phases`,
+  `--lights`, `--sleep` gone).
   Every trained model is also kept as `last-trained-model.psmodel` in the plugin cache (button
   "Last trained model"), so closing the window without saving loses nothing (2026-12-10).
 - **Micro-arousals** (plugin `snoopy/plugins/microarousal/detect.py`, Tools ▸ Micro-arousal
