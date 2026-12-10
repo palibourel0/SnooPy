@@ -47,6 +47,7 @@ class ImuCalibrationDialog(QDialog):
         self.setWindowTitle(tr("Calibration IMU (accéléromètre, magnétomètre, gyroscope)"))
         self.src_rec = ctx.rec                  # enregistrement d'où viennent les données
         self.cals = {}                          # résultats : {"acc": SensorCal, ...}
+        self.failed = {}                        # capteurs dont l'ajustement a échoué : {"mag": message}
         self.points = {}                        # {"acc": (brut (n, 3))} pour les graphes
         self.source_path = ""
 
@@ -289,6 +290,7 @@ class ImuCalibrationDialog(QDialog):
         if not cals:
             return
         self.cals = cals
+        self.failed = {}
         self.orient = C.orientation_from_specs(items)
         self.points = {}
         self.source_path = ""
@@ -467,9 +469,8 @@ class ImuCalibrationDialog(QDialog):
                                 "\n\n".join(f"{lbl.get(k, k)} : {tr(m)}" for k, m in failed.items())
                                 + ("\n\n" + tr("Les autres capteurs sont calibrés.")
                                    if any(isinstance(v, C.SensorCal) for v in res.values()) else ""))
-            if not any(isinstance(v, C.SensorCal) for v in res.values()):
-                return
         self.cals = {k: v for k, v in res.items() if isinstance(v, C.SensorCal)}
+        self.failed = dict(failed)
         had_ref = self.orient is not None
         self.orient = None                           # prise avec l'ancienne calibration : à redéfinir
         self.source_path = getattr(self.src_rec, "path", "")
@@ -495,6 +496,12 @@ class ImuCalibrationDialog(QDialog):
                           "distingue pas d'une différence de gain entre axes (offsets par axe peu fiables). Pour "
                           "une calibration complète : fichier de calibration (boîtier tourné sur ses 6 faces).")
                      + "</span>")
+        bad = [tr(lbl) for k, lbl, _p in SENSORS if k in self.failed and k in self.points]
+        if bad:
+            text += ("<br><span style='color:#f7768e'>✗ " + ", ".join(bad) + " : "
+                     + tr("non calibré ; ses points bruts sont affichés (centrés sur le milieu de leur étendue) "
+                          "pour voir les orientations couvertes et les points aberrants.")
+                     + "</span>")
         if had_ref:
             text += "<br>" + tr("Position de référence retirée (calibration recalculée) : redéfinissez-la.")
         self.msg.setText(text)
@@ -516,7 +523,16 @@ class ImuCalibrationDialog(QDialog):
     # ------------------------------------------------------------------ affichage
     def _show(self):
         names = {k: tr(lbl) for k, lbl, _p in SENSORS}
-        self.table.setRowCount(len(self.cals))
+        fail = {k: m for k, m in self.failed.items() if k not in self.cals}
+        self.table.setRowCount(len(self.cals) + len(fail))
+        for r, (k, m) in enumerate(fail.items(), len(self.cals)):
+            for c, v in enumerate([names.get(k, k), tr("Échec")] + ["—"] * 4
+                                  + [str(len(self.points.get(k, ())))]):
+                it = QTableWidgetItem(v)
+                it.setToolTip(tr(m))
+                if c == 1:
+                    it.setForeground(pg.mkColor(ink("#f7768e")))
+                self.table.setItem(r, c, it)
         for r, (k, cal) in enumerate(self.cals.items()):
             M = np.asarray(cal.matrix)
             gains = np.linalg.norm(M, axis=1)
@@ -553,56 +569,120 @@ class ImuCalibrationDialog(QDialog):
         cur = self.show_sensor.currentData()
         self.show_sensor.blockSignals(True)
         self.show_sensor.clear()
-        for k in ("acc", "mag"):
-            if k in self.cals:
+        for k in ("acc", "mag", "gyro"):
+            if k in self.cals and (k != "gyro" or len(self.points.get(k, ()))):
                 self.show_sensor.addItem(names[k], k)
+            elif k in self.failed and len(self.points.get(k, ())):
+                self.show_sensor.addItem(f"{names[k]} ({tr('brut, non calibré')})", k)
         self.show_sensor.setCurrentIndex(max(0, self.show_sensor.findData(cur)))
         self.show_sensor.blockSignals(False)
         self._plot()
         self._update_buttons()
+
+    def _view(self, k):
+        """(calibration ou None, points, points bruts centrés, rayon) du capteur `k`, ou None.
+        Capteur non calibré (ajustement impossible) : ses points bruts, centrés sur le milieu de
+        leur étendue (pas de centre de sphère connu), rayon = norme médiane."""
+        pts = self.points.get(k)
+        cal = self.cals.get(k)
+        if k == "gyro":                                            # pas de sphère : valeurs telles quelles
+            if pts is None or not len(pts):
+                return None
+            return cal, pts, pts, float(np.percentile(np.abs(pts), 99)) * 1.2 or 1.0
+        if cal is None:
+            if k not in self.failed or pts is None or not len(pts):
+                return None
+            raw = pts - (np.min(pts, axis=0) + np.max(pts, axis=0)) / 2
+            return None, pts, raw, float(np.median(np.linalg.norm(raw, axis=1))) or 1.0
+        nrm = float(cal.norm or 1.0)
+        raw = None
+        if pts is not None and len(pts):
+            raw = pts - np.asarray(cal.offset)                     # brut centré (même échelle si 1 g)
+            if k == "mag" and cal.norm:
+                raw = raw * nrm / (np.median(np.linalg.norm(raw, axis=1)) or 1)
+        return cal, pts, raw, nrm
 
     def _plot(self, *_):
         k = self.show_sensor.currentData()
         self.hist.clear()
         for p, _a, _b in self.plots:
             p.clear()
-        if k not in self.cals:
+        v = self._view(k)
+        if v is None:
             return
-        cal = self.cals[k]
-        pts = self.points.get(k)
-        posn = self.points.get(f"{k}_positions")
+        cal, pts, raw, nrm = v
+        if k == "gyro":
+            self._plot_gyro(cal, pts)
+            return
+        self.hist.setLabel("bottom", tr("norme / norme visée"))
+        self.hist.setTitle(None)
+        posn = self.points.get(f"{k}_positions") if cal is not None else None
         col = ink("#ff9e64") if k == "acc" else ink("#7aa2f7")
+        grey = (150, 150, 160, 160)
         th = np.linspace(0, 2 * np.pi, 200)
-        nrm = cal.norm or 1.0
         if pts is not None and len(pts):
-            raw_n = np.linalg.norm(pts, axis=1)
+            raw_n = np.linalg.norm(pts if cal is not None else raw, axis=1)
             raw_n = raw_n / (np.median(raw_n) or 1)                # brut : norme relative (unités quelconques)
-            cal_n = np.linalg.norm(cal.apply(pts), axis=1) / nrm
             edges = np.linspace(min(0.5, np.percentile(raw_n, 1)), max(1.5, np.percentile(raw_n, 99)), 80)
-            for v, c_ in ((raw_n, (150, 150, 160, 160)), (cal_n, col)):
-                h, e = np.histogram(v, edges)
+            series = [(raw_n, grey if cal is not None else col)]
+            if cal is not None:
+                series.append((np.linalg.norm(cal.apply(pts), axis=1) / nrm, col))
+            for v_, c_ in series:
+                h, e = np.histogram(v_, edges)
                 self.hist.plot(e, h, stepMode="center", pen=pg.mkPen(c_, width=1.5))
             self.hist.addItem(pg.InfiniteLine(1.0, angle=90, pen=pg.mkPen(ink("#9ece6a"), width=1.5)))
         for p, a, b in self.plots:
             if pts is not None and len(pts):
-                raw = pts - np.asarray(cal.offset)                 # brut centré (même échelle si 1 g)
-                if k == "mag" and cal.norm:
-                    raw = raw * cal.norm / (np.median(np.linalg.norm(raw, axis=1)) or 1)
-                w = cal.apply(pts)
                 # beaucoup de points : petits et transparents (la densité reste lisible)
                 sz = 3 if len(pts) <= 5000 else 2
                 al = 90 if len(pts) <= 5000 else 40
                 cc = pg.mkColor(col)
                 cc.setAlpha(255 if len(pts) <= 5000 else 110)
                 p.plot(raw[:, a], raw[:, b], pen=None, symbol="o", symbolSize=sz,
-                       symbolBrush=pg.mkBrush(150, 150, 160, al), symbolPen=None)
-                p.plot(w[:, a], w[:, b], pen=None, symbol="o", symbolSize=sz,
-                       symbolBrush=pg.mkBrush(cc), symbolPen=None)
+                       symbolBrush=pg.mkBrush(150, 150, 160, al) if cal is not None else pg.mkBrush(cc),
+                       symbolPen=None)
+                if cal is not None:
+                    w = cal.apply(pts)
+                    p.plot(w[:, a], w[:, b], pen=None, symbol="o", symbolSize=sz,
+                           symbolBrush=pg.mkBrush(cc), symbolPen=None)
             if posn is not None and len(posn):
                 wp = cal.apply(posn)
                 p.plot(wp[:, a], wp[:, b], pen=None, symbol="o", symbolSize=9,
                        symbolBrush=pg.mkBrush(col), symbolPen=pg.mkPen("w", width=1))
-            p.plot(cal.norm * np.cos(th), cal.norm * np.sin(th), pen=pg.mkPen(ink("#9ece6a"), width=1.5))
+            p.plot(nrm * np.cos(th), nrm * np.sin(th),
+                   pen=pg.mkPen(ink("#9ece6a"), width=1.5, style=Qt.SolidLine if cal is not None else Qt.DashLine))
+        if self.tabs.currentIndex() == 1:
+            self._plot3d()
+
+    def _plot_gyro(self, cal, pts):
+        """Gyroscope : distribution de chaque axe aux moments immobiles, brute (tirets) et
+        corrigée (trait plein, centrée sur 0 si l'offset est bon) ; projections des mêmes points."""
+        unit = (cal.unit if cal is not None else "") or ""
+        self.hist.setLabel("bottom", f"{tr('vitesse angulaire aux moments immobiles')} ({unit})" if unit
+                           else tr("vitesse angulaire aux moments immobiles"))
+        w = cal.apply(pts) if cal is not None else None
+        allv = pts if w is None else np.vstack([pts, w])
+        lo, hi = np.percentile(allv, 0.5), np.percentile(allv, 99.5)
+        pad = 0.05 * (hi - lo or 1.0)
+        edges = np.linspace(min(lo, 0) - pad, max(hi, 0) + pad, 90)
+        axc = (ink("#f7768e"), ink("#9ece6a"), ink("#7aa2f7"))
+        self.hist.setTitle(tr("X rouge · Y vert · Z bleu · tirets : brut · plein : corrigé"),
+                           size="9pt")
+        for i in range(3):
+            h, e = np.histogram(pts[:, i], edges)
+            self.hist.plot(e, h, stepMode="center", pen=pg.mkPen(axc[i], width=1.2, style=Qt.DashLine))
+            if w is not None:
+                h, e = np.histogram(w[:, i], edges)
+                self.hist.plot(e, h, stepMode="center", pen=pg.mkPen(axc[i], width=2))
+        self.hist.addItem(pg.InfiniteLine(0.0, angle=90, pen=pg.mkPen(ink("#e0af68"), width=1.5)))
+        cc = pg.mkColor(ink("#bb9af7"))
+        for p, a, b in self.plots:
+            p.plot(pts[:, a], pts[:, b], pen=None, symbol="o", symbolSize=3,
+                   symbolBrush=pg.mkBrush(150, 150, 160, 120), symbolPen=None)
+            if w is not None:
+                p.plot(w[:, a], w[:, b], pen=None, symbol="o", symbolSize=3, symbolBrush=pg.mkBrush(cc), symbolPen=None)
+            for ang in (0, 90):
+                p.addItem(pg.InfiniteLine(0.0, angle=ang, pen=pg.mkPen(ink("#e0af68"), width=1)))
         if self.tabs.currentIndex() == 1:
             self._plot3d()
 
@@ -631,13 +711,12 @@ class ImuCalibrationDialog(QDialog):
             self.gl.removeItem(it)
         self._gl_items = []
         k = self.show_sensor.currentData()
-        if k not in self.cals:
+        v = self._view(k)
+        if v is None:
             return
-        cal = self.cals[k]
-        nrm = float(cal.norm or 1.0)
-        pts = self.points.get(k)
-        posn = self.points.get(f"{k}_positions")
-        col = pg.mkColor(ink("#ff9e64") if k == "acc" else ink("#7aa2f7"))
+        cal, pts, raw, nrm = v
+        posn = self.points.get(f"{k}_positions") if cal is not None else None
+        col = pg.mkColor(ink({"acc": "#ff9e64", "gyro": "#bb9af7"}.get(k, "#7aa2f7")))
         rgba = np.array(col.getRgbF(), np.float32)
 
         def add(it):
@@ -646,13 +725,14 @@ class ImuCalibrationDialog(QDialog):
         many = pts is not None and len(pts) > 5000
         sz = 2.5 if many else 4.0
         if pts is not None and len(pts):
-            if self.show_raw3.isChecked():
-                raw = pts - np.asarray(cal.offset)                     # brut centré, même échelle que la 2D
-                if k == "mag" and cal.norm:
-                    raw = raw * nrm / (np.median(np.linalg.norm(raw, axis=1)) or 1)
-                add(gl.GLScatterPlotItem(pos=raw.astype(np.float32), size=sz, pxMode=True,
-                                         color=(0.6, 0.6, 0.65, 0.25 if many else 0.5)))
-            if self.show_cal3.isChecked():
+            if self.show_raw3.isChecked():                             # brut centré, même échelle que la 2D
+                if cal is None:                                        # non calibré : en couleur
+                    c = rgba.copy()
+                    c[3] = 0.55 if many else 1.0
+                else:
+                    c = (0.6, 0.6, 0.65, 0.25 if many else 0.5)
+                add(gl.GLScatterPlotItem(pos=raw.astype(np.float32), size=sz, pxMode=True, color=tuple(c)))
+            if cal is not None and self.show_cal3.isChecked():
                 c = rgba.copy()
                 c[3] = 0.55 if many else 1.0
                 add(gl.GLScatterPlotItem(pos=cal.apply(pts).astype(np.float32), size=sz, pxMode=True,
@@ -660,7 +740,7 @@ class ImuCalibrationDialog(QDialog):
         if posn is not None and len(posn) and self.show_cal3.isChecked():
             add(gl.GLScatterPlotItem(pos=cal.apply(posn).astype(np.float32), size=11, pxMode=True,
                                      color=(1, 1, 1, 1)))
-        if self.show_sph3.isChecked():                              # sphère visée : méridiens et parallèles
+        if self.show_sph3.isChecked() and k != "gyro":              # sphère visée : méridiens et parallèles
             g = pg.mkColor(ink("#9ece6a")).getRgbF()
             t = np.linspace(0, 2 * np.pi, 120)
             for lat in np.radians([-60, -30, 0, 30, 60]):
@@ -724,6 +804,7 @@ class ImuCalibrationDialog(QDialog):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, self.windowTitle(), f"{p}\n\n{tr(str(e))}")
             return
+        self.failed = {}
         self.points = {}
         self.source_path = p
         self.msg.setText(f"{tr('Calibration chargée')} : {p}"

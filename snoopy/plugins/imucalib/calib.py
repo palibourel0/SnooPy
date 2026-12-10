@@ -553,6 +553,13 @@ def calibrate_gyro_positions(gyro, gyro_med, acc_cal, acc_means, intervals, t, u
     return cal
 
 
+def _thin(v):
+    """Points finis, au plus PLOT_POINTS (graphes)."""
+    v = np.asarray(v, np.float64)
+    v = v[np.all(np.isfinite(v), axis=1)]
+    return v[:: max(1, -(-len(v) // PLOT_POINTS))]
+
+
 def calibrate_recording(acc=None, mag=None, gyro=None, t0=0.0, t1=None, source="data", mag_norm=1.0,
                         mag_unit="", cancel=None, progress=None, method="auto"):
     """Calibre les capteurs fournis (listes de 3 voies, ou None).
@@ -630,6 +637,7 @@ def calibrate_recording(acc=None, mag=None, gyro=None, t0=0.0, t1=None, source="
                 pts["acc"] = X
             except ValueError as e:                   # les autres capteurs sont calibrés quand même
                 info.setdefault("failed", {})["acc"] = str(e)
+                pts["acc"] = X                        # points bruts montrés quand même (graphes)
     if "mag" in stats:
         med, _sd, _t = stats["mag"]
         X = fit_points("mag", np.all(np.isfinite(med), axis=1))
@@ -639,16 +647,18 @@ def calibrate_recording(acc=None, mag=None, gyro=None, t0=0.0, t1=None, source="
             pts["mag"] = X
         except ValueError as e:
             info.setdefault("failed", {})["mag"] = str(e)
+            pts["mag"] = X                            # points bruts montrés quand même (graphes)
     info["dense"] = sorted(dense)
     for k, v in pts.items():                          # au plus PLOT_POINTS points par graphe
-        v = v[np.all(np.isfinite(v), axis=1)]
-        pts[k] = v[:: max(1, -(-len(v) // PLOT_POINTS))]
+        pts[k] = _thin(v)
     info["points"] = pts
     full_gyro = meth("gyro") != "offset"            # « offset » : offset seul même avec des positions
     if ("gyro" in stats and full_gyro and positions is not None and "acc" in out
             and len(stats["gyro"][0]) == len(stats["acc"][0])):
         iv, means, ta = positions
         out["gyro"] = calibrate_gyro_positions(gyro, stats["gyro"][0], out["acc"], means, iv, ta, gyro[0].unit)
+        gsel = np.concatenate([np.arange(a, b + 1) for a, b in iv])
+        info["points"]["gyro"] = _thin(stats["gyro"][0][gsel])       # graphes : les moments immobiles
     elif "gyro" in stats:
         med, sd, _t = stats["gyro"]
         if positions is not None and len(stats["acc"][0]) == len(med):      # offset aux positions immobiles
@@ -659,6 +669,7 @@ def calibrate_recording(acc=None, mag=None, gyro=None, t0=0.0, t1=None, source="
             sel = still
         else:                                        # sans accéléromètre : le gyroscope le plus calme
             sel = still_windows(sd, 0.3)
+        info["points"]["gyro"] = _thin(med[sel])          # graphes : les moments immobiles
         try:
             out["gyro"] = calibrate_gyro(med[sel], [c.name for c in gyro], gyro[0].unit)
         except ValueError as e:
