@@ -140,3 +140,20 @@ def test_parse_values_decimal_comma():
     assert parse_values("0,04; 0,1") == [0.04, 0.1]
     assert parse_values("2, 3, 5") == [2.0, 3.0, 5.0]
     assert parse_values("0.02 0.05") == [0.02, 0.05]
+
+
+def test_cancel_accepts_threading_event():
+    """Le scorage automatique passe son drapeau d'arrêt (threading.Event) : accepté comme une
+    fonction ; levé, le calcul s'arrête sans erreur de type."""
+    import threading
+    rec = _rec()
+    ev = threading.Event()
+    m = D.measure(rec, "acc", cancel=ev)
+    assert len(m["acc"]) > 0
+    ev.set()
+    try:
+        D.measure(rec, "acc", cancel=ev)
+    except TypeError as e:                       # l'ancien bug : 'Event' object is not callable
+        raise AssertionError(e)
+    except Exception:                            # noqa: BLE001  (arrêt demandé : n'importe quelle sortie propre)
+        pass
