@@ -18,6 +18,32 @@ from . import scorer as A
 from snoopy.io.exp import unique_track_name  # noqa: F401  (nom de piste libre)
 
 MODEL_EXT = ".psmodel"
+LAST_MODEL = "last-trained-model" + MODEL_EXT    # copie du dernier modèle appris (cache du poste)
+
+
+def default_cache_dir():
+    """Dossier de cache du plugin (même convention que PluginAPI.cache_dir)."""
+    d = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "PySleep", "cache", "plugins",
+                     "autoscore")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def save_last_model(model, path):
+    """Copie du modèle juste appris (écrite à côté puis renommée : jamais de fichier à moitié écrit)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    model.save(tmp)
+    os.replace(tmp, path)
+
+
+def last_model_time(path):
+    """Date de la copie du dernier modèle appris (« AAAA-MM-JJ hh:mm »), ou None s'il n'y en a pas."""
+    try:
+        from datetime import datetime
+        return datetime.fromtimestamp(os.path.getmtime(path)).strftime("%Y-%m-%d %H:%M")
+    except OSError:
+        return None
 MODEL_VERSION = 3          # 3 : toutes les mesures normalisées sur la référence, sans cohérence ;
 #                            2 : chaîne commune, EMG / mouvement sur tout l'enregistrement ; 1 : anciennes mesures
 #                            (2 et 1 refusés : réapprendre)
@@ -226,11 +252,30 @@ def light_phase_start(y, sleep_idx, hour=3600):
     return max(range(n), key=lambda h: sum(hours[(h + i) % n] for i in range(span))) * hour
 
 
-def train_mask(y, mode, hours=2.0, sleep_idx=()):
+def clock_seconds(dt):
+    """Heure d'une date (s depuis minuit, heure de l'enregistrement), ou None."""
+    if dt is None:
+        return None
+    return dt.hour * 3600 + dt.minute * 60 + dt.second + dt.microsecond / 1e6
+
+
+def parse_clock(txt):
+    """« 07:00 » / « 7:30 » / « 19 » -> secondes depuis minuit ; ValueError sinon."""
+    parts = str(txt).strip().split(":")
+    if not 1 <= len(parts) <= 3:
+        raise ValueError(f"heure illisible : {txt!r} (hh:mm)")
+    h, m, sec = (list(map(float, parts)) + [0, 0])[:3]
+    if not (0 <= h < 24 and 0 <= m < 60 and 0 <= sec < 60):
+        raise ValueError(f"heure illisible : {txt!r} (hh:mm)")
+    return h * 3600 + m * 60 + sec
+
+
+def train_mask(y, mode, hours=2.0, sleep_idx=(), light=None):
     """Secondes utilisées pour l'apprentissage.
     mode : "all" (tout le scoré), "phases" (`hours` h au milieu de la phase claire + `hours` h au
-    milieu de la phase sombre ; phase claire = 12 h les plus riches en sommeil), "first"
-    (les `hours` premières heures scorées)."""
+    milieu de la phase sombre), "first" (les `hours` premières heures scorées).
+    Phase claire : `light` = (allumage, extinction, début de l'enregistrement), en secondes depuis
+    minuit (heures fixes, toute espèce) ; None = les 12 h les plus riches en sommeil (`sleep_idx`)."""
     n = len(y)
     scored = y >= 0
     if mode == "all":
@@ -241,11 +286,21 @@ def train_mask(y, mode, hours=2.0, sleep_idx=()):
         idx = np.where(scored)[0][:int(hours * H)]
         m[idx] = True
         return m
-    L = light_phase_start(y, sleep_idx)
     half = hours * H / 2
-    for mid in (L + 6 * H, L + 18 * H):
-        a = int(mid - half)
-        m[np.arange(a, a + int(hours * H)) % max(n, 1)] = True
+    if light is None:
+        L = light_phase_start(y, sleep_idx)
+        for mid in (L + 6 * H, L + 18 * H):
+            a = int(mid - half)
+            m[np.arange(a, a + int(hours * H)) % max(n, 1)] = True
+        return m & scored
+    on, off, start = (float(x) for x in light)
+    D = 86400
+    dl = (off - on) % D or D                       # durée de la phase claire (extinction le lendemain : ok)
+    for mid in (on + dl / 2, off + (D - dl) / 2):  # milieu de la phase claire, de la phase sombre
+        a = int(mid - half - start) % D            # 1re occurrence après le début de l'enregistrement
+        idx = np.arange(a, a + int(hours * H))
+        idx = idx[idx < n]
+        m[idx] = True
     return m & scored
 
 

@@ -208,12 +208,25 @@ def cmd_train(a):
     labels = list(dict.fromkeys(s.label.strip() for _p, _r, tk, _c in entries for s in J.track_states(tk)))
     classes = names(a.states) or labels
     sleep_labs = names(a.sleep) or [c for c in classes if c.upper() in J.SLEEP_LABELS]
+    lights = None
+    if a.lights and a.period == "phases":                # phase claire à heures fixes : « 07:00-19:00 »
+        try:
+            on, off = (J.parse_clock(x) for x in a.lights.split("-"))
+        except ValueError as e:
+            raise SystemExit(f"--lights: {e} (expected e.g. 07:00-19:00)")
+        lights = (on, off)
     for _pass in range(2):                               # 2e passage : sans les états absents de la période
         sleep = [classes.index(c) for c in sleep_labs if c in classes]
         items = []
         for p, rec, tk, cm in entries:
             y = J.track_labels(tk, int(rec.duration // 1), classes)
-            items.append((p, cm, y, J.train_mask(y, a.period, a.hours, sleep)))
+            light = None
+            if lights:
+                start = J.clock_seconds(getattr(rec, "start", None))
+                if start is None:
+                    raise SystemExit(f"{os.path.basename(p)}: unknown start time, --lights impossible")
+                light = (*lights, start)
+            items.append((p, cm, y, J.train_mask(y, a.period, a.hours, sleep, light=light)))
         present = {int(k) for _p, _c, y, m in items for k in np.unique(y[m & (y >= 0)])}
         absent = [c for k, c in enumerate(classes) if k not in present]
         if not absent:
@@ -232,7 +245,8 @@ def cmd_train(a):
         raise SystemExit("the training recordings must have the same number of EEG channels (--eeg)")
     say(f"training: {len(items)} recording(s); states {', '.join(classes)} (sleep: "
         f"{', '.join(c for c in sleep_labs if c in classes)}); period {a.period}"
-        f"{'' if a.period == 'all' else f' ({a.hours:g} h)'}; accelerometer {'yes' if use_acc else 'no'}; "
+        f"{'' if a.period == 'all' else f' ({a.hours:g} h)'}"
+        f"{f'; light phase {a.lights}' if lights else ''}; accelerometer {'yes' if use_acc else 'no'}; "
         f"PPG {'yes' if use_ppg else 'no'}")
     cache = Cache(a.cache)
     try:
@@ -396,6 +410,8 @@ def main(argv=None):
     t.add_argument("--period", choices=("phases", "first", "all"), default="phases",
                    help="training period: N h mid-day + N h mid-night / first N hours / all (default: phases)")
     t.add_argument("--hours", type=float, default=2.0, help="N (h), default 2")
+    t.add_argument("--lights", help="light phase at fixed times, recording clock, e.g. \"07:00-19:00\" "
+                                    "(default: the 12 h richest in sleep)")
     t.add_argument("--norm", choices=("inactive", "inactive_daily", "activity", "all"), default="inactive",
                    help="normalisation reference (default: inactive)")
     t.add_argument("--qw", choices=J.QW_MODES, default="split", help="quiet wake separation (default: split)")

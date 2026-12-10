@@ -180,3 +180,25 @@ def test_plugin_dialog_filter(manager):
     d.search.setText("gps")
     assert visible() == ["gps"]
     d.reject()
+
+
+def test_autoscore_last_trained_model(ctx, tmp_path):
+    """Le dernier modèle appris est gardé dans le cache : bouton « Dernier modèle appris »."""
+    import numpy as np
+    from snoopy.plugins.autoscore import dialog as Dg, job as J
+    from test_autoscore import STATES
+    d = Dg.AutoScoreDialog(ctx, None, cache_dir=str(tmp_path))
+    assert not d.b_last.isEnabled() and d.model is None
+    names = ["f0", "f1", "dev_move_1s", "dev_emg_1s"]
+    y = np.repeat([0, 1, 2, 3], 100)
+    X = np.random.default_rng(0).normal(size=(len(y), 4)) * 0.3
+    X[:, 0] += y
+    m = J.Model(["AW", "QW", "SWS", "PS"], [(s.code, s.label, s.key, s.color) for s in STATES], 0,
+                dict(J.DEFAULT_RULES, n_trees=10, qw="learnt"), names, has_acc=True).fit([X], [y])
+    J.save_last_model(m, d.last_path)
+    d._update_last()
+    assert d.b_last.isEnabled()
+    d.b_last.click()
+    assert d.model is not None and d.model.classes == m.classes and d.r_load.isChecked()
+    assert d.model.info.get("last") and not d.model.info.get("path")
+    d.deleteLater()

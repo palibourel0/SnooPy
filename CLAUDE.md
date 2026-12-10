@@ -131,7 +131,11 @@ repository (and this file): anything the other PC must know goes in the code, in
   only 1 min of manual scoring: do not use it as a reference. History 2026-12-03 (OLD features):
   4 learnt states 0.812 > 3 states + Activity 0.786; manual QW holds 26–53 % of seconds with
   movement. Output: "Automatic hypnogram" + its **hypnodensity** (probabilities per state,
-  attached to the track), new files `<name>_autoscored.exp`.
+  attached to the track), new files `<name>_autoscored.exp`. Training period "phases": the light
+  phase is the 12 h richest in sleep by default, or FIXED lights-on / lights-off times (2026-12-10,
+  user: "true for rodents, not for every animal"; window *Light phase*, batch `--lights 07:00-19:00`).
+  Every trained model is also kept as `last-trained-model.psmodel` in the plugin cache (button
+  "Last trained model"), so closing the window without saving loses nothing (2026-12-10).
 - **Micro-arousals** (plugin `snoopy/plugins/microarousal/detect.py`, Tools ▸ Micro-arousal
   detection): tool SEPARATE from scoring, continuous (0.25 s step), learnt on each recording from
   its hypnogram; "Micro-arousal" events only (cortical arousal, with or without movement, minimum
@@ -175,7 +179,7 @@ repository (and this file): anything the other PC must know goes in the code, in
 - **Compare scorings** (plugin `snoopy/plugins/scorecompare/`, Analysis ▸ Compare scorings; same
   computation as `tools/scoring_report.py`): reference + compared scorings; per second or per
   reference epoch (majority, tie: first state); confusion matrices, sensitivity, specificity, PPV,
-  F1, kappa; report .md + .csv only on request.
+  F1, kappa; report .md + .pdf + .csv only on request (`snoopy.plugin.markdown_pdf`).
 - **Scoring track display**: right-click on the track in the Channels panel (shading / band /
   both, own height in px); heights saved with the view (`track_heights`). **Layouts** (.pslayout):
   channels + navigator + displayed tracks.

@@ -40,6 +40,6 @@ class AutoScorePlugin(Plugin):
             return
         from .dialog import AutoScoreDialog
         if self._dlg is None or not self._dlg.isVisible():
-            self._dlg = AutoScoreDialog(app.ctx, app.window)
+            self._dlg = AutoScoreDialog(app.ctx, app.window, cache_dir=app.cache_dir())
         self._dlg.show()
         self._dlg.raise_()
