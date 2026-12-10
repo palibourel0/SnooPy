@@ -852,11 +852,20 @@ class Scoring(QObject):
             return
         gone = [track] + (comp if comp and box.checkBox().isChecked() else [])
         for t in gone:
-            self.ctx.rec.tracks.remove(t)
+            if t in self.ctx.rec.tracks:
+                self.ctx.rec.tracks.remove(t)
+            self._drop_open(t)
+        gid = {id(t) for t in gone}
+        # annuler ne doit plus toucher une piste retirée
+        self.undo_stack = [u for u in self.undo_stack
+                           if (all(id(t) not in gid for t, _d in u[1]) if isinstance(u[0], str) else id(u[0]) not in gid)]
+        self.actives = [t for t in self.actives if id(t) not in gid]
         self.ctx.rec._retired = getattr(self.ctx.rec, "_retired", []) + gone
         self.ctx.rec._tracks_meta_changed = True
-        self.ctx.tracksChanged.emit()
+        # nouvelle piste active AVANT d'annoncer le changement : les panneaux ne doivent jamais
+        # chercher la piste retirée (plantage du panneau Scorage)
         self.set_active(next((t for t in self.tracks if t.kind == "Epoch"), self.tracks[0] if self.tracks else None))
+        self.ctx.tracksChanged.emit()
 
     def fill_track_menu(self, m: QMenu, parent=None):
         """Pistes : tout se règle dans le gestionnaire (renommer, durée d'époque,
@@ -1826,7 +1835,7 @@ class ScoringPanel(Panel):
             if is_read_only(t):
                 tip += "\n" + tr("Source en lecture seule : les modifications sont enregistrées dans un fichier TSV")
             self.track.setItemData(i, tip, Qt.ToolTipRole)
-        if self.sc.active is not None:
+        if self.sc.active is not None and self.sc.active in self.sc.tracks:
             self.track.setCurrentIndex(self.sc.tracks.index(self.sc.active))
         self._busy = False
         t = self.sc.active
