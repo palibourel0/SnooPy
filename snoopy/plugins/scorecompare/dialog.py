@@ -16,6 +16,15 @@ from snoopy.plugin import tr
 from . import compare as K
 
 
+
+def exp_files(folder):
+    """.exp du dossier et de ses sous-dossiers, triés (dossiers Events / Deleted ignorés)."""
+    out = []
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = sorted(x for x in dirs if x.lower() not in ("events", "deleted"))
+        out += [os.path.join(root, f) for f in sorted(files) if f.lower().endswith(".exp")]
+    return out
+
 class ScoreCompareDialog(QDialog):
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
@@ -55,9 +64,13 @@ class ScoreCompareDialog(QDialog):
         row = QHBoxLayout()
         b_add = QPushButton(tr("Ajouter des .exp…"))
         b_add.clicked.connect(self._add_files)
+        b_dir = QPushButton(tr("Ajouter un dossier…"))
+        b_dir.setToolTip(tr("Tous les .exp du dossier et de ses sous-dossiers (sauf Events)."))
+        b_dir.clicked.connect(self._add_folder)
         b_rem = QPushButton(tr("Retirer"))
         b_rem.clicked.connect(self._remove_files)
         row.addWidget(b_add)
+        row.addWidget(b_dir)
         row.addWidget(b_rem)
         lv.addLayout(row)
         b_run = QPushButton(tr("Calculer"))
@@ -86,7 +99,7 @@ class ScoreCompareDialog(QDialog):
         bottom = QHBoxLayout()
         self.b_save = QPushButton(tr("Enregistrer le rapport…"))
         self.b_save.setEnabled(False)
-        self.b_save.setToolTip(tr("Rapport Markdown (.md), à la seconde et par époque, et tableau .csv à côté."))
+        self.b_save.setToolTip(tr("Rapport Markdown (.md) et PDF, à la seconde et par époque, et tableau .csv à côté."))
         self.b_save.clicked.connect(self.save)
         b_close = QPushButton(tr("Fermer"))
         b_close.clicked.connect(self.accept)
@@ -128,13 +141,31 @@ class ScoreCompareDialog(QDialog):
     def _add_files(self):
         d = self.st.value("scorecompare/last_dir", os.path.dirname(getattr(self.rec, "path", "") or ""))
         paths, _ = QFileDialog.getOpenFileNames(self, tr("Ajouter des .exp"), d or "", "SnooPy (*.exp)")
-        for p in paths:
-            p = os.path.abspath(p)
-            if p not in self.others and p != os.path.abspath(getattr(self.rec, "path", "") or ""):
-                self.others.append(p)
-                self.files.addItem(p)
+        self._add_paths(paths)
         if paths:
             self.st.setValue("scorecompare/last_dir", os.path.dirname(paths[0]))
+
+    def _add_folder(self):
+        d = self.st.value("scorecompare/last_dir", os.path.dirname(getattr(self.rec, "path", "") or ""))
+        d = QFileDialog.getExistingDirectory(self, tr("Dossier (sous-dossiers compris)"), d or "")
+        if not d:
+            return
+        self.st.setValue("scorecompare/last_dir", d)
+        n = self._add_paths(exp_files(d))
+        if not n:
+            QMessageBox.information(self, tr("Comparer des scorages"), tr("Aucun nouveau .exp dans ce dossier."))
+
+    def _add_paths(self, paths):
+        """Ajoute les .exp pas encore listés (ni l'enregistrement ouvert) ; renvoie leur nombre."""
+        own = os.path.normcase(os.path.abspath(getattr(self.rec, "path", "") or ""))
+        n = 0
+        for p in paths:
+            p = os.path.abspath(p)
+            if p not in self.others and os.path.normcase(p) != own:
+                self.others.append(p)
+                self.files.addItem(p)
+                n += 1
+        return n
 
     def _remove_files(self):
         for it in self.files.selectedItems():
@@ -193,7 +224,7 @@ class ScoreCompareDialog(QDialog):
     def save(self):
         if self.cmp is None:
             return
-        from snoopy.plugin import unique_path
+        from snoopy.plugin import markdown_pdf, unique_path
         base = getattr(self.rec, "path", "") or ""
         d = os.path.dirname(base) if base else ""
         sug = unique_path(os.path.join(d, f"{K.recording_name(self.rec)}_scoring_comparison.md"))
@@ -202,11 +233,18 @@ class ScoreCompareDialog(QDialog):
             return
         if not path.lower().endswith(".md"):
             path += ".md"
+        md = K.markdown(self.cmp, title=tr("Concordance des scorages"), note=self._note(), ref_name=self.ref_name)
         with open(path, "w", encoding="utf-8") as fh:
-            fh.write(K.markdown(self.cmp, title=tr("Concordance des scorages"), note=self._note(),
-                                ref_name=self.ref_name))
+            fh.write(md)
         csv_path = unique_path(os.path.splitext(path)[0] + ".csv")
         with open(csv_path, "w", encoding="utf-8", newline="") as fh:
             fh.write(K.csv_text(self.cmp))
+        done = [path, csv_path]
+        pdf_path = unique_path(os.path.splitext(path)[0] + ".pdf")
+        try:
+            markdown_pdf(md, pdf_path, title=tr("Concordance des scorages"))
+            done.append(pdf_path)
+        except Exception as e:                  # noqa: BLE001  (le .md et le .csv restent écrits)
+            done.append(f"PDF : {e}")
         QMessageBox.information(self, tr("Comparer des scorages"),
-                                tr("Rapport enregistré") + f" :\n{path}\n{csv_path}")
+                                tr("Rapport enregistré") + " :\n" + "\n".join(done))

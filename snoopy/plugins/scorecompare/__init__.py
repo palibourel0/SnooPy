@@ -38,8 +38,8 @@ class ScoreComparePlugin(Plugin):
         "Ajouter des .exp…": "Add .exp files…", "Ajouter des .exp": "Add .exp files",
         "Choisir la référence et les scorages, puis Calculer.": "Choose the reference and the scorings, then Compute.",
         "Enregistrer le rapport…": "Save the report…", "Enregistrer le rapport": "Save the report",
-        "Rapport Markdown (.md), à la seconde et par époque, et tableau .csv à côté.":
-            "Markdown report (.md), per second and per epoch, and a .csv table next to it.",
+        "Rapport Markdown (.md) et PDF, à la seconde et par époque, et tableau .csv à côté.":
+            "Markdown (.md) and PDF report, per second and per epoch, and a .csv table next to it.",
         "Cocher au moins un scorage à comparer.": "Check at least one scoring to compare.",
         "pas de piste": "no track", "pistes absentes": "missing tracks",
         "Concordance des scorages": "Scoring concordance", "Rapport enregistré": "Report saved",

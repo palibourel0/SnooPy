@@ -1,5 +1,7 @@
 """Comparer des scorages : matrices de concordance, sensibilité / spécificité, vote par époque,
 états jamais scorés retirés, plusieurs enregistrements réunis, rapports."""
+import os
+
 import numpy as np
 
 from snoopy.plugins.scorecompare import compare as K
@@ -57,3 +59,31 @@ def test_pool_and_reports():
     rows = K.csv_text(c).strip().splitlines()
     assert rows[0].startswith("scoring,count,recording,state,kappa")
     assert len(rows) == 1 + 2 * 3 * 4                                            # 2 comptages x (réunis + 2) x 4 états
+
+
+def test_pdf_report(tmp_path):
+    """Le rapport est aussi écrit en PDF (Qt seul) ; tableau large : page en paysage."""
+    from PySide6.QtWidgets import QApplication
+    from snoopy.plugin import markdown_pdf
+    from snoopy.gui import mdpdf
+    QApplication.instance() or QApplication([])
+    man = _track("Manual", [1, 3, 4, 2], 5.0)
+    a1 = _track("Auto", [1] * 5 + [3] * 5 + [4] * 5 + [2] * 5, 1.0)
+    c = K.Comparison(K.ref_classes(man))
+    c.add("Rat1", _Rec([man, a1], 20.0), man, a1)
+    md = K.markdown(c, ref_name="Manual")
+    p = tmp_path / "report.pdf"
+    assert markdown_pdf(md, str(p), title="Scoring agreement") >= 1
+    assert p.read_bytes()[:5] == b"%PDF-" and p.stat().st_size > 5000
+    assert mdpdf._max_columns(md) > mdpdf.WIDE_COLUMNS                          # 4 états : 13 colonnes
+
+
+def test_exp_files_of_folder(tmp_path):
+    """Ajouter un dossier : tous les .exp, sous-dossiers compris, sauf Events / Deleted."""
+    from snoopy.plugins.scorecompare.dialog import exp_files
+    for rel in ("a/Rat1.exp", "a/Events/x.exp", "b/Rat2.exp", "b/Rat2.pysleep", "Rat0.exp", "c/Deleted/y.exp"):
+        f = tmp_path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("")
+    got = [os.path.relpath(p, tmp_path).replace("\\", "/") for p in exp_files(str(tmp_path))]
+    assert got == ["Rat0.exp", "a/Rat1.exp", "b/Rat2.exp"]
