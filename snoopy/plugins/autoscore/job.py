@@ -61,12 +61,13 @@ DEFAULT_RULES = {
     "activity_track": "Activity",   # piste d'événements de mouvement (outil Détection de l'activité)
     "activity_smooth_s": 10.0,      # s : lissage (chaque mouvement élargi d'autant de chaque côté)
     "qw": "split",         # éveil calme : "split" 4 états appris + éveil séparé par la piste d'activité /
-                           # "learnt" 4 états appris / "activity" 3 états + piste d'activité
+                           # "learnt" 4 états appris / "activity" 3 états + piste d'activité /
+                           # "wake" un seul éveil (AW et QW fusionnés), aucune séparation
     "pulse": [200.0, 700.0],   # bpm : plage du pouls attendu (voie PPG)
     "notch": 0,            # Hz : notch secteur de l'EEG (0, 50, 60)
     "resample": None,      # Hz : None = chaque voie à sa fréquence
 }
-QW_MODES = ("split", "learnt", "activity")
+QW_MODES = ("split", "learnt", "activity", "wake")
 SPLIT_MODES = ("split", "activity")         # l'éveil prédit est séparé en AW / QW par la piste d'activité
 # fixées à l'apprentissage : un modèle chargé garde les siennes
 FIXED_RULES = ("n_trees", "norm", "qw", "activity_smooth_s", "pulse", "notch", "resample")
@@ -83,7 +84,11 @@ def qw_of(rules) -> str:
     2026-12-05 : la règle « ≥ 1 s de mouvement dans l'époque de 5 s » est la convention du scorage manuel
     par époques, appliquée seulement pour la comparaison, voir to_epochs) ; le PS reste appris à part du QW ;
     « learnt » : QW appris comme les autres états, rien de plus ;
-    « activity » : modèle appris sur éveil / SWS / PS (QW fusionné avec AW), puis même séparation."""
+    « activity » : modèle appris sur éveil / SWS / PS (QW fusionné avec AW), puis même séparation ;
+    « wake » : un seul éveil, AW et QW fusionnés dans l'état d'éveil actif, AUCUNE séparation (2026-12-10,
+    utilisateur : pour qui ne score pas le QW ; pas le défaut).
+    Sans paire AW / QW parmi les états appris (un seul éveil, autres noms), « split » et « activity »
+    deviennent « learnt » à l'apprentissage (fallback_qw), au lieu d'échouer."""
     return rules.get("qw", "learnt")
 
 
@@ -147,6 +152,24 @@ def resolve_reference(ref, path, rules, progress=None, cancel=None):
         return ref
     from snoopy.io.exp import load_exp
     return reference_from_events(computed_activity(load_exp(path), progress, cancel), rules, ref["compute"])
+
+
+def merge_wake(classes):
+    """Mode « wake » : (états appris sans l'éveil calme, {LIBELLÉ QW: libellé AW}) ; inchangé sans paire."""
+    pair = wake_pair(classes)
+    if pair is None:
+        return list(classes), {}
+    aw, qw = pair
+    return [c for i, c in enumerate(classes) if i != qw], {classes[qw].strip().upper(): classes[aw]}
+
+
+def fallback_qw(rules, classes):
+    """Éveil calme réellement utilisable avec ces états : sans paire AW / QW, pas de séparation
+    par le mouvement (« learnt »). -> (mode, True si repli)."""
+    q = qw_of(rules)
+    if q in SPLIT_MODES and wake_pair(classes) is None:
+        return "learnt", True
+    return q, False
 
 
 def wake_pair(classes):
@@ -227,13 +250,17 @@ def track_states(track):
     return [s for s in track.states if s.code != track.default and s.label.strip().upper() not in ("ND", "")]
 
 
-def track_labels(track, n, classes):
+def track_labels(track, n, classes, aliases=None):
     """Étiquette de chaque seconde [k, k+1) (valeur au milieu) : indice dans `classes`
-    (libellés, sans tenir compte de la casse), -1 si non scorée ou état non appris."""
+    (libellés, sans tenir compte de la casse), -1 si non scorée ou état non appris.
+    aliases : {LIBELLÉ: état appris} (mode « wake » : QW compté comme AW, voir merge_wake)."""
     y = np.full(n, -1, np.int32)
     if track is None:
         return y
     idx = {c.upper(): i for i, c in enumerate(classes)}
+    for k, v in (aliases or {}).items():
+        if v.upper() in idx:
+            idx[k.upper()] = idx[v.upper()]
     lut = {s.code: idx.get(s.label.strip().upper(), -1) for s in track.states}
     v = np.asarray(track.values)
     j = np.floor(np.round((np.arange(n) + 0.5 - track.origin) * track.rate, 6)).astype(np.int64)
@@ -355,6 +382,10 @@ class Model:
         self.info = {}
 
     def fit(self, X_list, y_list):
+        q, fell = fallback_qw(self.rules, self.classes)
+        if fell:                                        # un seul éveil / autres noms : pas de séparation
+            self.rules["qw"] = q
+            self.info["qw_fallback"] = True
         if qw_of(self.rules) == "activity":
             pair = wake_pair(self.classes)
             if pair is None:
