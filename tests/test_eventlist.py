@@ -218,3 +218,32 @@ def test_delete_active_track_announces_valid_state(sc, monkeypatch):
     for t in list(sc.tracks):
         sc.delete_track(t)
     assert sc.tracks == [] and sc.active is None and all(seen)
+
+
+def test_delete_hypnogram_with_hypnodensity(sc, monkeypatch):
+    """Retirer un hypnogramme automatique qui a son hypnodensité : la case « Retirer aussi son
+    hypnodensité » (plantage Windows 0xc0000374 : case temporaire détruite par Python) ; cochée,
+    l'hypnodensité part avec ; décochée, elle reste."""
+    import gc
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    QApplication.instance() or QApplication([])
+    hyp = sc.tracks[0]
+
+    def pair():
+        a = EpochTrack("Automatic hypnogram", hyp.states, epoch=5.0, rate=1.0)
+        d = EpochTrack("Automatic hypnodensity", hyp.states, epoch=5.0, rate=1.0)
+        d.density = np.zeros((10, 2), np.float32)
+        sc.tracks.extend([a, d])
+        return a, d
+    for keep_checked in (True, False):
+        a, d = pair()
+
+        def fake_exec(box, keep=keep_checked):
+            gc.collect()                                     # l'ancienne case temporaire disparaissait ici
+            cb = box.checkBox()
+            assert cb is not None and cb.isChecked() and "Automatic hypnodensity" in cb.text()
+            cb.setChecked(keep)
+            return QMessageBox.Yes
+        monkeypatch.setattr(QMessageBox, "exec", fake_exec)
+        sc.delete_track(a)
+        assert a not in sc.tracks and ((d not in sc.tracks) if keep_checked else (d in sc.tracks))
