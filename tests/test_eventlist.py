@@ -194,3 +194,27 @@ def test_ctrl_key_scores_whole_window(sc):
     sc.undo()
     assert all(hyp.value_at((k + 0.5) * e) == 0 for k in range(10, 14))
     assert not sc.press("a", window=True)                           # piste d'événements : ignoré
+
+
+def test_delete_active_track_announces_valid_state(sc, monkeypatch):
+    """Supprimer la piste active (gestionnaire des pistes) : quand le changement est annoncé, la
+    piste active est déjà une piste restante (le panneau Scorage plantait en cherchant la piste
+    retirée) ; annuler ne touche plus la piste retirée."""
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    hyp, art, mk = sc.tracks
+    sc.ctx.rec.path = ""
+    seen = []
+    sc.ctx.tracksChanged.connect(lambda: seen.append(sc.active is None or sc.active in sc.tracks))
+    sc.activeChanged.connect(lambda: seen.append(sc.active is None or sc.active in sc.tracks))
+    sc._snapshot(hyp)
+    sc._snapshot_many([hyp, art])
+    assert sc.active is hyp
+    sc.delete_track(hyp)
+    assert hyp not in sc.tracks and sc.active in sc.tracks and seen and all(seen)
+    assert sc.undo_stack == []                           # étapes qui touchaient la piste retirée : enlevées
+    sc.undo()                                            # rien à annuler sur la piste retirée : pas d'erreur
+    for t in list(sc.tracks):
+        sc.delete_track(t)
+    assert sc.tracks == [] and sc.active is None and all(seen)
