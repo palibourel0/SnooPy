@@ -102,6 +102,8 @@ def measure(rec, source="acc", chans=None, progress=None, cancel=None, vedba_win
     {"acc": log10 de la VeDBA moyenne (n,) ou absent, "emg": log10 de la valeur efficace (n,)
     ou absent}. chans : ([X, Y, Z] ou None, EMG ou None), sinon trouvées d'après les noms.
     vedba_win : s, moyenne glissante centrée retirée de chaque axe."""
+    if cancel is not None and hasattr(cancel, "is_set"):     # threading.Event (fils de calcul)
+        cancel = cancel.is_set
     vedba_win = min(max(float(vedba_win), STEP), VEDBA_WIN_MAX)
     acc, emg = chans if chans is not None else find_channels(rec)
     use_acc = source in ("acc", "both") and acc is not None
