@@ -844,13 +844,17 @@ class Scoring(QObject):
                           f"{tr('À l enregistrement, ses fichiers sont rangés dans Events/Deleted (récupérables).')}",
                           QMessageBox.Yes | QMessageBox.No, parent)
         comp = density_companions(self.ctx.rec, track)
+        cb = None
         if comp:
-            box.setCheckBox(QCheckBox(tr("Retirer aussi son hypnodensité") + " : "
-                                      + ", ".join(f"« {t.name} »" for t in comp)))
-            box.checkBox().setChecked(True)
+            # case gardée en Python ET avec un parent : une case temporaire était détruite par Python
+            # pendant que Qt s'en servait (plantage Windows 0xc0000374 en retirant un hypnogramme
+            # automatique qui a son hypnodensité)
+            cb = QCheckBox(tr("Retirer aussi son hypnodensité") + " : " + ", ".join(f"« {t.name} »" for t in comp), box)
+            cb.setChecked(True)
+            box.setCheckBox(cb)
         if box.exec() != QMessageBox.Yes:
             return
-        gone = [track] + (comp if comp and box.checkBox().isChecked() else [])
+        gone = [track] + (comp if cb is not None and cb.isChecked() else [])
         for t in gone:
             if t in self.ctx.rec.tracks:
                 self.ctx.rec.tracks.remove(t)
