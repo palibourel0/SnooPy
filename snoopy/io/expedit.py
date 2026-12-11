@@ -40,13 +40,13 @@ def free_group_name(base: str, taken) -> str:
     return f"{base} {k}"
 
 
-def backup_exp(path: str) -> str:
-    """Copie du .exp avant réécriture : <nom>.exp.before_append_<date>.bak (jamais écrasée)."""
+def backup_exp(path: str, tag: str = "append") -> str:
+    """Copie du .exp avant réécriture : <nom>.exp.before_<tag>_<date>.bak (jamais écrasée)."""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    bak = f"{path}.before_append_{stamp}.bak"
+    bak = f"{path}.before_{tag}_{stamp}.bak"
     k = 2
     while os.path.exists(bak):
-        bak = f"{path}.before_append_{stamp}_{k}.bak"
+        bak = f"{path}.before_{tag}_{stamp}_{k}.bak"
         k += 1
     shutil.copy2(path, bak)
     return bak
@@ -174,3 +174,54 @@ def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype
         raise
     rec = load_exp(path)
     return rec, bak, extend_tracks_over(rec, [p for p, _t, _n in files])
+
+
+def remove_signal_files(exp_path: str, group_name: str, file_paths=None):
+    """Retire d'un .exp des fichiers .bin d'un groupe d'acquisition (file_paths=None : tout le
+    groupe). Le .exp ne les référence plus ; les .bin restent sur le disque, intacts. Un groupe
+    sans fichier est retiré ; l'enregistrement doit garder au moins un fichier. Les pistes de
+    scorage (heures absolues) ne bougent pas. Le .exp est d'abord copié
+    (<nom>.exp.before_remove_<date>.bak), puis réécrit ; en cas d'erreur il est remis en place.
+    Renvoie (enregistrement rechargé, chemin de la copie, nombre de fichiers retirés)."""
+    from .exp import groups_from_recording, load_exp, save_exp, write_exp, format_utc_offset
+    path = os.path.abspath(exp_path)
+    problems = exp_problems(path)
+    if problems:
+        raise ValueError("\n".join(problems))
+    exp_dir = os.path.dirname(path)
+    rec = load_exp(path)
+    g = next((x for x in rec.groups if x.name == group_name), None)
+    if g is None:
+        raise ValueError(f"Groupe « {group_name} » absent de l'enregistrement")
+    norm = os.path.normcase
+    if file_paths is None:
+        drop = {norm(os.path.abspath(s.path)) for s in g.segments}
+    else:
+        drop = {norm(os.path.abspath(p)) for p in file_paths}
+        mine = {norm(os.path.abspath(s.path)) for s in g.segments}
+        if not drop or not drop <= mine:
+            raise ValueError(f"Fichier absent du groupe « {group_name} »")
+    left = sum(len(x.segments) for x in rec.groups) - len(drop)
+    if left < 1:
+        raise ValueError("L'enregistrement doit garder au moins un fichier de données")
+    bak = backup_exp(path, "remove")
+    try:
+        if rec.meta.get("version", 1) < 3:
+            save_exp(rec)                               # migration v2 -> v3 (pistes dans Events/)
+        groups = groups_from_recording(rec, exp_dir)
+        for gd, grp in zip(groups, rec.groups):
+            if grp is g:
+                gd["Files"] = [f for f, s in zip(gd["Files"], grp.segments)
+                               if norm(os.path.abspath(s.path)) not in drop]
+        groups = [gd for gd in groups if gd["Files"]]
+        for gd in groups:                                # lien vers un groupe retiré : plus de lien
+            if gd.get("SyncLink") and sum(x.get("SyncLink") == gd["SyncLink"] for x in groups) < 2:
+                gd["SyncLink"] = ""
+        write_exp(path, groups, name=rec.meta.get("name", ""), videos=rec.videos, gps=getattr(rec, "gps", []),
+                  config_file=rec.meta.get("config_file", ""), utc_offset=format_utc_offset(rec.start),
+                  rec_id=rec.meta.get("id", ""))
+    except Exception:
+        shutil.copy2(bak, path)                         # .exp d'avant remis en place
+        raise
+    del rec
+    return load_exp(path), bak, len(drop)

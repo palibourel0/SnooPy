@@ -81,6 +81,7 @@ class MainWindow(QMainWindow):
         self.nav.linkRequested.connect(self.link_groups)
         self.nav.undoSyncRequested.connect(self.undo_sync)
         self.nav.videoRemoveRequested.connect(self.remove_video)
+        self.nav.binRemoveRequested.connect(self.remove_bin)
         self.ctx.sync.dialogRequested.connect(self.open_sync)
         self.setCorner(Qt.BottomLeftCorner, Qt.BottomDockWidgetArea)
         self.setCorner(Qt.BottomRightCorner, Qt.BottomDockWidgetArea)
@@ -1462,6 +1463,39 @@ class MainWindow(QMainWindow):
         self.nav._draw()
         self.ctx.sync.changed.emit()
         self.statusBar().showMessage(f"{what} {tr('retirée de l enregistrement')}", 8000)
+
+    def remove_bin(self, grp, seg=None):
+        """Retire un fichier .bin (ou tout le groupe) de l'enregistrement : le .exp ne le
+        référence plus ; le .bin n'est PAS supprimé du disque. Groupe déverrouillé seulement.
+        Copie <nom>.exp.before_remove_<date>.bak gardée ; scorage enregistré puis .exp rouvert."""
+        if not self._sync_writable() or getattr(grp, "locked", True):
+            return
+        rec = self.ctx.rec
+        what = (f"{tr('le fichier')} « {os.path.basename(seg.path)} »" if seg is not None
+                else f"{tr('le groupe')} « {grp.name} » ({len(grp.segments)} {tr('fichier(s)')})")
+        if QMessageBox.question(self, tr("Retirer"),
+                                f"{tr('Retirer')} {what} {tr('de l enregistrement ?')}\n\n"
+                                + tr("Le .exp ne le référencera plus ; le fichier .bin reste sur le disque, "
+                                     "intact (Fichier > Importer des signaux > Ajouter des fichiers .bin à un .exp pour le remettre). "
+                                     "Une copie de l'ancien .exp est gardée (.bak)."),
+                                QMessageBox.Yes | QMessageBox.Cancel) != QMessageBox.Yes:
+            return
+        if not self._maybe_save_scoring():
+            return
+        self.save_view()
+        from ..io.expedit import remove_signal_files
+        try:
+            _r, bak, n = remove_signal_files(rec.path, grp.name, None if seg is None else [seg.path])
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, tr("Retirer"), str(e))
+            return
+        del _r
+        for t in rec.tracks:                             # déjà enregistré : ne rien redemander
+            t.dirty = False
+        rec._tracks_meta_changed = False
+        self.open_file(rec.path, save_current=False)
+        self.statusBar().showMessage(f"{what} {tr('retiré de l enregistrement')} · {tr('copie')} "
+                                     f"{os.path.basename(bak)}", 10000)
 
     def open_sync(self):
         """Outils ▸ Synchronisation (non modale : on continue à marquer pendant qu'elle est ouverte)."""

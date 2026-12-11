@@ -297,6 +297,7 @@ class Navigator(QWidget):
     linkRequested = Signal(object, object, bool)     # groupe, autre groupe, lier (sinon délier)
     undoSyncRequested = Signal()                     # annuler le dernier recalage (historique)
     videoRemoveRequested = Signal(object, object)    # caméra, fichier vidéo (None = toute la caméra)
+    binRemoveRequested = Signal(object, object)      # groupe, segment .bin (None = tout le groupe)
 
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
@@ -676,6 +677,17 @@ class Navigator(QWidget):
                             lambda: self.videoRemoveRequested.emit(target, one))
             m.addAction(f"✕ {tr('Retirer la caméra')} {target.name} ({len(files)} {tr('vidéo(s)')})…",
                         lambda: self.videoRemoveRequested.emit(target, None))
+        # groupe déverrouillé : on peut retirer un fichier .bin (ou le groupe) de l'enregistrement
+        if not is_video and not locked and self.ctx.rec is not None:
+            n_all = sum(len(g.segments) for g in self.ctx.rec.groups)
+            m.addSeparator()
+            if one is not None:
+                a = m.addAction(f"✕ {tr('Retirer le fichier')} {os.path.basename(one.path)[:40]}…",
+                                lambda: self.binRemoveRequested.emit(target, one))
+                a.setEnabled(n_all > 1)
+            a = m.addAction(f"✕ {tr('Retirer le groupe')} {target.name} ({len(files)} {tr('fichier(s)')})…",
+                            lambda: self.binRemoveRequested.emit(target, None))
+            a.setEnabled(n_all > len(files))
 
     # ------------------------------------------------------------------ échelle (colonne de droite)
     def _scale_width(self, on, width=78):
