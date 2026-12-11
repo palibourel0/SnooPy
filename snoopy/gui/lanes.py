@@ -9,7 +9,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QMenu
 
 from ..core.derived import spec_label
-from .display import OVERLAY_COLORS, Lane, Trace
+from .display import Lane, Trace, overlay_colors
 from .i18n import tr
 
 DERIVED_COLOR = "#ff9e64"
@@ -34,10 +34,8 @@ def combine(ctx, lanes, op):
 
 
 def overlay(ctx, lanes):
-    traces = []
-    for l in lanes:
-        for t in l.traces:
-            traces.append(Trace(t.channel, t.spec, OVERLAY_COLORS[len(traces) % len(OVERLAY_COLORS)]))
+    src = [t for l in lanes for t in l.traces]
+    traces = [Trace(t.channel, t.spec, c) for t, c in zip(src, overlay_colors(t.name for t in src))]
     lane = Lane(traces, " + ".join(l.name for l in lanes), user=True)
     ctx.insert_lane(lane, after=max(lanes, key=ctx.lanes.index))
     ctx.set_selected([lane])
@@ -77,7 +75,7 @@ def duplicate(ctx, lanes):
 def default_color(ctx, lane, i=0):
     """Couleur automatique d'une trace : groupe d'acquisition d'origine, ou palette des superpositions."""
     if len(lane.traces) > 1:
-        return OVERLAY_COLORS[i % len(OVERLAY_COLORS)]
+        return overlay_colors(t.name for t in lane.traces)[i]
     from .display import spec_color
     return spec_color(lane.traces[i].spec, ctx.factory, ctx.rec)
 

@@ -271,7 +271,7 @@ Everything a plugin needs is imported from `snoopy.plugin` (and nothing else fro
 | Files | `open_recording(path)` (reads another .exp / .edf), `recording_dir()` (folder of the open .exp, for exports), `unique_path(path)` (never overwrite), `write_xlsx(path, sheets)`, `markdown_pdf(md, path, title)` (Markdown report -> A4 PDF, wide tables in landscape) |
 | Adding signals | `add_signal_group(exp, name, fs, files, channels, dtype)` (new acquisition group made of .bin files written by the plugin: .bak copy of the .exp, hypnograms extended), `exp_problems(exp)` (can signals be added?), `free_group_name(name, taken)` |
 | Channels | `channel_key(channel)`, `base_channel_names(channel)`, `acquisition_range(channel)`, `parse_unit(unit)`, `frequency_bands()`, `new_lane(ctx, spec, after, name)` |
-| GUI | `css(style)`, `ink(colour)` (adapted to the light / dark theme), `colormap(name)` |
+| GUI | `css(style)`, `ink(colour)` (adapted to the light / dark theme), `axis_colors()` (X, Y, Z colours used everywhere in SnooPy: red, green, blue), `colormap(name)` |
 
 A SnooPy test (`tests/test_plugin_api.py`) checks that the built-in plugins (except the "core"
 ones) import nothing else: these names do not change without changing `API_VERSION`.

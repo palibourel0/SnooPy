@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
 
 from . import calib as C
 from snoopy.plugin import tr
-from snoopy.plugin import css, ink
+from snoopy.plugin import axis_colors, css, ink
 
 SENSORS = (("acc", "Accéléromètre", r"acc"), ("mag", "Magnétomètre", r"mag"), ("gyro", "Gyroscope", r"gyr"))
 LOW_COVERAGE = 0.4                  # en dessous : offsets par axe peu fiables (avertissement)
@@ -665,7 +665,7 @@ class ImuCalibrationDialog(QDialog):
         lo, hi = np.percentile(allv, 0.5), np.percentile(allv, 99.5)
         pad = 0.05 * (hi - lo or 1.0)
         edges = np.linspace(min(lo, 0) - pad, max(hi, 0) + pad, 90)
-        axc = (ink("#f7768e"), ink("#9ece6a"), ink("#7aa2f7"))
+        axc = tuple(ink(axis_colors()[a]) for a in "xyz")      # X rouge, Y vert, Z bleu (partout)
         self.hist.setTitle(tr("X rouge · Y vert · Z bleu · tirets : brut · plein : corrigé"),
                            size="9pt")
         for i in range(3):
@@ -751,7 +751,7 @@ class ImuCalibrationDialog(QDialog):
                 pos = np.c_[np.cos(t) * np.cos(lon), np.cos(t) * np.sin(lon), np.sin(t)] * nrm
                 add(gl.GLLinePlotItem(pos=pos.astype(np.float32), color=(*g[:3], 0.45), width=1, antialias=True))
         # axes X (rouge), Y (vert), Z (bleu), un peu plus longs que la sphère, avec leur nom
-        for i, c in enumerate(((1, .35, .35, 1), (.4, .9, .4, 1), (.45, .6, 1, 1))):
+        for i, c in enumerate((*pg.mkColor(axis_colors()[a]).getRgbF()[:3], 1.0) for a in "xyz"):
             e = np.zeros((2, 3), np.float32)
             e[1, i] = 1.3 * nrm
             add(gl.GLLinePlotItem(pos=e, color=c, width=2, antialias=True))
