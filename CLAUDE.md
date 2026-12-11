@@ -211,7 +211,11 @@ repository (and this file): anything the other PC must know goes in the code, in
 - **Appending .bin to an existing .exp** (plugin `snoopy/plugins/phynitty/appendbin.py`): start
   time from the name, duration from the size; continuation of a group or NEW group (another
   simultaneous logger); .bin never touched; copy `<name>.exp.before_append_<date>.bak` before
-  rewriting; hypnograms extended (empty .H) over uncovered ranges.
+  rewriting; hypnograms extended (empty .H) over uncovered ranges. **Removing** (2026-12-11,
+  user): navigator, UNLOCKED group ▸ right-click ▸ Remove the file / Remove the group
+  (`io.expedit.remove_signal_files`): the .exp no longer lists it, the .bin stays on disk
+  untouched; copy `<name>.exp.before_remove_<date>.bak`; scoring saved first, tracks unchanged
+  (absolute times); at least one file must remain.
 - **TDR import** (EXTERNAL plugin since 2026-12-08: repository snoopy.plugin, folder `tdr/`; API
   only, `add_signal_group`): CSV CONVERTED once to float32 `.bin` in `Bin/` of the .exp; NEW group
   "Time-depth recorder" placed by the CSV time (time zone selectable, **UTC 0 default**, from the
