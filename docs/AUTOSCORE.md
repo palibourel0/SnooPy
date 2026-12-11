@@ -166,7 +166,7 @@ While computing, the tool prints:
 
 The model is never overwritten: if it already exists, the tool stops. `--overwrite` replaces it.
 
-**Training period** (`--period`, `--times`, `--hours N`):
+**Training period** (`--period`, `--times`, `--hours N`, `--days`):
 
 | Value | Seconds learnt | Use |
 |---|---|---|
@@ -180,6 +180,14 @@ example one in the middle of the light phase and one in the middle of the dark p
 setting in the window: *Training period* ▸ *chosen time slots (every day)*, then the *Time
 slots* table (**+** / **−**). The day is no longer guessed from sleep (2026-12-10: true for
 rodents only); `--period phases`, `--lights` and `--sleep` no longer exist.
+
+**Training days** (`--days`, window: *Training days*; 2026-12-11): learn only on some days of
+each recording, e.g. `--days 2` or `--days "1, 3-4"` (empty = every day, the default). Day N is
+the Nth **calendar** day of the recording, at its clock: day 1 = the date the recording starts
+(possibly only a few hours), day 2 = the next date, and so on — not an absolute date. A time slot
+counts for the day it **starts** (`22:00-02:00` of day 2 runs until 02:00 of day 3). With
+`--period all` / `first`, each second counts for its own calendar day (`first`: the first N
+scored hours of those days). The scored hours of the other days measure the agreement.
 
 The scored hours not learnt are used to measure the agreement. A state absent from the training
 period is removed, with a message.
@@ -260,6 +268,7 @@ other rules are **fixed by the model**.
 | `--period times\|first\|all` | `times` | training period |
 | `--times "HH:MM-HH:MM, …"` | `12:00-14:00, 00:00-02:00` | time slots learnt every day (`times` only) |
 | `--hours N` | 2 | hours learnt (`first` only) |
+| `--days "N, N-M"` | all days | training days, Nth calendar day of each recording (day 1 = the day it starts) |
 | `--norm inactive\|inactive_daily\|activity\|all` | `inactive` | normalisation reference (§ 7) |
 | `--qw split\|learnt\|activity\|wake` | `split` | quiet wake separation; `wake` = one wake state (§ 7) |
 | `--activity-smooth S` | 10 | s, for `--norm activity` |
@@ -505,7 +514,8 @@ J.write_result(p, model, pred, post, mode="file", copy_track="Hypnogram",
 | `J.track_labels(track, n, classes)` | per-second labels of an epoch track |
 | `J.parse_times("12:00-14:00, 00:00-02:00")` | read the time slots (checked) |
 | `J.times_for(rec, slots)` | slots in s since midnight + the recording's start, for `train_mask` |
-| `J.train_mask(y, mode, hours, times=None)` | seconds learnt (`times`, `first`, `all`) |
+| `J.train_mask(y, mode, hours, times=None, days=None, start=None)` | seconds learnt (`times`, `first`, `all`); `days` = [N…] calendar days (day 1 = start date), `start` = recording start in s since midnight (taken from `times` otherwise) |
+| `J.parse_days("1, 3-4")` | read the training days ([1, 3, 4]; empty / "all" = None) |
 | `J.Model(…).fit(Xs, ys)`, `.predict(X, full=True, ref=act)` | training / prediction |
 | `J.Model.save(path)` / `J.Model.load(path)` | `.psmodel` model |
 | `J.write_result(path, model, pred, post, mode, name, copy_track, dest)` | writing the result (§ 6) |

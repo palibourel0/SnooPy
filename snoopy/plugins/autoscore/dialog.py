@@ -445,6 +445,16 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         ph.addWidget(self.hours_lab)
         ph.addWidget(self.hours)
         f.addRow(tr("Période apprise"), ph)
+        # jours appris (N-ième jour de l'enregistrement, pas une date) : vide = tous
+        self.days = QLineEdit(str(self.st.value("autoscore/days", "") or ""))
+        self.days.setPlaceholderText(tr("tous (ex. 2 ou 1, 3-4)"))
+        self.days.setMaximumWidth(320)
+        self.days.setToolTip(tr("Jours de l'enregistrement appris : jour 1 = date du début de l'enregistrement, "
+                                "jour 2 = le lendemain… (jours du calendrier, heure de l'enregistrement). "
+                                "Une plage horaire compte pour le jour où elle commence (22:00 à 02:00 du "
+                                "jour 2 va jusqu'à 02:00 du jour 3). Vide : tous les jours. Les autres jours "
+                                "scorés servent à mesurer la concordance (kappa)."))
+        f.addRow(tr("Jours appris"), self.days)
         # plages horaires apprises (heure de l'enregistrement), autant qu'on veut, chaque jour
         self.times = QTableWidget(0, 2)
         self.times.setHorizontalHeaderLabels([tr("de"), tr("à")])
@@ -884,6 +894,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         rules = self._read_rules()
         for k, v in (("period", self.period.currentData()), ("hours", self.hours.value()),
                      ("times", ", ".join(f"{a}-{b}" for a, b in self._times_list())),
+                     ("days", self.days.text().strip()),
                      ("output", self.out.currentData()), ("track_name", self.track_name.text()),
                      ("density", self.conf.isChecked()), ("copy_ref", self.copy_ref.isChecked())):
             self.st.setValue(f"autoscore/{k}", v)
@@ -974,7 +985,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
     def _train_key(self):
         return (tuple(self.train_paths), tuple(self.entries[p].ref for p in self.train_paths),
                 tuple(self.entries[p].cmap.key() for p in self.train_paths), self.period.currentData(),
-                self.hours.value(), self._times_key(), tuple(_checked(self.cls_list)), self.norm.currentData(),
+                self.hours.value(), self._times_key(), self._days_key(), tuple(_checked(self.cls_list)),
+                self.norm.currentData(),
                 self.qw.currentData(), self.act_src.currentData(), self.act_track.text().strip(), self.act_smooth.value(),
                 self.notch.currentData(),
                 self.pulse_min.value(), self.pulse_max.value(),
@@ -1016,6 +1028,14 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             return None
         return tuple(self._times_list())
 
+    def _days_key(self):
+        """Jours appris ([1, 3…]) ; None = tous ; False si illisible."""
+        try:
+            d = J.parse_days(self.days.text())
+        except ValueError:
+            return False
+        return tuple(d) if d else None
+
     def _times_for(self, e):
         """Plages pour l'enregistrement `e` (train_mask) ; None si la période apprise n'en a pas
         besoin ; False = impossible (message affiché)."""
@@ -1036,6 +1056,9 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         """Étiquettes (lues ici, dans le fil de l'interface : la piste de l'enregistrement ouvert
         peut avoir des modifications non enregistrées) et voies des enregistrements appris."""
         classes = _checked(self.cls_list)
+        if self._days_key() is False:
+            QMessageBox.warning(self, self.windowTitle(), tr("Jours appris illisibles (ex. 2 ou 1, 3-4)."))
+            return None
         if not self.train_paths or len(classes) < 2:
             QMessageBox.information(self, self.windowTitle(),
                                     tr("Ajoutez au moins un enregistrement scoré et choisissez au moins deux états."))
@@ -1061,7 +1084,14 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
                 times = self._times_for(e)
                 if times is False:
                     return None
-                m = J.train_mask(y, self.period.currentData(), self.hours.value(), times=times)
+                days = self._days_key()
+                try:
+                    m = J.train_mask(y, self.period.currentData(), self.hours.value(), times=times, days=days,
+                                     start=J.clock_seconds(getattr(e.rec, "start", None)))
+                except ValueError:               # jours choisis sans heure de début connue
+                    QMessageBox.warning(self, self.windowTitle(), f"{os.path.basename(e.path)} : "
+                                        + tr("heure de début inconnue : choix des jours impossible"))
+                    return None
                 items.append((p, e.cmap.copy(), y, m))
             if not items:
                 QMessageBox.information(self, self.windowTitle(), tr("Aucune piste de référence."))
@@ -1086,7 +1116,7 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         first = self.entries[self.train_paths[0]].ref_track()
         states = [(s.code, s.label, s.key, s.color) for s in first.states]
         grids = {p: J.track_grid(self.entries[p].ref_track()) for p, *_ in items}   # comparaison : époques du manuel
-        return {"times": self._times_key(), "items": items, "classes": classes, "states": states, "default": first.default, "grids": grids,
+        return {"times": self._times_key(), "days": self._days_key(), "items": items, "classes": classes, "states": states, "default": first.default, "grids": grids,
                 "key": self._train_key(), "acts": acts}
 
     def _resolve_act(self, w, path, act, rules):
@@ -1143,7 +1173,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
             raise ValueError(tr("les enregistrements appris doivent avoir le même nombre de voies EEG"))
         w.log.emit(f"{tr('Apprentissage')} : {len(items)} {tr('enregistrement(s)')} ; {tr('états')} "
                    f"{', '.join(classes)} ; {tr('accéléromètre')} {tr('oui') if use_acc else tr('non')}"
-                   + (f" ; {tr('plages')} " + ", ".join(f"{a}–{b}" for a, b in spec["times"]) if spec.get("times") else ""))
+                   + (f" ; {tr('plages')} " + ", ".join(f"{a}–{b}" for a, b in spec["times"]) if spec.get("times") else "")
+                   + (f" ; {tr('jours')} {J.format_days(list(spec['days']))}" if spec.get("days") else ""))
         Xs, ys, tests = [], [], []
         names = None
         for i, (p, cm, y, m) in enumerate(items):
@@ -1165,6 +1196,8 @@ class AutoScoreDialog(FilesChannelsMixin, QDialog):
         model = J.Model(classes, spec["states"], spec["default"], rules, names, use_acc, use_ppg).fit(Xs, ys)
         model.info = {"hours": tot / 3600, "n_files": len(items), "files": [p for p, *_ in items],
                       "trained": time.strftime("%Y-%m-%d %H:%M"), "key": spec["key"]}
+        if spec.get("days"):
+            model.info["days"] = list(spec["days"])
         w.log.emit(f"{tr('Forêt aléatoire')} : {tr('précision hors échantillon')} {model.scorer.rf.oob_score_:.3f}")
         # concordance sur les heures scorées non apprises
         yt, pt = [], []

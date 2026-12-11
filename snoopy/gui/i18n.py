@@ -1482,6 +1482,13 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Tous les .exp du dossier et de ses sous-dossiers (sauf Events).": "All .exp files in the folder and its subfolders (except Events).",
     "Aucun nouveau .exp dans ce dossier.": "No new .exp in this folder.",
     "Période apprise": "Training period",
+    "Jours appris": "Training days",
+    "heure de début inconnue : choix des jours impossible": "start time unknown: days cannot be chosen",
+    "tous (ex. 2 ou 1, 3-4)": "all (e.g. 2 or 1, 3-4)",
+    "jours": "days",
+    "Jours appris illisibles (ex. 2 ou 1, 3-4).": "Training days not readable (e.g. 2 or 1, 3-4).",
+    "Jours de l'enregistrement appris : jour 1 = date du début de l'enregistrement, jour 2 = le lendemain… (jours du calendrier, heure de l'enregistrement). Une plage horaire compte pour le jour où elle commence (22:00 à 02:00 du jour 2 va jusqu'à 02:00 du jour 3). Vide : tous les jours. Les autres jours scorés servent à mesurer la concordance (kappa).":
+        "Days of the recording used for training: day 1 = date the recording starts, day 2 = the next day… (calendar days, recording clock). A time slot counts for the day it starts (22:00 to 02:00 of day 2 runs until 02:00 of day 3). Empty: every day. The other scored days are used to measure agreement (kappa).",
     "N h au milieu du jour + N h au milieu de la nuit": "N h mid-light + N h mid-dark phase",
     "les N premières heures scorées": "the first N scored hours",
     "tout le scoré": "everything scored",

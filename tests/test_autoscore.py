@@ -409,3 +409,33 @@ def test_single_wake_state_and_other_names():
     t.values = np.array([1, 2, 3], np.int16)
     assert list(J.track_labels(t, 3, classes, al)) == [0, 0, 1]
     assert list(J.track_labels(t, 3, classes)) == [0, -1, 1]
+
+
+def test_train_mask_days():
+    """Jours appris (N-ième jour calendaire de l'enregistrement, jour 1 = date du début) ; une
+    plage horaire compte pour le jour où elle commence."""
+    assert J.parse_days("") is None and J.parse_days("tous") is None and J.parse_days("All") is None
+    assert J.parse_days(" 2 ") == [2] and J.parse_days("1, 3-4; 3") == [1, 3, 4]
+    assert J.format_days([1, 2, 3, 5]) == "1-3, 5" and J.format_days(None) == ""
+    for bad in ("0", "a", "3-1", "1-2-3", "-2"):
+        with pytest.raises(ValueError):
+            J.parse_days(bad)
+    start = 18 * 3600                               # enregistrement commencé à 18:00, 3 jours calendaires
+    n = 54 * 3600                                   # jusqu'au jour 3 à 24:00
+    y = np.zeros(n, np.int32)
+    tw = ([(J.parse_clock("12:00"), J.parse_clock("14:00")), (J.parse_clock("22:00"), J.parse_clock("02:00"))], start)
+    m = J.train_mask(y, "times", times=tw, days=[2])
+    # jour 2 = de 6 h à 30 h après le début : 12:00-14:00 (18-20 h après le début) et 22:00-02:00 (28-32 h)
+    assert m.sum() == 2 * 3600 + 4 * 3600
+    assert m[(24 - 6) * 3600:(26 - 6) * 3600].all() and m[(28) * 3600:(32) * 3600].all()
+    assert not m[:6 * 3600].any()                   # 22:00 du jour 1 : non appris
+    m1 = J.train_mask(y, "times", times=tw, days=[1])
+    assert m1.sum() == 4 * 3600                     # jour 1 : seulement 22:00-02:00 (12-14 h avant le début)
+    assert (J.train_mask(y, "times", times=tw) == (m1 | m | J.train_mask(y, "times", times=tw, days=[3]))).all()
+    # « tout » et « N premières heures » d'un jour : jour calendaire de chaque seconde
+    ma = J.train_mask(y, "all", days=[2], start=start)
+    assert ma.sum() == 24 * 3600 and ma[6 * 3600:30 * 3600].all()
+    mf = J.train_mask(y, "first", 2.0, days=[3], start=start)
+    assert mf.sum() == 2 * 3600 and mf[30 * 3600:32 * 3600].all()
+    with pytest.raises(ValueError):                 # jours sans heure de début
+        J.train_mask(y, "all", days=[2])

@@ -220,6 +220,12 @@ def cmd_train(a):
             times = J.parse_times(a.times)
         except ValueError as e:
             raise SystemExit(f"--times: {e} (expected e.g. \"12:00-14:00,00:00-02:00\")")
+    try:
+        days = J.parse_days(a.days)
+    except ValueError as e:
+        raise SystemExit(f"--days: {e} (expected e.g. \"2\" or \"1,3-4\")")
+    if days:
+        say("training days:", J.format_days(days), "(day 1 = calendar day the recording starts)")
     for _pass in range(2):                               # 2e passage : sans les états absents de la période
         items = []
         for p, rec, tk, cm in entries:
@@ -228,7 +234,11 @@ def cmd_train(a):
                 tw = J.times_for(rec, times) if times else None
             except ValueError as e:
                 raise SystemExit(f"{os.path.basename(p)}: {e}")
-            items.append((p, cm, y, J.train_mask(y, a.period, a.hours, times=tw)))
+            try:
+                m = J.train_mask(y, a.period, a.hours, times=tw, days=days, start=J.clock_seconds(rec.start))
+            except ValueError as e:
+                raise SystemExit(f"{os.path.basename(p)}: {e}")
+            items.append((p, cm, y, m))
         present = {int(k) for _p, _c, y, m in items for k in np.unique(y[m & (y >= 0)])}
         absent = [c for k, c in enumerate(classes) if k not in present]
         if not absent:
@@ -269,6 +279,8 @@ def cmd_train(a):
     model = J.Model(classes, states, first.default, rules, nm, use_acc, use_ppg).fit(Xs, ys)
     model.info = {"hours": tot / 3600, "n_files": len(items), "files": [p for p, *_ in items],
                   "trained": time.strftime("%Y-%m-%d %H:%M"), "tool": "autoscore_batch"}
+    if days:
+        model.info["days"] = list(days)
     say(f"random forest: out-of-bag accuracy {model.scorer.rf.oob_score_:.3f}")
     grids = {p: J.track_grid(tk) for p, _r, tk, _c in entries}
     yt, pt = [], []
@@ -412,6 +424,9 @@ def main(argv=None):
     t.add_argument("--times", default=J.DEFAULT_TIMES,
                    help=f"time slots learnt, recording clock, every day (default: \"{J.DEFAULT_TIMES}\")")
     t.add_argument("--hours", type=float, default=2.0, help="N (h) for --period first, default 2")
+    t.add_argument("--days", default="",
+                   help="training days, Nth calendar day of each recording (day 1 = the day it starts), "
+                        "e.g. \"2\" or \"1,3-4\"; a time slot counts for the day it starts (default: all days)")
     t.add_argument("--norm", choices=("inactive", "inactive_daily", "activity", "all"), default="inactive",
                    help="normalisation reference (default: inactive)")
     t.add_argument("--qw", choices=J.QW_MODES, default="split", help="quiet wake: split (default) / learnt / activity / wake = one wake state, AW and QW merged, "
