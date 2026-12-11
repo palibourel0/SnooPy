@@ -134,7 +134,10 @@ repository (and this file): anything the other PC must know goes in the code, in
   attached to the track), new files `<name>_autoscored.exp`. Training period (2026-12-10, user):
   CHOSEN TIME SLOTS of the recording clock, as many as wanted, taken every day ("times", default
   12:00-14:00 + 00:00-02:00; window *Time slots* table, batch `--times "HH:MM-HH:MM, …"`), or the
-  first N hours, or all. NO day guessed from sleep ("12 h richest in sleep": true for rodents
+  first N hours, or all. TRAINING DAYS (2026-12-11, user): "Training days" / `--days "2"`,
+  `"1, 3-4"` (empty = all): Nth CALENDAR day of the recording (day 1 = date it starts, recording
+  clock), not an absolute date; a slot counts for the day it starts (`job.train_mask(days=)`).
+  NO day guessed from sleep ("12 h richest in sleep": true for rodents
   only) and no light / dark phase setting: removed, do not bring back (`--period phases`,
   `--lights`, `--sleep` gone).
   Quiet wake (2026-12-10, user): mode "wake" = ONE wake state (QW of the reference counted as AW,

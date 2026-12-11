@@ -319,32 +319,89 @@ def times_for(rec, times):
     return [(parse_clock(a), parse_clock(b)) for a, b in times], start
 
 
-def train_mask(y, mode, hours=2.0, times=None):
+def parse_days(txt):
+    """Jours appris : « » / « tous » / « all » -> None (tous) ; « 2 », « 1, 3-4 » -> [1, 3, 4].
+    Jour N = N-ième jour CALENDAIRE de l'enregistrement (jour 1 = date de son début, à l'heure
+    de l'enregistrement) ; ValueError si illisible."""
+    t = str(txt or "").strip().lower()
+    if t in ("", "tous", "all", "*"):
+        return None
+    out = set()
+    for part in t.replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        ab = [x.strip() for x in part.split("-")]
+        if len(ab) > 2 or not all(x.isdigit() for x in ab):
+            raise ValueError(f"jour illisible : {part!r} (ex. 2 ou 1, 3-4)")
+        a, b = int(ab[0]), int(ab[-1])
+        if a < 1 or b < a:
+            raise ValueError(f"jour illisible : {part!r} (jours comptés à partir de 1)")
+        out.update(range(a, b + 1))
+    if not out:
+        raise ValueError("aucun jour d'apprentissage")
+    return sorted(out)
+
+
+def format_days(days):
+    """[1, 2, 3, 5] -> « 1-3, 5 » ; None -> « » (tous)."""
+    if not days:
+        return ""
+    out, run = [], [days[0], days[0]]
+    for d in days[1:]:
+        if d == run[1] + 1:
+            run[1] = d
+        else:
+            out.append(run)
+            run = [d, d]
+    out.append(run)
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
+
+
+def train_mask(y, mode, hours=2.0, times=None, days=None, start=None):
     """Secondes utilisées pour l'apprentissage.
     mode : "all" (tout le scoré), "first" (les `hours` premières heures scorées), "times" (plages
     horaires choisies, CHAQUE JOUR de l'enregistrement : `times` = ([(début, fin) en s depuis
     minuit], début de l'enregistrement en s depuis minuit) ; une plage peut passer minuit).
+    days : None (tous les jours) ou numéros de jours [1, 3…] (2026-12-11, utilisateur) : jour N =
+    N-ième jour CALENDAIRE de l'enregistrement (jour 1 = date de son début) ; une plage horaire
+    appartient au jour où elle COMMENCE (22:00-02:00 du jour 2 va jusqu'à 02:00 du jour 3) ;
+    « first » : les N premières heures scorées de ces jours. start : début de l'enregistrement
+    (s depuis minuit), requis avec days hors « times » (sinon pris dans times).
     Décidé le 2026-12-10 (utilisateur) : plages choisies au lieu d'une phase claire / sombre (le
     « jour = 12 h les plus riches en sommeil » ne vaut que pour les rongeurs)."""
     n = len(y)
     scored = y >= 0
-    if mode == "all":
-        return scored
-    m = np.zeros(n, bool)
-    if mode == "first":
-        idx = np.where(scored)[0][:int(hours * 3600)]
-        m[idx] = True
+    D = 86400
+    if days is not None:
+        days = {int(d) for d in days}
+        if not days:
+            raise ValueError("aucun jour d'apprentissage")
+        if start is None and times and times[0]:
+            start = times[1]
+        if start is None:
+            raise ValueError("heure de début de l'enregistrement inconnue : choix des jours impossible")
+    if mode in ("all", "first"):
+        if days is not None:                           # jour calendaire de chaque seconde
+            day = (np.arange(n) + float(start)) // D + 1
+            scored = scored & np.isin(day, list(days))
+        if mode == "all":
+            return scored
+        m = np.zeros(n, bool)
+        m[np.where(scored)[0][:int(hours * 3600)]] = True
         return m
     if mode != "times":
         raise ValueError(f"période apprise inconnue : {mode!r}")
     if not times or not times[0]:
         raise ValueError("aucune plage d'apprentissage")
+    m = np.zeros(n, bool)
     wins, start = times
-    D = 86400
     for f, t in wins:
         dur = int((float(t) - float(f)) % D) or D
         a0 = int(float(f) - float(start)) % D - D      # la veille aussi : plage commencée avant le début
         for a in range(a0, n, D):
+            if days is not None and int((a + float(start)) // D) + 1 not in days:
+                continue                               # jour où la plage commence
             lo, hi = max(0, a), min(n, a + dur)
             if hi > lo:
                 m[lo:hi] = True
