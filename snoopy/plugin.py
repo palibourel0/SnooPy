@@ -374,6 +374,13 @@ def ink(color):
     return _ink(color)
 
 
+def axis_colors() -> dict:
+    """Couleurs des axes, les mêmes partout dans SnooPy : {"x": rouge, "y": vert, "z": bleu}
+    (« #rrggbb » ; passer par ink() pour un graphe 2D qui suit le thème)."""
+    from .gui.display import AXIS_COLORS
+    return dict(AXIS_COLORS)
+
+
 def colormap(name: str, default: str = "inferno"):
     """Palette pyqtgraph par nom (« inferno », « viridis », « grey »…)."""
     from .gui.levelbar import get_cmap
@@ -556,7 +563,7 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
-__all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "tr", "css", "ink", "colormap",
+__all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "tr", "css", "ink", "axis_colors", "colormap",
            "stage_states", "wall_seconds", "fmt_clock", "fmt_duration", "parse_unit", "open_recording",
            "recording_dir", "unique_path", "write_xlsx", "markdown_pdf", "exp_problems", "free_group_name", "add_signal_group", "unique_track_name", "new_event_track",
            "new_marker_track", "new_epoch_track", "save_tracks", "save_states_preset", "channel_key", "new_lane",

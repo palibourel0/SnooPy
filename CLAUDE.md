@@ -209,6 +209,10 @@ repository (and this file): anything the other PC must know goes in the code, in
   definitions, Group manager (+ plugin actions). Scoring = Active tracks, Track manager, Event
   definitions, Hypnogram editing (ONE entry), Import ▸, Export ▸, Event list, Undo, Save. Power
   spectrum: right-click ▸ Spectral (+ View ▸ Panels).
+- **X, Y, Z colours** (2026-12-11, user): ONE reference everywhere, RGB = XYZ (X red, Y green, Z
+  blue): `display.AXIS_COLORS` (API `snoopy.plugin.axis_colors()`); overlays colour each trace by
+  the axis read from its name (`axis_of`: AccX, Acc Y, mag_z…), other traces get the palette
+  WITHOUT the axis colours; 3D views (imu3d, IMU calibration) and calibration plots use the same.
 - **Angles / activity** (right-click on 3 channels X, Y, Z): elevation, roll (bank), VeDBA = norm
   of (axis − 2 s moving mean), derived channels.
 - **Appending .bin to an existing .exp** (plugin `snoopy/plugins/phynitty/appendbin.py`): start

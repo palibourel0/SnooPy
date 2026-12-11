@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QColorDialog, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QLabel, QMenu, QMessageBox, QVBoxLayout)
 
-from snoopy.plugin import Panel, css, tr
+from snoopy.plugin import Panel, axis_colors, css, tr
 
 from . import model as MD
 from . import orientation as O
@@ -69,6 +69,11 @@ def _box_mesh(lx, ly, lz):
     col[8:10] = (.75, .45, .3, 1)                 # face avant (+X) colorée : on voit où regarde le logger
     return v, f, col
 
+
+
+def _axis_rgba():
+    """Couleurs X, Y, Z (mêmes que partout dans SnooPy) en RGBA 0–1 pour les vues 3D."""
+    return [(*QColor(axis_colors()[a]).getRgbF()[:3], 1.0) for a in "xyz"]
 
 class OrientationPanel(Panel):
     title = "Orientation 3D"
@@ -131,7 +136,7 @@ class OrientationPanel(Panel):
         self._mesh = gl.GLMeshItem(vertexes=v, faces=f, faceColors=col, smooth=False, drawEdges=True,
                                    edgeColor=(.8, .8, .9, .6))
         self._body = [self._mesh]
-        for i, c in enumerate(((1, .35, .35, 1), (.4, .9, .4, 1), (.45, .6, 1, 1))):   # axes X, Y, Z du logger
+        for i, c in enumerate(_axis_rgba()):              # axes X, Y, Z du logger (rouge, vert, bleu)
             e = np.zeros((2, 3), np.float32)
             e[1, i] = (1.4, 1.0, 0.9)[i]
             self._body.append(gl.GLLinePlotItem(pos=e, color=c, width=3, antialias=True,

@@ -7,6 +7,7 @@ contenant une ou plusieurs traces (Trace) partageant la même échelle.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from itertools import count
 
@@ -17,6 +18,37 @@ from ..core.derived import channel_key
 GROUP_COLORS = ["#7aa2f7", "#9ece6a", "#e0af68", "#f7768e", "#bb9af7", "#2ac3de", "#73daca", "#c0caf5"]
 DERIVED_COLOR = "#ff9e64"     # voie combinant PLUSIEURS groupes d'acquisition
 OVERLAY_COLORS = ["#7aa2f7", "#f7768e", "#9ece6a", "#e0af68", "#bb9af7", "#2ac3de", "#ff9e64", "#c0caf5"]
+# axes X, Y, Z : MÊME code partout (voies superposées, vues 3D, graphes de calibration) : RGB = XYZ
+# (2026-12-11, utilisateur) : X rouge, Y vert, Z bleu
+AXIS_COLORS = {"x": "#f7768e", "y": "#9ece6a", "z": "#7aa2f7"}
+_AXIS_RE = re.compile(r"(?:^|[^a-z0-9])(?:acc\w*?|mag\w*?|gyr\w*?)?[ _.-]?([xyz])(?![a-z0-9])", re.I)
+
+
+def axis_of(name: str):
+    """Axe d'une voie d'après son nom (« AccX », « Acc X Onboard », « mag_y », « GyrZ cal », « X ») :
+    « x », « y », « z », ou None (aucun axe, ou plusieurs : ‖AccX, AccY, AccZ‖)."""
+    found = {m.lower() for m in _AXIS_RE.findall(str(name or ""))}
+    return found.pop() if len(found) == 1 else None
+
+
+def overlay_colors(names) -> list:
+    """Couleurs des traces d'une superposition : celle de leur axe (X rouge, Y vert, Z bleu) si
+    chaque trace a un axe différent reconnu ; les autres traces (et toutes, si deux traces ont le
+    même axe : AccX + MagX) : palette SANS les couleurs d'axes, pour ne pas faire croire à un axe."""
+    axes = [axis_of(n) for n in names]
+    known = [a for a in axes if a]
+    use_axes = len(known) == len(set(known)) and known
+    rest = [c for c in OVERLAY_COLORS if not known or c not in AXIS_COLORS.values()]
+    out, k = [], 0
+    for a in axes:
+        if use_axes and a:
+            out.append(AXIS_COLORS[a])
+        else:
+            out.append(rest[k % len(rest)])
+            k += 1
+    return out
+
+
 # voie « toutes les bandes » (aires empilées) : des basses vers les hautes fréquences
 BAND_COLORS = ["#3d59a1", "#2ac3de", "#9ece6a", "#e0af68", "#ff9e64", "#f7768e", "#bb9af7", "#c0caf5"]
 STACK_MODES = ("stack", "stackpct")     # aires empilées : puissance / % du total
