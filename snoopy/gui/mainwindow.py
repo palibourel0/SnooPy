@@ -1493,9 +1493,31 @@ class MainWindow(QMainWindow):
         for t in rec.tracks:                             # déjà enregistré : ne rien redemander
             t.dirty = False
         rec._tracks_meta_changed = False
-        self.open_file(rec.path, save_current=False)
+        self._reopen_keeping_view(rec.path)
         self.statusBar().showMessage(f"{what} {tr('retiré de l enregistrement')} · {tr('copie')} "
                                      f"{os.path.basename(bak)}", 10000)
+
+    def _reopen_keeping_view(self, path):
+        """Rouvre l'enregistrement (déjà enregistré) en gardant la fenêtre, le curseur et le
+        zoom / la position du navigateur, aux MÊMES heures absolues (le début de
+        l'enregistrement peut avoir changé, ex. premier fichier retiré)."""
+        c = self.ctx
+        old_start = c.rec.start
+        t0, t1, cur = c.t0, c.t1, c.cursor
+        na, nb = self.nav.vb.viewRange()[0]
+        self.open_file(path, save_current=False)
+        if c.rec is None:
+            return
+        d = (old_start - c.rec.start).total_seconds() if old_start and c.rec.start else 0.0
+
+        def restore():
+            if c.rec is None:
+                return
+            c.set_view(t0 + d, t1 + d)
+            c.set_cursor(cur + d)
+            self.nav.vb.setXRange(na + d, nb + d, padding=0)
+        restore()
+        QTimer.singleShot(0, restore)                    # après les réglages différés de l'ouverture
 
     def open_sync(self):
         """Outils ▸ Synchronisation (non modale : on continue à marquer pendant qu'elle est ouverte)."""
