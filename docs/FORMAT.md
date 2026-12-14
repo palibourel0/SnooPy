@@ -21,7 +21,7 @@ Each file has a single role:
 | `.pysleep` | shared analysis (montage, processing, groups, track order) | display change, closing |
 | `%LOCALAPPDATA%\PySleep\views\*.local.json` | state of this computer: window, panels, position, cursor | closing |
 | `%LOCALAPPDATA%\PySleep\cache\` | multi-scale pyramids (recomputable) | first opening |
-| `*.pslayout` (anywhere) | reusable layout (JSON): `lanes` (order, visible, filters / processing, Y scale, height, mode), `groups`, `clip`, `video`, `nav_rows`, `nav_heights`, `nav_hidden_tracks`, `trace_hidden_tracks`, `track_display` (`shade` / `band` / `both` per track name), `track_heights` (px in the band, per track name); missing tracks are ignored; old layouts without these keys: navigator and tracks unchanged | *Save layout as…* (Ctrl+Shift+L) |
+| `*.pslayout` (anywhere) | reusable layout (JSON): `lanes` (order, visible, filters / processing, Y scale, height, mode), `groups`, `clip`, `video`, `nav_rows`, `nav_heights`, `nav_order` (vertical order of the navigator lines: `hyp:<track>`, `steps:<track>`, `track:<track>`, `files:<group>`, `videos:<camera>`, `gps:<trace>`, `nav` = next overview row; lines not listed keep their default place), `nav_hidden_tracks`, `trace_hidden_tracks`, `track_display` (`shade` / `band` / `both` per track name), `track_heights` (px in the band, per track name); missing tracks are ignored; old layouts without these keys: navigator and tracks unchanged | *Save layout as…* (Ctrl+Shift+L) |
 | `*.pscalib` (anywhere) | IMU calibration (JSON, see below) | *Tools > IMU calibration > Save* |
 
 > **Historical name.** The software was called PySleep before SnooPy (2026-12-02). Format
@@ -63,6 +63,8 @@ the `.exp` (or absolute / UNC). Dates (`TStart`) are ISO 8601 with milliseconds 
         <FileDir>Bin</FileDir>
         <File><FileName>PA_Ephy_….bin</FileName><TStart>…</TStart>
               <TimeShift>-2</TimeShift></File>      <!-- shift of a single file, optional -->
+        <File><FileName>Collar_….bin</FileName><TStart>…</TStart>
+              <TimeFile>Collar_….time</TimeFile></File>  <!-- time file, optional (see below) -->
       </Files>
       <Channels>                          <!-- in column order -->
         <Channel>
@@ -96,6 +98,17 @@ the `.exp` (or absolute / UNC). Dates (`TStart`) are ISO 8601 with milliseconds 
   <ConfigFile>…</ConfigFile>              <!-- original acquisition configuration (.cfg), optional -->
 </Animal>
 ```
+
+**Time file** (`<TimeFile>`, optional, per file; path relative to `FileDir` like `FileName`):
+the instant of each STORED sample, little-endian **float64**, in **seconds elapsed since the
+file's `TStart`**, one value per sample, increasing (same count as the samples of the `.bin`).
+For irregular sampling (e.g. CSV import with "Keep the original instants"): the `.bin` values are
+never modified; SnooPy exposes the group on a regular grid at `SamplingRate` (sample i at
+i / SamplingRate s from `TStart`), computed when reading (linear interpolation of the part read;
+nearest stored sample for reduced views). Without `TimeFile`: fixed rate, sample i at
+`TStart` + i / SamplingRate. Shifts and drift (`TimeShift`, `TimeScale`…) apply on top as usual.
+File ▸ Recording information shows the time base of each group.
+
 
 **Time zone**: `<UtcOffset>` is authoritative. Changing it (by hand or in *File > Information*)
 changes the time zone without changing the displayed times; data, videos and tracks stay aligned.
@@ -131,6 +144,10 @@ drift. *Undo the last shift* / *Back to original*. Marks are saved in the `.pysl
            "camera:Top":  {"file": "top_001.avi",   "v": 81.24},      // video local time (s)
            "gps:Collar":  {"t": "2026-03-01T08:12:00.000+01:00"}}}    // original time of the point
 ```
+
+Optional `"off": true` on a mark: excluded from the fit (unchecked in the window, hollow point in
+the correction preview), kept and still shown. Linked groups (`SyncLink` in the `.exp`, same
+logger) are fitted together: the marks of every group of the link feed one fit.
 
 Plugin settings for this recording (`app.recording_state()`): key `"plugin_state"` of the
 `.pysleep`, `{plugin id: {…}}`; e.g. `imu3d` (3D orientation): channels and signs of the axes,

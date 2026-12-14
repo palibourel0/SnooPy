@@ -73,9 +73,13 @@ class RecordingInfoDialog(QDialog):
         # ---------------- groupes d'acquisition
         gg = QGroupBox(tr("Groupes d'acquisition"))
         vg = QVBoxLayout(gg)
-        self.groups = QTableWidget(len(rec.groups), 7)
+        self.groups = QTableWidget(len(rec.groups), 8)
         self.groups.setHorizontalHeaderLabels([tr("Nom"), tr("Fréquence (Hz)"), tr("Type"), tr("Voies"),
-                                               tr("Fichiers"), tr("Durée"), tr("Début")])
+                                               tr("Fichiers"), tr("Durée"), tr("Début"), tr("Base de temps")])
+        self.groups.horizontalHeaderItem(7).setToolTip(
+            tr("Fréquence fixe : échantillon i à début + i / fréquence. Fichier de temps : instant de chaque "
+               "échantillon stocké (s depuis le début du fichier), lu sur une grille régulière à la fréquence "
+               "du groupe"))
         self.groups.verticalHeader().hide()
         self.groups.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.groups.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -87,6 +91,13 @@ class RecordingInfoDialog(QDialog):
             for c, v in ((2, g.dtype), (3, len(g.channels)), (4, len(segs)),
                          (5, fmt_duration(round(g.duration))), (6, f"{g0:%d/%m/%Y %H:%M:%S}" if g0 else "")):
                 self.groups.setItem(r, c, _ro(v))
+            timed = [s_ for s_ in segs if getattr(s_, "time_path", "")]
+            it = _ro(tr("Fréquence fixe") if not timed else
+                     f"{tr('Fichier de temps')}" + (f" ({len(timed)}/{len(segs)})" if len(timed) != len(segs) else ""))
+            if timed:
+                it.setToolTip("\n".join(f"{os.path.basename(s_.time_path)} : {s_.n_raw} {tr('instants')}"
+                                         for s_ in timed))
+            self.groups.setItem(r, 7, it)
         self.groups.resizeColumnsToContents()
         self.groups.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.groups.currentCellChanged.connect(lambda *_: self._show_channels())

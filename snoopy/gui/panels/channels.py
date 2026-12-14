@@ -6,7 +6,7 @@ combinaison · double-clic = régler l'échelle · champ de filtre par nom.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QItemSelectionModel, QSize, Qt
 from PySide6.QtGui import QColor, QCursor, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QToolButton, QVBoxLayout)
@@ -63,15 +63,91 @@ def _icon(lane, group_color=None, groups=None):
 
 
 class _List(QListWidget):
+    """Liste des voies. Réordonner : la ligne saisie SUIT la souris (déplacement direct dans la
+    liste, sans le glisser-déposer du système, qui saccadait sous Windows) ; la vue des signaux
+    n'est mise à jour qu'au relâchement. Plusieurs voies choisies bougent ensemble."""
+
     def __init__(self, panel):
         super().__init__()
         self.panel = panel
         self._ctrl = False
+        self._press = None              # (élément saisi, position) : glissé possible
+        self._moving = None             # éléments déplacés (glissé en cours)
+        self._last_y = 0
+        from PySide6.QtCore import QTimer
+        self._autoscroll = QTimer(self, interval=40)
+        self._autoscroll.timeout.connect(self._scroll_step)
+
+    def startDrag(self, actions):       # jamais de glisser-déposer du système
+        pass
 
     def mousePressEvent(self, ev):
         if ev.modifiers() & Qt.ControlModifier:
             self._ctrl = True
+        pos = ev.position().toPoint()
+        it = self.itemAt(pos)
+        plain = not (ev.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier))
+        self._press = (it, pos) if ev.button() == Qt.LeftButton and it is not None and plain else None
         super().mousePressEvent(ev)
+
+    def mouseMoveEvent(self, ev):
+        if self._press is None:
+            super().mouseMoveEvent(ev)
+            return
+        from PySide6.QtWidgets import QApplication
+        pos = ev.position().toPoint()
+        if self._moving is None:
+            if (pos - self._press[1]).manhattanLength() < QApplication.startDragDistance():
+                return
+            it = self._press[0]
+            sel = [self.item(i) for i in range(self.count()) if self.item(i).isSelected()]
+            self._moving = sel if it in sel else [it]
+            self.setCursor(Qt.ClosedHandCursor)
+        self._last_y = pos.y()
+        self._move_to(pos.y())
+        margin = 18
+        if pos.y() < margin or pos.y() > self.viewport().height() - margin:
+            if not self._autoscroll.isActive():
+                self._autoscroll.start()
+        else:
+            self._autoscroll.stop()
+
+    def _scroll_step(self):
+        sb = self.verticalScrollBar()
+        sb.setValue(sb.value() + (-1 if self._last_y < 18 else 1))
+        self._move_to(self._last_y)
+
+    def _move_to(self, y):
+        """Place les éléments déplacés à la hauteur y (seulement la liste : rapide)."""
+        target = self.itemAt(5, max(0, min(y, self.viewport().height() - 1)))
+        moving = self._moving
+        if target is None or target in moving:
+            return
+        rows = [self.row(it) for it in moving]
+        t = self.row(target)
+        down = t > rows[0]
+        self.blockSignals(True)                   # pas de sélection / case émise à chaque pas
+        try:
+            cur = self.currentItem()
+            for r in sorted(rows, reverse=True):
+                self.takeItem(r)
+            t = self.row(target) + (1 if down else 0)
+            for k, it in enumerate(moving):
+                self.insertItem(t + k, it)
+                it.setSelected(True)
+            if cur is not None and cur in moving:
+                self.setCurrentItem(cur, QItemSelectionModel.NoUpdate)
+        finally:
+            self.blockSignals(False)
+
+    def mouseReleaseEvent(self, ev):
+        moving, self._moving, self._press = self._moving, None, None
+        self._autoscroll.stop()
+        if moving is None:
+            super().mouseReleaseEvent(ev)
+            return
+        self.unsetCursor()
+        self.panel._reordered()                    # une seule mise à jour des signaux (liste reconstruite)
 
     def keyReleaseEvent(self, ev):
         if ev.key() == Qt.Key_Control and self._ctrl:
@@ -92,7 +168,8 @@ class ChannelsPanel(Panel):
         self.filter.setClearButtonEnabled(True)
         self.list = _List(self)
         self.list.setIconSize(QSize(28, 12))
-        self.list.setDragDropMode(QAbstractItemView.InternalMove)
+        self.list.setDragEnabled(True)             # (clic sur une voie déjà choisie : garde la sélection)
+        self.list.setDragDropMode(QAbstractItemView.DragOnly)   # réordonner : voir _List (sans glisser-déposer)
         self.list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         b_all, b_none = QToolButton(text=tr("Tout")), QToolButton(text=tr("Aucune"))
@@ -153,6 +230,8 @@ class ChannelsPanel(Panel):
         return f"{pre}{l.name}   ·{l.fs:g} Hz  [{fmt_amp(lo, l.unit, ref, l.amp_unit)} … {fmt_amp(hi, l.unit, ref, l.amp_unit)}]"
 
     def _build(self):
+        if getattr(self, "_own_reorder", False):    # ordre changé depuis la liste : elle est déjà à jour
+            return
         self._details = settings().value("show_details", False, type=bool)
         self._busy = True
         sb = self.list.verticalScrollBar()
@@ -181,6 +260,7 @@ class ChannelsPanel(Panel):
             self.list.addItem(it)
             it.setSelected(id(l) in sel)
         self._apply_filter(self.filter.text())
+        self.list.doItemsLayout()                    # maximum à jour avant de rétablir la position
         sb.setValue(min(scroll, sb.maximum()))
         self._busy = False
 
@@ -360,7 +440,11 @@ class ChannelsPanel(Panel):
 
     def _reordered(self, *_):
         self.ctx.lanes[:] = [self._lane(self.list.item(i)) for i in range(self.list.count())]
-        self.ctx.channelsChanged.emit()
+        self._own_reorder = True
+        try:
+            self.ctx.channelsChanged.emit()
+        finally:
+            self._own_reorder = False
 
     def _sel_from_list(self):
         if self._busy:

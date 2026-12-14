@@ -139,7 +139,9 @@ def exp_problems(exp_path: str) -> list[str]:
 def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32"):
     """Ajoute à un .exp un NOUVEAU groupe d'acquisition fait de fichiers .bin déjà écrits.
 
-    files    : [(chemin du .bin, heure de début (datetime avec fuseau), nombre d'échantillons)] ;
+    files    : [(chemin du .bin, heure de début (datetime avec fuseau), nombre d'échantillons[,
+               fichier de temps])] ; fichier de temps (optionnel) : float64, s écoulées depuis le
+               début, un instant par échantillon stocké (TimeFile, voir docs/FORMAT.md) ;
                données entrelacées (échantillon par échantillon, une valeur par voie), sans en-tête ;
     channels : [(nom, unité)] dans l'ordre des colonnes ; dtype : « float32 », « int16 »…
     Le .exp est d'abord copié (.bak), puis réécrit ; en cas d'erreur il est remis en place.
@@ -151,7 +153,8 @@ def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype
     if problems:
         raise ValueError("\n".join(problems))
     exp_dir = os.path.dirname(path)
-    files = [(os.path.abspath(p), t, int(n)) for p, t, n in files]
+    files = [(os.path.abspath(f[0]), f[1], int(f[2])) + ((os.path.abspath(f[3]),) if len(f) > 3 and f[3] else ())
+             for f in files]
     bak = backup_exp(path)
     try:
         rec = load_exp(path)
@@ -162,8 +165,9 @@ def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype
         groups = groups_from_recording(rec, exp_dir)
         groups.append({
             "Name": name, "SamplingRate": fs, "AcquisitionType": dtype, "NbChan": len(channels),
-            "Files": [{"FileName": _rel(p, exp_dir), "TStart": format_tstart(t), "Duration": n / fs * 1000}
-                      for p, t, n in sorted(files, key=lambda f: f[1])],
+            "Files": [{"FileName": _rel(f[0], exp_dir), "TStart": format_tstart(f[1]), "Duration": f[2] / fs * 1000}
+                      | ({"TimeFile": _rel(f[3], exp_dir)} if len(f) > 3 and f[3] else {})
+                      for f in sorted(files, key=lambda f: f[1])],
             "Channels": [{"Name": c, "Unit": u, "Offset": 0, "Gain": 1, "AcquisitionRangeMax": 1, "AdcZero": 0}
                          for c, u in channels]})
         write_exp(path, groups, name=rec.meta.get("name", ""), videos=rec.videos, gps=getattr(rec, "gps", []),
@@ -173,7 +177,7 @@ def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype
         shutil.copy2(bak, path)                         # .exp d'avant remis en place
         raise
     rec = load_exp(path)
-    return rec, bak, extend_tracks_over(rec, [p for p, _t, _n in files])
+    return rec, bak, extend_tracks_over(rec, [f[0] for f in files])
 
 
 def remove_signal_files(exp_path: str, group_name: str, file_paths=None):

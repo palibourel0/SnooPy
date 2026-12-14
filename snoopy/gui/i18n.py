@@ -1802,6 +1802,41 @@ EN.update({
 })
 
 
+# navigateur : ordre vertical des lignes (glisser le nom)
+EN.update({
+    "Glisser le nom d'une ligne vers le haut ou le bas pour la déplacer ; clic droit : menu de la ligne":
+        "Drag a line's name up or down to move it; right-click: line menu",
+    "Ordre des lignes par défaut": "Default line order",
+})
+
+
+# synchronisation : aperçu de la correction, repères utilisés, groupes liés
+EN.update({
+    "Lier des groupes ▾": "Link groups ▾",
+    "Groupes d'un même enregistreur (ex. IMU, EPHY, AUX) : même horloge, recalés ensemble ; leurs repères servent à un seul calcul":
+        "Groups of the same logger (e.g. IMU, EPHY, AUX): same clock, resynced together; their marks feed one single fit",
+    "Correction": "Correction",
+    "Écart restant": "Remaining gap",
+    "Aperçu de la correction": "Correction preview",
+    "Points pleins : repères utilisés ; creux : exclus (clic sur un point : l'utiliser ou l'exclure)":
+        "Filled points: marks used; hollow: excluded (click a point to use or exclude it)",
+    "Coché : repère utilisé pour le calcul ; décoché : exclu (reste affiché dans l'aperçu)":
+        "Checked: mark used for the fit; unchecked: excluded (still shown in the preview)",
+})
+
+
+# fichier de temps (TimeFile) : base de temps d'un groupe
+EN.update({
+    "Base de temps": "Time base",
+    "Fréquence fixe : échantillon i à début + i / fréquence. Fichier de temps : instant de chaque échantillon stocké (s depuis le début du fichier), lu sur une grille régulière à la fréquence du groupe":
+        "Fixed rate: sample i at start + i / rate. Time file: instant of each stored sample (s since the start of the file), read on a regular grid at the group rate",
+    "Fréquence fixe": "Fixed rate",
+    "Fichier de temps": "Time file",
+    "instants": "instants",
+})
+
+
+
 def set_language(lang: str):
     global LANG
     LANG = lang if lang in ("en", "fr") else "en"
@@ -1821,3 +1856,4 @@ def tr(s: str) -> str:
     if LANG == "fr":
         return EXTRA["fr"].get(s, s)
     return EXTRA["en"].get(s) or EN.get(s, s)
+

@@ -218,3 +218,51 @@ def test_old_pairs_upgraded():
     old = [{"video": {"cam": "Cam1", "file": "v.avi", "v": 1.5}, "signal": {"group": "G", "file": "a.bin", "i": 7}}]
     assert T.upgrade_markers(old) == [{"marks": {"camera:Cam1": {"file": "v.avi", "v": 1.5},
                                                  "group:G": {"file": "a.bin", "i": 7}}}]
+
+
+def test_preview_model_matches_reference(tmp_path):
+    """The preview model gives, for each used mark, its position after the resync (= reference)."""
+    rec = _make(tmp_path)
+    mk = _markers(rec)
+    acts, err = T.plan(rec, mk, "group:A", [T.Move("group:B", drift=True)])
+    assert not err
+    a = acts[0]
+    assert len(a.points) == 4
+    for _n, _k, loc, t_ref in a.points:
+        assert a.model(loc) == pytest.approx(t_ref, abs=0.02)
+    t, c = T.correction_curve(rec, "group:B", a.model)
+    ok = ~np.isnan(t)
+    assert ok.sum() > 100 and np.isnan(t).sum() == 2          # one gap per file
+    # correction grows linearly with the drift: 5 s + 0.0002 × elapsed time
+    assert c[ok][0] == pytest.approx(5.0, abs=0.05) and c[ok][-1] > c[ok][0] + 1.0
+    # offset only: one constant correction
+    acts, _ = T.plan(rec, mk, "group:A", [T.Move("group:B")])
+    _t, c = T.correction_curve(rec, "group:B", acts[0].model)
+    assert np.nanstd(c) < 1e-6
+
+
+def test_excluded_marks(tmp_path):
+    rec = _make(tmp_path)
+    mk = _markers(rec)
+    mk[3]["off"] = True
+    acts, _ = T.plan(rec, mk, "group:A", [T.Move("group:B", drift=True)])
+    assert [p[0] for p in acts[0].points] == [1, 2, 3] and 4 not in acts[0].residuals
+    for m in mk[:2]:
+        m["off"] = True
+    acts, err = T.plan(rec, mk, "group:A", [T.Move("group:B", drift=True)])
+    assert not acts[0].fit.drift                                # one mark left: offset only
+
+
+def test_linked_groups_fitted_together(tmp_path):
+    """Marks taken in any group of a linked set (same logger) feed ONE common fit."""
+    rec = _make(tmp_path, ("A", "B", "C"), link={"B", "C"})
+    full = _markers(rec, moved=("group:B", "group:C"))
+    mk = [{"marks": {"group:A": m["marks"]["group:A"], ("group:B" if i < 2 else "group:C"):
+                     m["marks"]["group:B" if i < 2 else "group:C"]}} for i, m in enumerate(full)]
+    acts, err = T.plan(rec, mk, "group:A", [T.Move("group:B", drift=True), T.Move("group:C", drift=True)])
+    assert not err and {a.key for a in acts} == {"group:B", "group:C"}
+    main = next(a for a in acts if not a.linked_from)
+    assert len(main.points) == 4 and {p[1] for p in main.points} == {"group:B", "group:C"}
+    assert main.fit.scale == pytest.approx(TRUE_SCALE, abs=2e-6)
+    lk = next(a for a in acts if a.linked_from)
+    assert lk.fit is main.fit

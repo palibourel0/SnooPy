@@ -12,6 +12,9 @@ Une source déjà marquée dans le repère en cours commence le repère suivant.
 La fenêtre (Outils ▸ Synchronisation…) choisit la RÉFÉRENCE (ne bouge pas) et, pour
 chaque autre source : groupe entier ou fichier par fichier, décalage seul ou décalage +
 dérive, intervalles entre fichiers corrigés ou non ; groupes liés recalés ensemble (option).
+Aperçu : graphe de la correction (position recalée − position actuelle) sur toute la source,
+repères observés (pleins : utilisés ; creux : exclus, clic pour basculer) et écarts restants.
+Groupes liés (même enregistreur, même horloge) : ajustés EN COMMUN avec les repères de chacun.
 « Annuler le dernier recalage » et « Revenir à l'origine » réparent une erreur ; les heures
 d'origine restent toujours dans le .exp. Les repères sont mémorisés dans le .pysleep.
 """
@@ -19,10 +22,12 @@ from __future__ import annotations
 
 import os
 
+import numpy as np
+import pyqtgraph as pg
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
-                               QHeaderView, QLabel, QMenu, QPushButton, QTableWidget, QTableWidgetItem,
-                               QVBoxLayout)
+                               QHeaderView, QLabel, QMenu, QPushButton, QSplitter, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import timesync as TS
 from .i18n import tr
@@ -94,6 +99,15 @@ class SyncMarkers(QObject):
 
     def add_signal(self, group, seg, i):
         self.add(TS.key_of("group", group.name), {"file": os.path.basename(seg.path), "i": int(i)})
+
+    def set_used(self, k, on):
+        """Repère utilisé (ou exclu) pour le calcul du recalage ; il reste affiché."""
+        if 0 <= k < len(self.markers) and bool(self.markers[k].get("off")) == bool(on):
+            if on:
+                self.markers[k].pop("off", None)
+            else:
+                self.markers[k]["off"] = True
+            self.changed.emit()
 
     def remove(self, k):
         if 0 <= k < len(self.markers):
@@ -194,10 +208,10 @@ MODES = (("group", "Groupe entier"), ("file", "Fichier par fichier"))
 
 
 class SyncDialog(QDialog):
-    def __init__(self, ctx, apply_fn, parent=None, reset_fn=None, undo_fn=None):
+    def __init__(self, ctx, apply_fn, parent=None, reset_fn=None, undo_fn=None, link_fn=None):
         super().__init__(parent)
         self.ctx, self.sync, self.apply_fn = ctx, ctx.sync, apply_fn
-        self.reset_fn, self.undo_fn = reset_fn, undo_fn
+        self.reset_fn, self.undo_fn, self.link_fn = reset_fn, undo_fn, link_fn
         self.setWindowTitle(tr("Synchronisation"))
         self._opts: dict[str, dict] = {}         # options par source (gardées tant que la fenêtre vit)
         self._actions = []
@@ -208,6 +222,7 @@ class SyncDialog(QDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectItems)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.cellDoubleClicked.connect(self._goto)
+        self.table.itemChanged.connect(self._use_changed)
         b_new = QPushButton(tr("Nouveau repère"))
         b_new.setToolTip(tr("La prochaine marque commence un nouveau repère (sinon : automatique quand une "
                             "source déjà marquée l'est à nouveau)"))
@@ -248,6 +263,44 @@ class SyncDialog(QDialog):
         self.linked.setToolTip(tr("Lier des groupes : clic droit sur la ligne d'un groupe dans le navigateur ▸ "
                                   "Lier à"))
         self.linked.toggled.connect(lambda *_: self._compute())
+        self.b_link = QPushButton(tr("Lier des groupes ▾"))
+        self.b_link.setToolTip(tr("Groupes d'un même enregistreur (ex. IMU, EPHY, AUX) : même horloge, "
+                                  "recalés ensemble ; leurs repères servent à un seul calcul"))
+        self.b_link.clicked.connect(self._link_menu)
+        link_row = QHBoxLayout()
+        link_row.addWidget(self.linked)
+        link_row.addWidget(self.b_link)
+        link_row.addStretch()
+
+        # aperçu de la correction
+        self.pv_src = QComboBox()
+        self.pv_src.currentIndexChanged.connect(lambda *_: self._plot())
+        self.graph = pg.GraphicsLayoutWidget()
+        self.graph.setMinimumHeight(220)
+        from .timeaxis import TimeAxis
+        self.ax1, self.ax2 = TimeAxis(orientation="bottom"), TimeAxis(orientation="bottom")
+        self.p_corr = self.graph.addPlot(row=0, col=0, axisItems={"bottom": self.ax1})
+        self.p_res = self.graph.addPlot(row=1, col=0, axisItems={"bottom": self.ax2})
+        self.p_res.setXLink(self.p_corr)
+        self.p_corr.setLabel("left", tr("Correction"), units="s")
+        self.p_res.setLabel("left", tr("Écart restant"), units="s")
+        for p in (self.p_corr, self.p_res):
+            p.showGrid(x=True, y=True, alpha=0.25)
+            p.setMenuEnabled(False)
+        self.graph.ci.layout.setRowStretchFactor(0, 3)
+        self.graph.ci.layout.setRowStretchFactor(1, 2)
+        pv_head = QHBoxLayout()
+        pv_head.addWidget(QLabel(f"<b>{tr('Aperçu de la correction')}</b> :"))
+        pv_head.addWidget(self.pv_src, 1)
+        self.pv_info = QLabel(tr("Points pleins : repères utilisés ; creux : exclus (clic sur un point : "
+                                 "l'utiliser ou l'exclure)"))
+        self.pv_info.setStyleSheet(css("color:#565f89;"))
+        pv_box = QWidget()
+        pv_lay = QVBoxLayout(pv_box)
+        pv_lay.setContentsMargins(0, 0, 0, 0)
+        pv_lay.addLayout(pv_head)
+        pv_lay.addWidget(self.graph, 1)
+        pv_lay.addWidget(self.pv_info)
         self.preview = QLabel()
         self.preview.setWordWrap(True)
         self.preview.setStyleSheet(css("color:#e0af68;"))
@@ -272,17 +325,26 @@ class SyncDialog(QDialog):
         bb.addButton(self.b_reset, QDialogButtonBox.ResetRole)
         bb.rejected.connect(self.reject)
 
+        top = QWidget()
+        tl = QVBoxLayout(top)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.addWidget(QLabel(f"<b>{tr('Repères')}</b>"))
+        tl.addWidget(self.table, 2)
+        tl.addLayout(tools)
+        tl.addLayout(ref_row)
+        tl.addWidget(self.moves, 1)
+        tl.addLayout(link_row)
+        tl.addWidget(self.preview)
+        split = QSplitter(Qt.Vertical)
+        split.addWidget(top)
+        split.addWidget(pv_box)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(f"<b>{tr('Repères')}</b>"))
-        lay.addWidget(self.table, 2)
-        lay.addLayout(tools)
-        lay.addLayout(ref_row)
-        lay.addWidget(self.moves, 1)
-        lay.addWidget(self.linked)
-        lay.addWidget(self.preview)
+        lay.addWidget(split, 1)
         lay.addWidget(hint)
         lay.addWidget(bb)
-        self.resize(940, 600)
+        self.resize(980, 820)
         self.sync.changed.connect(self._refresh)
         self._refresh()
 
@@ -304,12 +366,19 @@ class SyncDialog(QDialog):
         self.table.setHorizontalHeaderLabels([tr("Repère")] + [short_name(k) for k in srcs])
         self.table.setRowCount(len(self.sync.markers))
         from .timeaxis import fmt_clock
+        self.table.blockSignals(True)
         for r, m in enumerate(self.sync.markers):
-            self.table.setItem(r, 0, QTableWidgetItem(str(r + 1)))
+            it0 = QTableWidgetItem(str(r + 1))
+            it0.setFlags(it0.flags() | Qt.ItemIsUserCheckable)
+            it0.setCheckState(Qt.Unchecked if m.get("off") else Qt.Checked)
+            it0.setToolTip(tr("Coché : repère utilisé pour le calcul ; décoché : exclu (reste affiché "
+                              "dans l'aperçu)"))
+            self.table.setItem(r, 0, it0)
             for c, k in enumerate(srcs, 1):
                 t = self.sync.time(r, k) if k in m["marks"] else None
                 txt = "" if k not in m["marks"] else ("?" if t is None else fmt_clock(rec.start, t))
                 self.table.setItem(r, c, QTableWidgetItem(txt))
+        self.table.blockSignals(False)
         self.table.resizeColumnsToContents()
         # référence : garder le choix
         cur = self.ref.currentData()
@@ -399,6 +468,93 @@ class SyncDialog(QDialog):
         lines = [a.text for a in acts if a.linked_from] + [f"⚠ {e}" for e in errs]
         self.preview.setText("\n".join(lines))
         self.b_apply.setEnabled(bool(acts))
+        cur = self.pv_src.currentData()
+        self.pv_src.blockSignals(True)
+        self.pv_src.clear()
+        for a in acts:
+            self.pv_src.addItem(short_name(a.key) + (f"  ({tr('lié')})" if a.linked_from else ""), a.key)
+        keys = [a.key for a in acts]
+        if cur in keys:
+            self.pv_src.setCurrentIndex(keys.index(cur))
+        self.pv_src.blockSignals(False)
+        self._plot()
+
+    # --- aperçu
+    def _plot(self):
+        """Correction prévue sur toute la source + repères observés + écarts restants."""
+        self.p_corr.clear()
+        self.p_res.clear()
+        rec, ref = self.ctx.rec, self.ref.currentData()
+        key = self.pv_src.currentData()
+        act = next((a for a in self._actions if a.key == key), None)
+        if rec is None or act is None or act.model is None:
+            return
+        for ax in (self.ax1, self.ax2):
+            ax.set_start(rec.start)
+        t, c = TS.correction_curve(rec, key, act.model)
+        self.p_corr.plot(t, c, pen=pg.mkPen(SYNC_COLOR, width=2), connect="finite")
+        self.p_res.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen("#565f89", width=1)))
+        # repères : utilisés (ceux du calcul, groupes liés compris) et exclus
+        src = TS.source(rec, key)[1]
+        keys = [key] + ([TS.key_of("group", g.name) for g in TS.linked_groups(rec, src)]
+                        if key.startswith("group:") and self.linked.isChecked() else [])
+        used, off = [], []
+        for n, m in enumerate(self.sync.markers, 1):
+            marks = m.get("marks", {})
+            if ref not in marks:
+                continue
+            b = TS.locate(rec, ref, marks[ref])
+            k = next((k for k in keys if k in marks), None)
+            loc = TS.locate(rec, k, marks[k]) if k is not None and b is not None else None
+            if loc is None:
+                continue
+            # écart de la marque : (référence − position actuelle) et après recalage ; un repère d'un
+            # groupe lié est ramené à la position de la source affichée (même horloge)
+            (off if m.get("off") else used).append((n, loc.t_now, b.t_now - loc.t_now, b.t_now - act.model(loc)))
+        for pts, brush in ((used, pg.mkBrush(SYNC_COLOR)), (off, pg.mkBrush(0, 0, 0, 0))):
+            if not pts:
+                continue
+            x = np.array([p[1] for p in pts])
+            for plot, col in ((self.p_corr, 2), (self.p_res, 3)):
+                sp = pg.ScatterPlotItem(x, np.array([p[col] for p in pts]), size=10, brush=brush,
+                                        pen=pg.mkPen(SYNC_COLOR, width=1.5), data=[p[0] for p in pts],
+                                        hoverable=True, tip=lambda x, y, data: f"{tr('Repère')} {data} : {y:+.3f} s")
+                sp.sigClicked.connect(self._point_clicked)
+                plot.addItem(sp)
+            for p in pts:
+                lab = pg.TextItem(str(p[0]), color="#a9b1d6", anchor=(0.5, 1.3))
+                lab.setPos(p[1], p[2])
+                self.p_corr.addItem(lab)
+        worst = max((abs(p[3]) for p in used), default=0.0)
+        self.pv_info.setText(f"{act.text}  —  {tr('écart restant max')} {worst:.3f} s.  "
+                             + tr("Points pleins : repères utilisés ; creux : exclus (clic sur un point : "
+                                  "l'utiliser ou l'exclure)"))
+
+    def _point_clicked(self, _item, points, *_):
+        if len(points):
+            n = int(points[0].data())
+            m = self.sync.markers[n - 1]
+            self.sync.set_used(n - 1, bool(m.get("off")))
+
+    def _use_changed(self, it):
+        if it.column() == 0:
+            self.sync.set_used(it.row(), it.checkState() == Qt.Checked)
+
+    def _link_menu(self):
+        rec = self.ctx.rec
+        if rec is None or self.link_fn is None or len(rec.groups) < 2:
+            return
+        m = QMenu(self)
+        for a in rec.groups:
+            sub = m.addMenu(a.name + (f"  🔗 {', '.join(g.name for g in TS.linked_groups(rec, a))}" if a.link else ""))
+            for b in rec.groups:
+                if b is a:
+                    continue
+                on = bool(a.link) and b.link == a.link
+                act = sub.addAction(b.name, lambda a=a, b=b, on=on: self.link_fn(a, b, not on))
+                act.setCheckable(True)
+                act.setChecked(on)
+        m.exec(self.b_link.mapToGlobal(self.b_link.rect().bottomLeft()))
 
     # --- actions
     def _mark_menu(self):

@@ -59,6 +59,12 @@ class Segment:
     data: np.ndarray = field(repr=False, default=None)  # memmap (n_samples, n_chan[, 3])
     tstart: datetime | None = None   # heure d'ORIGINE du fichier (TStart), jamais modifiée par un recalage
     shift: float = 0.0               # recalage propre au fichier (s), en plus de celui du groupe
+    # fichier de temps (TimeFile) : instant de chaque échantillon STOCKÉ, en s écoulées depuis TStart
+    # (float64). Le groupe expose alors une grille régulière virtuelle à sa fréquence, calculée à la
+    # lecture (interpolation de la seule portion lue) ; les valeurs du .bin ne sont jamais modifiées.
+    times: np.ndarray = field(repr=False, default=None)
+    time_path: str = ""
+    n_raw: int = 0                   # échantillons stockés (avec fichier de temps)
 
 
 class Group:

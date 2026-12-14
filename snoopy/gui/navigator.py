@@ -289,6 +289,69 @@ NAV_OPTIONS = [  # (clé, libellé, défaut)
 GPS_GAP_S = 120.0                    # navigateur : trou entre deux positions GPS au-delà duquel la barre s'interrompt
 
 
+def arrange_blocks(blocks, order):
+    """Ordre vertical des lignes du navigateur. blocks : [(clé, x)] dans l'ordre par défaut ;
+    clé = texte (« hyp:Nom », « track:Nom », « files:Groupe »…) ou objet (ligne d'aperçu).
+    order : clés mémorisées, « nav » = emplacement de la ligne d'aperçu suivante (dans l'ordre
+    de nav.rows). Une ligne absente de `order` (nouvelle) se place après celle qui la précède
+    dans l'ordre par défaut."""
+    if not order:
+        return list(blocks)
+    named = {k: b for b in blocks if isinstance((k := b[0]), str)}
+    nav = iter([b for b in blocks if not isinstance(b[0], str)])
+    out, used = [], set()
+    for k in order:
+        b = next(nav, None) if k == "nav" else named.get(k)
+        if b is not None and id(b) not in used:
+            out.append(b)
+            used.add(id(b))
+    for i, b in enumerate(blocks):
+        if id(b) in used:
+            continue
+        pos = 0
+        for prev in reversed(blocks[:i]):
+            if id(prev) in used:
+                pos = next(j for j, x in enumerate(out) if x is prev) + 1
+                break
+        out.insert(pos, b)
+        used.add(id(b))
+    return out
+
+
+def moved_order(keys, src, dst, old_order=()):
+    """Déplace la ligne n° src avant la ligne n° dst (0..len) -> (nouvel ordre mémorisé, lignes
+    d'aperçu dans leur nouvel ordre). Les lignes masquées (dans old_order, pas dans keys)
+    gardent leur place, après la ligne qui les précédait."""
+    keys = list(keys)
+    k = keys.pop(src)
+    keys.insert(dst - 1 if dst > src else dst, k)
+    new = ["nav" if not isinstance(x, str) else x for x in keys]
+    old = list(old_order or [])
+    for i, x in enumerate(old):
+        if x == "nav" or x in new:
+            continue
+        prev = next((p for p in reversed(old[:i]) if p != "nav" and p in new), None)
+        new.insert(new.index(prev) + 1 if prev is not None else 0, x)
+    return new, [x for x in keys if not isinstance(x, str)]
+
+
+class LabelAxis(pg.AxisItem):
+    """Colonne des noms de lignes (à gauche) : glisser un nom vers le haut ou le bas =
+    réordonner les lignes ; clic droit = menu de la ligne."""
+    drag_hook = None                       # fonction(ev) -> True si le glissé est pris
+
+    def mouseDragEvent(self, ev):
+        if ev.button() == Qt.LeftButton and self.drag_hook is not None and self.drag_hook(ev):
+            return
+        ev.ignore()
+
+    def mouseClickEvent(self, ev):
+        if ev.button() == Qt.RightButton:
+            super().mouseClickEvent(ev)
+        else:
+            ev.ignore()
+
+
 class Navigator(QWidget):
     ROW_H = 1.0
     shiftRequested = Signal(object, object, float)   # groupe / caméra, fichier (ou None), recalage (s)
@@ -304,7 +367,12 @@ class Navigator(QWidget):
         self.ctx = ctx
         self.vb = NavViewBox()
         self.taxis = TimeAxis(orientation="bottom")
-        self.plot = pg.PlotWidget(viewBox=self.vb, axisItems={"bottom": self.taxis})
+        self.laxis = LabelAxis(orientation="left")
+        self.laxis.drag_hook = self._label_drag
+        self.laxis.setCursor(Qt.OpenHandCursor)
+        self.laxis.setToolTip(tr("Glisser le nom d'une ligne vers le haut ou le bas pour la déplacer ; "
+                                 "clic droit : menu de la ligne"))
+        self.plot = pg.PlotWidget(viewBox=self.vb, axisItems={"bottom": self.taxis, "left": self.laxis})
         self.plot.hideButtons()
         self.plot.setMinimumHeight(70)
         self.plot.getPlotItem().getAxis("left").setWidth(92)
@@ -352,6 +420,13 @@ class Navigator(QWidget):
         self.plot.addItem(self.cursor, ignoreBounds=True)
         self._sync = False
         self.rows = []                      # RowRenderer (lignes d'aperçu)
+        self.order = []                     # ordre vertical des lignes (voir arrange_blocks), mémorisé avec la vue
+        self._blocks = []                   # (clé, y haut, y bas) des lignes dessinées
+        self._ldrag = None                  # glissé d'une ligne (réordonner)
+        self.drop_line = pg.InfiniteLine(angle=0, pen=pg.mkPen(ink("#ff9e64"), width=2))
+        self.drop_line.setZValue(50)
+        self.drop_line.hide()
+        self.plot.addItem(self.drop_line, ignoreBounds=True)
         self._ov_scale = 1.0                # étirement des lignes d'aperçu quand le panneau est agrandi
         self._fixed_units = 0.0
         self._ov_units = 0.0
@@ -398,6 +473,7 @@ class Navigator(QWidget):
     def _on_open(self, rec):
         self.hidden_tracks = set()                # rétabli ensuite depuis la vue mémorisée
         self.heights = {}                         # idem (hauteurs des lignes en px)
+        self.order = []                           # idem (ordre des lignes)
         for rr in self.rows:
             rr.stop()
             rr.clear()
@@ -565,6 +641,10 @@ class Navigator(QWidget):
             m.addAction(tr("Supprimer la ligne"), lambda: self.remove_row(rr))
         m.addSection(tr("Lignes d'aperçu"))
         m.addAction(tr("Ajouter une ligne…"), self.add_row)
+        a = m.addAction(tr("Ordre des lignes par défaut"), self.reset_order)
+        a.setEnabled(bool(self.order))
+        a.setToolTip(tr("Glisser le nom d'une ligne vers le haut ou le bas pour la déplacer ; "
+                        "clic droit : menu de la ligne"))
         m.addSection(tr("Afficher dans le navigateur"))
         self.fill_options_menu(m)
         m.exec(QCursor.pos())
@@ -598,7 +678,10 @@ class Navigator(QWidget):
                 return False
             holder = one if one is not None else row[2]
             spans = [(a, b) for a, b, f in row[3] if one is None or f is one]
-            self.ghost.set_rects([(a, b, row[0], row[1], row[4]) for a, b in spans])
+            # tout ce qui dépend du groupe bouge avec lui : groupes liés, lignes d'aperçu de ses
+            # voies, pistes de scorage (premier groupe)
+            self.ghost.set_rects([(a, b, row[0], row[1], row[4]) for a, b in spans]
+                                 + self._dependent_rects(row[2], one, spans))
             self.ghost.setPos(0, 0)
             self.ghost.show()
             self.ghost_txt.show()
@@ -620,6 +703,36 @@ class Navigator(QWidget):
             if abs(dx) > 1e-6:
                 self.shiftRequested.emit(row[2], one, base + dx)
         return True
+
+    def _dependent_rects(self, target, one, spans):
+        """Rectangles fantômes des lignes qui suivent un recalage de `target` (aperçu du glissé)."""
+        from ..core.timesync import linked_groups
+        from ..io.exp import VideoGroup
+        rec = self.ctx.rec
+        if rec is None or isinstance(target, VideoGroup):
+            return []
+        groups = [target] + (linked_groups(rec, target) if one is None else [])
+        out = []
+        for y0, y1, g, fl, col in self._sync_rows:
+            if g is not target and any(g is x for x in groups):
+                out += [(a, b, y0, y1, col) for a, b, _f in fl]
+        faint = ink("#7aa2f7")
+        for key, top, bot in self._blocks:
+            if isinstance(key, str):
+                if one is None and rec.groups and any(rec.groups[0] is x for x in groups) \
+                        and key.startswith(("hyp:", "steps:", "track:")):
+                    out.append((0.0, rec.duration, bot, top, faint))     # le scorage suit le 1er groupe
+                continue
+            try:
+                ch = key.channel()
+            except Exception:  # noqa: BLE001
+                ch = None
+            g = getattr(ch, "group", None)
+            if g is not None and any(g is x for x in groups):
+                own = spans if g is target else [(a, b) for y0, y1, gg, fl, c in self._sync_rows
+                                                 if gg is g for a, b, _f in fl]
+                out += [(a, b, bot, top, faint) for a, b in own]
+        return out
 
     def _ask_shift(self, target, one=None):
         from PySide6.QtWidgets import QInputDialog
@@ -746,6 +859,65 @@ class Navigator(QWidget):
         rr = self.row_at(y)
         if rr is not None:
             self.edit_row(rr)
+
+    # ------------------------------------------------------------------ ordre vertical des lignes
+    def block_at(self, y):
+        return next((i for i, (_k, top, bot) in enumerate(self._blocks) if bot <= y <= top), None)
+
+    def _drop_index(self, y):
+        """Emplacement (0..n) le plus proche de y : nombre de lignes dont le milieu est au-dessus."""
+        return sum(1 for _k, top, bot in self._blocks if (top + bot) / 2 > y)
+
+    def _label_drag(self, ev):
+        """Glisser le nom d'une ligne (colonne de gauche) = la déplacer verticalement ; seule la
+        ligne fantôme et le trait d'insertion bougent pendant le glissé (rien n'est recalculé)."""
+        y = self.vb.mapSceneToView(ev.scenePos()).y()
+        if ev.isStart():
+            y0 = self.vb.mapSceneToView(ev.buttonDownScenePos()).y()
+            i = self.block_at(y0)
+            if i is None or len(self._blocks) < 2:
+                return False
+            _k, top, bot = self._blocks[i]
+            a, b = self.vb.viewRange()[0]
+            self.ghost.set_rects([(a, b, bot, top, ink("#7aa2f7"))])
+            self.ghost.setOpacity(0.35)
+            self.ghost.setPos(0, 0)
+            self.ghost.show()
+            self._ldrag = (i, y0)
+            self.laxis.setCursor(Qt.ClosedHandCursor)
+        if self._ldrag is None:
+            return False
+        ev.accept()
+        src, y0 = self._ldrag
+        self.ghost.setPos(0, y - y0)
+        dst = self._drop_index(y)
+        edge = self._blocks[dst - 1][2] if dst > 0 else self._blocks[0][1]
+        self.drop_line.setValue(edge)
+        self.drop_line.setVisible(dst not in (src, src + 1))
+        if ev.isFinish():
+            self._ldrag = None
+            self.ghost.hide()
+            self.ghost.setOpacity(0.75)
+            self.drop_line.hide()
+            self.laxis.setCursor(Qt.OpenHandCursor)
+            if dst not in (src, src + 1):
+                self.move_block(src, dst)
+        return True
+
+    def move_block(self, src, dst):
+        """Déplace la ligne n° src avant la ligne n° dst (indices de l'ordre affiché)."""
+        keys = [k for k, _t, _b in self._blocks]
+        if not (0 <= src < len(keys)) or not (0 <= dst <= len(keys)):
+            return
+        self.order, rows = moved_order(keys, src, dst, self.order)
+        self.rows = rows + [rr for rr in self.rows if rr not in rows]
+        self._draw()
+        self.rows_changed()
+
+    def reset_order(self):
+        self.order = []
+        self._draw()
+        self.rows_changed()
 
     # ------------------------------------------------------------------ lignes d'aperçu
     def row_at(self, y):
@@ -947,8 +1119,18 @@ class Navigator(QWidget):
         px2 = 2.0 * (hspan[1] - hspan[0]) / max(1, hspan[2])    # 2 pixels, en secondes, au zoom actuel
         epochs = [t for t in rec.tracks if t.kind == "Epoch" and t.name not in self.hidden_tracks]
         n_steps = 0
-        for ep in epochs:
-            if self.opt("hyp_colors") and getattr(ep, "density", None) is not None and show_density():
+        a_x, b_x = self.vb.viewRange()[0]
+        if b_x - a_x <= 0 or a_x >= rec.duration or b_x <= 0:
+            a_x, b_x = 0.0, rec.duration
+        ov_units = 0.0
+        self._sync_rows = []
+        self._grp_rows = []
+        min_w = px2                                     # une superposition brève reste visible (2 px)
+
+        # --- chaque ligne est un bloc (clé, dessin) : l'ordre vertical se règle en glissant
+        # son nom (colonne de gauche) ; ordre par défaut = celui de la liste ci-dessous
+        def band(ep):
+            if getattr(ep, "density", None) is not None and show_density():
                 y0, y1 = lane(ep.name[:12], f"hyp:{ep.name}")
                 cols = [ep.state(c).color if ep.state(c) else "#808080" for c in ep.density_codes]
                 for a, b, pr in ep.density_bins(*hspan):      # ~1 case par pixel, probabilités empilées
@@ -957,37 +1139,34 @@ class Navigator(QWidget):
                         if v > 0.002:
                             rects.append((a, b, y, y + (y1 - y0) * float(v), col))
                         y += (y1 - y0) * float(v)
-            elif self.opt("hyp_colors"):
-                y0, y1 = lane(ep.name[:12], f"hyp:{ep.name}")
-                for a, b, code in ep.overview_segments(*hspan):
-                    st = ep.state(code)
-                    if code == ep.default and (st is None or st.label in ("ND", "")):
-                        continue                    # non scoré : on laisse le fond
-                    rects.append((a, b, y0, y1, st.color if st else "#808080"))
-            if self.opt("hyp_steps"):
-                # hypnogramme chiffré (escalier) : ~0,8 rangée par état
-                if n_steps >= len(self.hyp_items):
-                    it = HypnoItem()
-                    self.plot.addItem(it)
-                    self.hyp_items.append(it)
-                it = self.hyp_items[n_steps]
-                n_steps += 1
-                nlev = max(2, len(hypno_levels(ep)))
-                h = self.units(f"steps:{ep.name}", max(2.0, 0.8 * nlev))
-                top, bot = -row - 0.05, -row - h + 0.05
-                it.set_track(ep, top, bot, span=hspan)
-                it.show()
-                hyp_ticks += it.ticks()
-                row += h
-        for it in self.hyp_items[n_steps:]:
-            it.set_track(None)
-            it.hide()
-        # lignes d'aperçu (temps-fréquence, courbes, codes couleur)
-        a_x, b_x = self.vb.viewRange()[0]
-        if b_x - a_x <= 0 or a_x >= rec.duration or b_x <= 0:
-            a_x, b_x = 0.0, rec.duration
-        ov_units = 0.0
-        for rr in self.rows:
+                return
+            y0, y1 = lane(ep.name[:12], f"hyp:{ep.name}")
+            for a, b, code in ep.overview_segments(*hspan):
+                st = ep.state(code)
+                if code == ep.default and (st is None or st.label in ("ND", "")):
+                    continue                    # non scoré : on laisse le fond
+                rects.append((a, b, y0, y1, st.color if st else "#808080"))
+
+        def steps(ep):
+            # hypnogramme chiffré (escalier) : ~0,8 rangée par état
+            nonlocal row, n_steps, hyp_ticks
+            if n_steps >= len(self.hyp_items):
+                it = HypnoItem()
+                self.plot.addItem(it)
+                self.hyp_items.append(it)
+            it = self.hyp_items[n_steps]
+            n_steps += 1
+            nlev = max(2, len(hypno_levels(ep)))
+            h = self.units(f"steps:{ep.name}", max(2.0, 0.8 * nlev))
+            top, bot = -row - 0.05, -row - h + 0.05
+            it.set_track(ep, top, bot, span=hspan)
+            it.show()
+            hyp_ticks += it.ticks()
+            row += h
+
+        def overview(rr):
+            # lignes d'aperçu (temps-fréquence, courbes, codes couleur)
+            nonlocal row, ov_units
             hh = rr.row.height * self._ov_scale
             y1_, y0_ = -row - 0.04, -row - hh + 0.04
             if rr.row.kind == "tf":
@@ -999,72 +1178,100 @@ class Navigator(QWidget):
                     rr.status, rr.data = str(e), None
             rr.draw(y0_, y1_)
             ticks.append((-row - hh / 2, rr.label()))
-            ticks += rr.y_ticks()                       # TF : fréquences à gauche
+            ticks.extend(rr.y_ticks())                  # TF : fréquences à gauche
             row += hh
             ov_units += rr.row.height
-        # pistes d'événements / marqueurs
-        for tr_ in [t for t in rec.tracks if t.name not in self.hidden_tracks]:
-            if tr_.kind == "Event":
-                y0, y1 = lane(tr_.name[:12], f"track:{tr_.name}")
-                # aperçu au pixel (des centaines de milliers d'événements restent instantanés) ;
-                # un état par tranche de hauteur : deux états qui se chevauchent restent visibles
-                from .scoring import event_slots
-                slots = event_slots(tr_)
-                h = (y1 - y0) / max(1, len(slots))
-                for code, (k, _n) in slots.items():
-                    st = tr_.state(code)
-                    col = st.color if st else "#808080"
-                    s0 = y0 + k * h
-                    for a, b, _c in tr_.overview(hspan[0], hspan[1], hspan[2], codes=[code]):
-                        rects.append((a, b, s0, s0 + h, col))
-            elif tr_.kind == "Marker":
-                # un marqueur est un instant : trait de 2 pixels quel que soit le zoom (pas une durée)
-                y0, y1 = lane(tr_.name[:12], f"track:{tr_.name}")
-                for m in tr_.markers:
-                    st = tr_.state(m.code)
-                    rects.append((m.time, m.time + px2, y0, y1, st.color if st else "#e0af68"))
-        self._sync_rows = []
-        self._grp_rows = []
-        min_w = px2                                     # une superposition brève reste visible (2 px)
-        if self.opt("files") and rec.groups:
+
+        def events(tr_):
+            y0, y1 = lane(tr_.name[:12], f"track:{tr_.name}")
+            # aperçu au pixel (des centaines de milliers d'événements restent instantanés) ;
+            # un état par tranche de hauteur : deux états qui se chevauchent restent visibles
+            from .scoring import event_slots
+            slots = event_slots(tr_)
+            h = (y1 - y0) / max(1, len(slots))
+            for code, (k, _n) in slots.items():
+                st = tr_.state(code)
+                col = st.color if st else "#808080"
+                s0 = y0 + k * h
+                for a, b, _c in tr_.overview(hspan[0], hspan[1], hspan[2], codes=[code]):
+                    rects.append((a, b, s0, s0 + h, col))
+
+        def markers(tr_):
+            # un marqueur est un instant : trait de 2 pixels quel que soit le zoom (pas une durée)
+            y0, y1 = lane(tr_.name[:12], f"track:{tr_.name}")
+            for m in tr_.markers:
+                st = tr_.state(m.code)
+                rects.append((m.time, m.time + px2, y0, y1, st.color if st else "#e0af68"))
+
+        def files(g):
             # une ligne par groupe d'acquisition (nom à gauche) : un groupe absent ou
             # incomplet se voit tout de suite (fond gris = pas de données) ; rouge = deux
             # fichiers se superposent ; cadenas ouvert = la ligne se glisse pour recaler
             from .display import acq_color
-            for gi, g in enumerate(rec.groups):
-                col = acq_color(g, rec)
-                y0, y1 = lane(self._sync_label(g, g.name, g.segments), "files")
-                self._grp_rows.append((y0, y1, g))
-                m_ = 0.12 * self.units("files", 1.0)
-                ya, yb = y0 + m_, y1 - m_
-                rects.append((0.0, rec.duration, ya, yb, ink("#2a2e42")))          # fond : absence de données
-                files = []
-                for seg in g.segments:
-                    a = seg.start_sample / g.fs
-                    rects.append((a, a + seg.n_samples / g.fs, ya, yb, col))
-                    files.append((a, a + seg.n_samples / g.fs, seg))
-                for a, b in g.overlaps():
-                    rects.append((a, max(b, a + min_w), y0, y1, OVERLAP_COLOR))
-                self._sync_rows.append((y0, y1, g, files, col))
+            col = acq_color(g, rec)
+            y0, y1 = lane(self._sync_label(g, g.name, g.segments), "files")
+            self._grp_rows.append((y0, y1, g))
+            m_ = 0.12 * self.units("files", 1.0)
+            ya, yb = y0 + m_, y1 - m_
+            rects.append((0.0, rec.duration, ya, yb, ink("#2a2e42")))          # fond : absence de données
+            fl = []
+            for seg in g.segments:
+                a = seg.start_sample / g.fs
+                rects.append((a, a + seg.n_samples / g.fs, ya, yb, col))
+                fl.append((a, a + seg.n_samples / g.fs, seg))
+            for a, b in g.overlaps():
+                rects.append((a, max(b, a + min_w), y0, y1, OVERLAP_COLOR))
+            self._sync_rows.append((y0, y1, g, fl, col))
+
+        def video(v):
+            y0, y1 = lane(self._sync_label(v, "▶ " + v.name, v.files), "videos")
+            fl = []
+            for f in v.files:
+                rects.append((f.start, f.start + max(f.span, 1.0), y0, y1, ink("#565f89")))
+                fl.append((f.start, f.start + max(f.span, 1.0), f))
+            for a, b in v.overlaps():
+                rects.append((a, max(b, a + min_w), y0 + 0.2, y1 - 0.2, OVERLAP_COLOR))
+            self._sync_rows.append((y0, y1, v, fl, ink("#565f89")))
+
+        def gps(g):
+            # traces GPS : où sont les positions (une barre par période sans trou de plus de 2 min)
+            y0, y1 = lane("⌖ " + g.name[:10], "gps")
+            t = np.asarray(g.t, float)
+            if len(t):
+                cut = np.flatnonzero(np.diff(t) > GPS_GAP_S) + 1
+                for a_, b_ in zip(np.r_[0, cut], np.r_[cut, len(t)]):
+                    rects.append((t[a_], max(t[b_ - 1], t[a_] + min_w), y0, y1, g.color))
+
+        blocks = []
+        for ep in epochs:
+            if self.opt("hyp_colors"):
+                blocks.append((f"hyp:{ep.name}", lambda ep=ep: band(ep)))
+            if self.opt("hyp_steps"):
+                blocks.append((f"steps:{ep.name}", lambda ep=ep: steps(ep)))
+        for rr in self.rows:
+            blocks.append((rr, lambda rr=rr: overview(rr)))
+        for tr_ in [t for t in rec.tracks if t.name not in self.hidden_tracks]:
+            if tr_.kind == "Event":
+                blocks.append((f"track:{tr_.name}", lambda t=tr_: events(t)))
+            elif tr_.kind == "Marker":
+                blocks.append((f"track:{tr_.name}", lambda t=tr_: markers(t)))
+        if self.opt("files"):
+            for g in rec.groups:
+                blocks.append((f"files:{g.name}", lambda g=g: files(g)))
         if self.opt("videos"):
             for v in rec.videos:
-                y0, y1 = lane(self._sync_label(v, "▶ " + v.name, v.files), "videos")
-                files = []
-                for f in v.files:
-                    rects.append((f.start, f.start + max(f.span, 1.0), y0, y1, ink("#565f89")))
-                    files.append((f.start, f.start + max(f.span, 1.0), f))
-                for a, b in v.overlaps():
-                    rects.append((a, max(b, a + min_w), y0 + 0.2, y1 - 0.2, OVERLAP_COLOR))
-                self._sync_rows.append((y0, y1, v, files, ink("#565f89")))
+                blocks.append((f"videos:{v.name}", lambda v=v: video(v)))
         if self.opt("gps"):
-            # traces GPS : où sont les positions (une barre par période sans trou de plus de 2 min)
             for g in getattr(rec, "gps", []) or []:
-                y0, y1 = lane("⌖ " + g.name[:10], "gps")
-                t = np.asarray(g.t, float)
-                if len(t):
-                    cut = np.flatnonzero(np.diff(t) > GPS_GAP_S) + 1
-                    for a_, b_ in zip(np.r_[0, cut], np.r_[cut, len(t)]):
-                        rects.append((t[a_], max(t[b_ - 1], t[a_] + min_w), y0, y1, g.color))
+                blocks.append((f"gps:{g.name}", lambda g=g: gps(g)))
+        self._blocks = []
+        for key, fn in arrange_blocks(blocks, self.order):
+            r0 = row
+            fn()
+            self._blocks.append((key, -r0, -row))          # (clé ou ligne d'aperçu, haut, bas)
+        for it in self.hyp_items[n_steps:]:
+            it.set_track(None)
+            it.hide()
         if row == 0:
             lane("")                                  # au moins une ligne (pour le curseur et la zone)
         self.rects.set_rects(rects)

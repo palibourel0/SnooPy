@@ -198,7 +198,8 @@ def mark_for(rec, key, t: float):
     if kind == "gps":
         if not len(src.t) or t < src.t[0] or t > src.t[-1]:
             return None
-        i = int(np.argmin(np.abs(src.t - t)))                  # point GPS le plus proche
+        i = int(np.clip(np.searchsorted(src.t, t), 1, len(src.t) - 1))   # point GPS le plus proche
+        i = i - 1 if abs(src.t[i - 1] - t) <= abs(src.t[i] - t) else i
         return {"t": src.original_datetime(i).isoformat()}
     return None
 
@@ -223,6 +224,9 @@ class Action:
     residuals: dict = field(default_factory=dict)   # {n° de repère: résidu (s)}
     text: str = ""
     linked_from: str = ""         # recalé parce que lié à cette source
+    # aperçu : position recalée (s) d'une marque (Loc) de la source, d'après ce recalage
+    model: object = None
+    points: list = field(default_factory=list)   # [(n° de repère, clé de la source, Loc, t_ref (s))]
 
 
 def _wall(rec, t):
@@ -236,19 +240,34 @@ def plan(rec, markers, ref: str, moves, linked: bool = True):
     ref_kind, ref_src = source(rec, ref)
     if ref_src is None:
         return [], ["référence introuvable"]
+    done = set()
     for mv in moves:
-        if mv.key == ref:
+        if mv.key == ref or mv.key in done:
             continue
         kind, src = source(rec, mv.key)
         if src is None:
             continue
-        pts = []
+        # groupes liés (même enregistreur, même horloge) : recalés EN COMMUN, avec les repères de
+        # chacun ; en mode fichier par fichier, chacun garde ses fichiers
+        keys = [mv.key]
+        if linked and kind == "group" and getattr(src, "link", "") and mv.mode == "group":
+            keys += [key_of("group", g.name) for g in linked_groups(rec, src) if key_of("group", g.name) != ref]
+        pts, pkeys = [], {}
         for n, m in enumerate(markers, 1):
+            if m.get("off"):                  # repère exclu du calcul (montré dans l'aperçu)
+                continue
             marks = m.get("marks", {})
-            if mv.key in marks and ref in marks:
-                a, b = locate(rec, mv.key, marks[mv.key]), locate(rec, ref, marks[ref])
-                if a is not None and b is not None:
-                    pts.append((n, a, _wall(rec, b.t_now)))
+            if ref not in marks:
+                continue
+            b = locate(rec, ref, marks[ref])
+            for k in keys:
+                if k in marks and b is not None:
+                    a = locate(rec, k, marks[k])
+                    if a is not None:
+                        pts.append((n, a, _wall(rec, b.t_now)))
+                        pkeys[n] = k
+                        break                 # un point par repère (même événement)
+        done.update(keys)
         if not pts:
             errors.append(f"{mv.key.partition(':')[2]} : {_tr('aucun repère commun avec la référence')}")
             continue
@@ -257,11 +276,12 @@ def plan(rec, markers, ref: str, moves, linked: bool = True):
         except ValueError as e:
             errors.append(f"{mv.key.partition(':')[2]} : {e}")
             continue
+        act.points = [(n, pkeys.get(n, mv.key), loc, (r - rec.start).total_seconds()) for n, loc, r in pts]
         actions.append(act)
         if linked and kind == "group" and getattr(src, "link", ""):
             for g in rec.groups:
                 k = key_of("group", g.name)
-                if g is src or g.link != src.link or any(x.key == k for x in moves):
+                if g is src or g.link != src.link or (mv.mode != "group" and any(x.key == k for x in moves)):
                     continue
                 if k == ref:
                     errors.append(f"{g.name} : {_tr('lié à')} {src.name}, {_tr('mais c’est la référence (non déplacé)')}")
@@ -281,7 +301,7 @@ def plan(rec, markers, ref: str, moves, linked: bool = True):
 def _plan_one(rec, kind, src, mv, pts):
     name = src.name
     if mv.mode == "file" and kind in ("group", "camera"):
-        files, res = [], {}
+        files, res, per_file = [], {}, {}
         by = {}
         for n, loc, r in pts:
             by.setdefault(id(loc.file), []).append((n, loc, r))
@@ -298,6 +318,7 @@ def _plan_one(rec, kind, src, mv, pts):
                 files.append((f, float(start - orig - src.shift), float(sc)))
                 for (n, _l, _r), rr in zip(items, y - (start + v * sc)):
                     res[n] = float(rr)
+                per_file[id(f)] = (lambda loc, start=float(start), sc=float(sc): start + loc.v * sc)
                 lines.append(f"{_base(f.path)} : {start - f.start:+.3f} s, ×{sc:.6f} ({(sc - 1) * 3600:+.2f} s/h)")
                 continue
             d = np.array([(it[2] - _wall(rec, it[1].t_now)).total_seconds() for it in items])
@@ -309,18 +330,58 @@ def _plan_one(rec, kind, src, mv, pts):
                 files.append((f, (f.shift or 0.0) + m, f.scale or 1.0))
             for (n, _l, _r), rr in zip(items, d - m):
                 res[n] = float(rr)
+            per_file[id(f)] = (lambda loc, m=m: loc.t_now + m)
             lines.append(f"{_base(f.path)} : {m:+.3f} s")
-        return Action(mv.key, kind, "file", files=files, residuals=res, text=f"{name} — " + " ; ".join(lines))
-    if kind == "camera" and mv.drift:
+
+        def model(loc):                 # fichier sans repère : ne bouge pas
+            fn = per_file.get(id(loc.file))
+            return loc.t_now if fn is None else fn(loc)
+        return Action(mv.key, kind, "file", files=files, residuals=res, text=f"{name} — " + " ; ".join(lines),
+                      model=model)
+    pure = kind == "camera" and mv.drift
+    if pure:
         p = [(loc.pure_orig, loc.pure_start, r) for _n, loc, r in pts]
     else:
         p = [(loc.t_orig, loc.file_start, r) for _n, loc, r in pts]
     ft = fit(p, mv.drift, mv.gaps)
+
+    def model(loc):
+        o, st = (loc.pure_orig, loc.pure_start) if pure else (loc.t_orig, loc.file_start)
+        return (corrected(o, ft.shift, ft.scale, ft.anchor, ft.scale_gaps, st) - rec.start).total_seconds()
     res = {n: r for (n, _l, _r), r in zip(pts, ft.residuals)}
     txt = f"{name} : {tr_offset(ft)}"
     if mv.drift and not ft.drift:
         txt += " (" + _tr("dérive : 2 repères éloignés nécessaires") + ")"
-    return Action(mv.key, kind, "group", fit=ft, residuals=res, text=txt)
+    return Action(mv.key, kind, "group", fit=ft, residuals=res, text=txt, model=model)
+
+
+def spans(rec, key) -> list:
+    """Intervalles (s, position actuelle) couverts par les données de la source."""
+    kind, src = source(rec, key)
+    if src is None:
+        return []
+    if kind == "group":
+        return [(s.start_sample / src.fs, (s.start_sample + s.n_samples - 1) / src.fs) for s in src.segments]
+    if kind == "camera":
+        return [(f.start, f.start + f.span) for f in src.files if f.span]
+    return [src.span] if len(src.t) else []
+
+
+def correction_curve(rec, key, model, n: int = 400):
+    """Aperçu d'un recalage : (t, correction) en s, t = position actuelle dans la source,
+    correction = position recalée − position actuelle ; NaN entre deux fichiers."""
+    sp = spans(rec, key)
+    total = sum(b - a for a, b in sp) or 1.0
+    ts, cs = [], []
+    for a, b in sp:
+        for t in np.linspace(a, b, max(2, int(n * (b - a) / total))):
+            loc = locate(rec, key, mark_for(rec, key, float(t)))
+            if loc is not None:
+                ts.append(loc.t_now)
+                cs.append(model(loc) - loc.t_now)
+        ts.append(np.nan)
+        cs.append(np.nan)
+    return np.array(ts, float), np.array(cs, float)
 
 
 def tr_offset(ft: Fit) -> str:
@@ -333,7 +394,7 @@ def tr_offset(ft: Fit) -> str:
 def _linked_action(rec, act, src, g):
     if act.mode == "group":
         return Action(key_of("group", g.name), "group", "group", fit=act.fit, linked_from=src.name,
-                      text=f"{g.name} : {_tr('comme')} {src.name} ({_tr('lié')})")
+                      text=f"{g.name} : {_tr('comme')} {src.name} ({_tr('lié')})", model=act.model)
     files = []
     for f, sh, _sc in act.files:                         # mêmes heures d'origine : même décalage
         for s in g.segments:
@@ -489,7 +550,7 @@ def upgrade_markers(data) -> list:
         if not isinstance(p, dict):
             continue
         if "marks" in p:
-            out.append({"marks": dict(p["marks"])})
+            out.append({"marks": dict(p["marks"])} | ({"off": True} if p.get("off") else {}))
             continue
         marks = {}
         if p.get("video"):
@@ -503,7 +564,7 @@ def upgrade_markers(data) -> list:
     return out
 
 
-__all__ = ["Action", "Fit", "Loc", "Move", "all_sources", "apply", "corrected", "fit", "fit_files", "key_of",
+__all__ = ["Action", "Fit", "Loc", "Move", "all_sources", "apply", "corrected", "correction_curve", "fit", "fit_files", "key_of",
            "linked_groups", "locate", "mark_for", "plan", "reset", "restore", "set_link", "snap_from_json",
-           "snap_to_json", "snapshot", "source",
+           "snap_to_json", "snapshot", "source", "spans",
            "upgrade_markers"]

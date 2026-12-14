@@ -320,8 +320,13 @@ def _add_group_files(group, node, exp_dir, t0):
         dt = parse_tstart(_txt(f, "TStart"))
         fs_ = _float(f, "TimeShift", 0.0)
         start = round((_file_start(tm, dt, fs_) - t0).total_seconds() * group.fs)
+        tf = _txt(f, "TimeFile")
+        tpath = resolve_path(exp_dir, tf, fdir) if tf else ""
+        if tf and not os.path.isfile(tpath):
+            print(f"[exp] fichier de temps introuvable : {tpath}")
+            continue
         if os.path.isfile(path):
-            seg = group.add_file(path, start)
+            seg = group.add_file(path, start, tpath)
             seg.tstart, seg.shift = dt, fs_
         else:
             print(f"[exp] fichier introuvable : {path}")
@@ -586,6 +591,8 @@ def _write_files(parent, files, exp_dir, default_dir="", duration=True):
     for f, ap in zip(files, abs_paths):
         fe = _sub(fs, "File")
         _sub(fe, "FileName", _rel(ap, fdir))
+        if f.get("TimeFile"):                    # instants des échantillons (s depuis TStart, float64)
+            _sub(fe, "TimeFile", _rel(os.path.normpath(os.path.join(exp_dir, f["TimeFile"])), fdir))
         if f.get("TStart"):
             _sub(fe, "TStart", f["TStart"])
         if f.get("TimeShift"):
@@ -767,7 +774,8 @@ def groups_from_recording(rec: Recording, exp_dir: str) -> list[dict]:
             sh = getattr(s, "shift", 0.0) or 0.0
             dt = getattr(s, "tstart", None) or rec.start + timedelta(seconds=s.start_sample / g.fs - g.shift - sh)
             files.append({"FileName": _rel(s.path, exp_dir), "TStart": format_tstart(dt),
-                          "Duration": s.n_samples / fs_nom * 1000, "TimeShift": sh})
+                          "Duration": s.n_samples / fs_nom * 1000, "TimeShift": sh}
+                         | ({"TimeFile": _rel(s.time_path, exp_dir)} if getattr(s, "time_path", "") else {}))
         chans = []
         by_index = {c.index: c for c in g.channels}
         for i in range(g.n_chan):          # toutes les colonnes du .bin, dans l'ordre

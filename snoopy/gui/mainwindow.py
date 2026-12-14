@@ -514,6 +514,7 @@ class MainWindow(QMainWindow):
                 "groups": [g.to_json() for g in self.ctx.groups], "clip": self.trace.clip,
                 "video": self._video_settings(),
                 "nav_rows": self.nav.rows_to_json(), "nav_heights": dict(self.nav.heights),
+                "nav_order": list(self.nav.order),
                 "nav_hidden_tracks": sorted(self.nav.hidden_tracks),
                 "trace_hidden_tracks": sorted(self.ctx.trace_hidden_tracks),
                 "track_display": {**sc.styles, **{t.name: sc.display_of(t) for t in self.ctx.rec.tracks
@@ -590,6 +591,8 @@ class MainWindow(QMainWindow):
         names = {t.name for t in self.ctx.rec.tracks}
         if "nav_heights" in data:
             self.nav.heights = {k: int(v) for k, v in (data.get("nav_heights") or {}).items()}
+        if "nav_order" in data:
+            self.nav.order = [str(k) for k in data.get("nav_order") or []]
         if "nav_hidden_tracks" in data:
             self.nav.hidden_tracks = set(data.get("nav_hidden_tracks") or []) & names
         if "trace_hidden_tracks" in data:
@@ -607,7 +610,7 @@ class MainWindow(QMainWindow):
         if "track_heights" in data:
             sc.heights = {n: int(v) for n, v in (data.get("track_heights") or {}).items()
                           if n in names and int(v) > 0}
-        if any(k in data for k in ("nav_rows", "nav_heights", "nav_hidden_tracks", "trace_hidden_tracks",
+        if any(k in data for k in ("nav_rows", "nav_heights", "nav_order", "nav_hidden_tracks", "trace_hidden_tracks",
                                    "track_display", "track_heights")):
             self.ctx.tracksChanged.emit()
             self.nav.redraw_rows()
@@ -764,6 +767,7 @@ class MainWindow(QMainWindow):
         self.ctx.set_cursor(float(sess.get("cursor", t0)))
         self.nav.hidden_tracks = set(sess.get("nav_hidden_tracks", []))
         self.nav.heights = {k: int(v) for k, v in (sess.get("nav_heights") or {}).items()}
+        self.nav.order = [str(k) for k in sess.get("nav_order") or []]
         self.ctx.trace_hidden_tracks = set(sess.get("trace_hidden_tracks", []))
         self.ctx.tracksChanged.emit()
         self.nav.set_rows(sess.get("nav_rows", []))
@@ -840,6 +844,7 @@ class MainWindow(QMainWindow):
                 "trace_hidden_tracks": sorted(self.ctx.trace_hidden_tracks),
                 "nav_rows": self.nav.rows_to_json(),
                 "nav_heights": dict(self.nav.heights),
+                "nav_order": list(self.nav.order),
                 "locked_tracks": sorted(self.ctx.scoring.locked),
                 "track_display": dict(self.ctx.scoring.styles),
                 "track_heights": dict(self.ctx.scoring.heights),
@@ -1526,7 +1531,7 @@ class MainWindow(QMainWindow):
         from .sync import SyncDialog
         if getattr(self, "_sync_dlg", None) is None:
             self._sync_dlg = SyncDialog(self.ctx, self.apply_sync, self, reset_fn=self.reset_sync,
-                                        undo_fn=self.undo_sync)
+                                        undo_fn=self.undo_sync, link_fn=self.link_groups)
         self._sync_dlg.show()
         self._sync_dlg.raise_()
 

@@ -36,7 +36,7 @@ def _sources(group) -> list[str]:
     src = getattr(group, "sources", None)
     if src:
         return list(src)
-    return [s.path for s in group.segments if s.path]
+    return [p for s in group.segments for p in (s.path, getattr(s, "time_path", "")) if p]
 
 
 def group_key(group) -> str:

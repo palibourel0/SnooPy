@@ -34,6 +34,7 @@ EXPECTED = {
     "sleepworks": ([(Menu.TRACK_IMPORT, "SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt)…", "recording")],
                    ["reader", "dialog"]),
     "yousleep": ([(Menu.TRACK_IMPORT, "Hypnogramme YouSleep (.json)…", "recording")], ["reader", "dialog"]),
+    "csvsignals": ([(Menu.FILE_IMPORT, "Fichier CSV horodaté (nouveau groupe)…", "recording")], ["reader", "dialog"]),
 }
 
 
@@ -162,7 +163,8 @@ KINDS = {"phynitty": ["import"], "gps": ["menu", "panel"], "videogen": ["tool"],
          "artefacts": ["tool"], "activity": ["tool"], "autoscore": ["tool"], "microarousal": ["tool"], "unsupervised": ["tool"], "imucalib": ["tool"],
          "imu3d": ["panel", "process", "tool"],
          "quantif": ["analysis"], "statespectrum": ["analysis"], "scorecompare": ["analysis"], "boris": ["import"],
-         "sleepworks": ["import"], "yousleep": ["import"]}
+         "sleepworks": ["import"], "yousleep": ["import"],
+         "csvsignals": ["import"]}
 
 
 def test_builtin_kinds(manager):

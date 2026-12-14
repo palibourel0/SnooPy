@@ -455,7 +455,9 @@ def free_group_name(base: str, taken) -> str:
 def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32"):
     """Ajoute à un .exp un NOUVEAU groupe d'acquisition fait de .bin que le plugin a écrits
     (nouveaux fichiers, données entrelacées sans en-tête) :
-    files = [(chemin, heure de début datetime avec fuseau, nb d'échantillons)],
+    files = [(chemin, heure de début datetime avec fuseau, nb d'échantillons[, fichier de temps])]
+    (fichier de temps : float64, s écoulées depuis le début, un instant par échantillon : les données
+    gardent leurs instants d'origine, SnooPy les lit sur une grille régulière à fs),
     channels = [(nom, unité)]. Copie de l'ancien .exp gardée (.bak), hypnogrammes prolongés.
     Renvoie (enregistrement rechargé, chemin de la copie, nb de fichiers d'hypnogramme ajoutés).
     Le .exp ouvert dans SnooPy : appeler app.save_current() avant, app.open_recording() après."""
