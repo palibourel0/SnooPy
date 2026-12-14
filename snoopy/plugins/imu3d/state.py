@@ -5,9 +5,11 @@ liens avec SnooPy : voies proposées, lecture au curseur, référence, voies d'a
   {"acc": [{"spec": spec, "sign": ±1, "name": str} × 3],
    "mag": [... × 3] | None,
    "gyro": [... × 3] | None,                    (fusion : calcul de fond, résultat en cache)
-   "fusion": {"gain": "fast" | "balanced" | "smooth"},
-   "ref": {"t": s, "mode": "level" | "full", "acc": [3], "mag": [3] | None, "C": 3×3,
-           "R": 3×3 | None (orientation fusionnée du capteur à la référence)} | None}
+   "fusion": {"gain": "fast" | "balanced" | "smooth"}}
+Pas de position de référence ici (retirée le 2026-12-14) : elle se définit UNE fois, dans la
+calibration IMU (.pscalib), et se trouve déjà dans les voies « … cal ». Une ancienne « ref »
+gardée dans le .pysleep est retirée à l'ouverture ; les anciennes voies d'angles calculées avec
+elle restent lisibles (leur spec garde sa matrice C).
 """
 from __future__ import annotations
 
@@ -32,12 +34,11 @@ SENSORS = (("acc", r"acc"), ("mag", r"mag"))
 BASE_NAMES = {"roll": "Roll", "pitch": "Pitch", "heading": "Heading", "tilt": "Tilt from vertical",
               "tilt_dir": "Tilt direction", "elev_x": "X axis elevation", "elev_y": "Y axis elevation",
               "elev_z": "Z axis elevation", "q_w": "Quaternion w", "q_x": "Quaternion x", "q_y": "Quaternion y",
-              "q_z": "Quaternion z", "rot_ref": "Rotation from reference"}
+              "q_z": "Quaternion z", "rot_ref": "Rotation from reference"}     # rot_ref : anciennes voies
 NAMES = BASE_NAMES                                   # (ancien nom)
 HEADING_NAMES = {"magnetic": "Magnetic heading", "magnetic_ref": "Magnetic heading from reference",
                  "yaw": "Relative yaw (gyroscope, drifts)", "yaw_ref": "Yaw from reference (gyroscope, drifts)"}
 PITCH_NAMES = {"biologging": "Pitch (nose up +)", "snoopy": "Pitch (nose down +)"}
-REF_HALF = 0.5               # référence : moyenne sur ± 0,5 s autour du curseur
 VIEW_HALF = 0.25             # vue 3D : médiane sur ± 0,25 s (bruit, petits mouvements)
 
 
@@ -91,9 +92,10 @@ def ensure_defaults(app) -> dict:
         cands = candidates(app)
         st["acc"] = guess(cands, "acc")
         st["mag"] = guess(cands, "mag")
-        st.setdefault("ref", None)
     if "gyro" not in st:                               # (réglages d'avant la fusion : gyroscope deviné)
         st["gyro"] = guess(candidates(app), "gyr")
+    if "ref" in st:                                   # ancienne référence de la vue 3D : retirée
+        st.pop("ref", None)
     st.setdefault("fusion", {"gain": "balanced"})
     if "conv" not in st:           # réglages existants avec des voies d'angles : signes d'avant gardés
         st["conv"] = "snoopy" if angle_lanes(app) else "biologging"
@@ -101,14 +103,10 @@ def ensure_defaults(app) -> dict:
 
 
 # ---------------------------------------------------------------------------- ce qui est calculable
-def full_ref(st) -> bool:
-    return bool(st.get("ref") and st["ref"]["mode"] == "full")
-
-
 def heading_kind(st, fused=None):
     """Ce que représente le cap selon les capteurs : "magnetic" (magnétomètre : depuis le nord
-    magnétique), "yaw" (gyroscope sans magnétomètre : lacet relatif, qui dérive), suffixe "_ref"
-    avec une référence « tout à zéro » ; None : accéléromètre seul (pas de cap possible).
+    magnétique), "yaw" (gyroscope sans magnétomètre : lacet relatif, qui dérive) ; None :
+    accéléromètre seul (pas de cap possible).
     fused : la fusion est-elle calculée (None : gyroscope configuré suffit)."""
     gyro = uses_gyro(st) if fused is None else bool(fused)
     if st.get("mag"):
@@ -117,15 +115,15 @@ def heading_kind(st, fused=None):
         kind = "yaw"
     else:
         return None
-    return kind + ("_ref" if full_ref(st) else "")
+    return kind
 
 
 def available(st, out, fused=None):
-    """(possible, raison si non) pour une sortie, d'après les capteurs et la référence."""
+    """(possible, raison si non) pour une sortie, d'après les capteurs."""
+    if out == "rot_ref":                    # référence de la vue 3D retirée (anciennes voies seulement)
+        return False, tr("Position de référence : Outils ▸ Calibration IMU")
     if out in O.NEEDS_HEADING and heading_kind(st, fused) is None:
         return False, tr("Magnétomètre (nord magnétique) ou gyroscope (lacet relatif) nécessaire")
-    if out == "rot_ref" and not full_ref(st):
-        return False, tr("Référence « tout à zéro » nécessaire")
     return True, ""
 
 
@@ -182,15 +180,14 @@ def read_vectors(app, st, t, half):
 def matrix_at(app, st, t):
     """Orientation R (3×3, monde <- corps) à l'instant t, ou None : fusion (gyroscope) si elle est
     calculée, sinon accéléromètre (+ magnétomètre)."""
-    C = np.asarray(st["ref"]["C"]) if st.get("ref") else None
     Rs = fused_sensor_matrix(app, st, t)
     if Rs is not None:
-        R = Rs if C is None else Rs @ C.T
+        R = Rs
     else:
         a, m = read_vectors(app, st, t, VIEW_HALF)
         if a is None:
             return None
-        R = O.frame(O.body(a[None], None, C), None if m is None else O.body(m[None], None, C))[0]
+        R = O.frame(O.body(a[None], None, None), None if m is None else O.body(m[None], None, None))[0]
     return None if not np.all(np.isfinite(R)) else R
 
 
@@ -264,41 +261,11 @@ def fused_sensor_matrix(app, st, t):
     return F.enu(q)[0]
 
 
-# ---------------------------------------------------------------------------- référence
-def set_reference(app, st, t, mode="level") -> bool:
-    a, m = read_vectors(app, st, t, REF_HALF)
-    if a is None or not np.all(np.isfinite(a)):
-        return False
-    Rs = fused_sensor_matrix(app, st, t)
-    st["ref"] = {"t": float(t), "mode": mode, "acc": a.tolist(), "mag": None if m is None else m.tolist(),
-                 "R": None if Rs is None else Rs.tolist()}
-    st["ref"]["C"] = _mounting(st["ref"]).tolist()
-    return True
-
-
-def _mounting(ref):
-    """Correction de montage ; avec la fusion, « tout à zéro » prend le cap fusionné de la référence."""
-    a = np.asarray(ref["acc"])
-    m = None if ref.get("mag") is None else np.asarray(ref["mag"])
-    if ref["mode"] != "full" or ref.get("R") is None:
-        return O.mounting(a, m, ref["mode"])
-    C = O.mounting(a, None, "level")
-    return O.zero_heading(C, np.asarray(ref["R"]) @ C.T)
-
-
-def set_mode(st, mode) -> None:
-    ref = st.get("ref")
-    if ref:
-        ref["mode"] = mode
-        ref["C"] = _mounting(ref).tolist()
-
-
 # ---------------------------------------------------------------------------- voies d'angles
 def angle_spec(st, out, cache=None) -> dict:
-    ref = st.get("ref")
     kind = heading_kind(st, bool(cache))
-    p = {"out": out, "C": ref["C"] if ref else None,
-         "rel_heading": bool(full_ref(st) or (kind or "").startswith("yaw")),
+    p = {"out": out, "C": None,
+         "rel_heading": bool((kind or "").startswith("yaw")),
          "conv": st.get("conv", "snoopy"), "name": channel_name(st, out, bool(cache))}
     if cache:                                          # fusion : quaternions en cache
         p.update(cache=cache, stamp=os.path.getmtime(cache))
@@ -338,12 +305,3 @@ def update_angle_lanes(app, st, wanted=None) -> int:
     if old:
         app.ctx.remove_lanes(old)
     return len(made)
-
-
-def ref_text(app, st) -> str:
-    ref = st.get("ref")
-    if not ref:
-        return tr("Aucune (axes du capteur)")
-    from snoopy.plugin import fmt_clock
-    mode = tr("mise à plat") if ref["mode"] == "level" else tr("tout à zéro")
-    return f"{fmt_clock(app.rec.start, ref['t'])} — {mode}" if app.rec is not None else mode

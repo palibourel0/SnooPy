@@ -218,11 +218,10 @@ class OrientationPanel(Panel):
         fused = bool(S.fused_ready(app, st))
         kind = S.heading_kind(st, fused)
         ang = O.compute(R[None], ("roll", "pitch", "heading", "tilt"), st.get("conv", "snoopy"),
-                        rel_heading=bool(S.full_ref(st) or (kind or "").startswith("yaw")))
+                        rel_heading=bool((kind or "").startswith("yaw")))
         parts = [f"Roll {ang['roll'][0]:+.0f}°", f"{S.channel_name(st, 'pitch', fused)} {ang['pitch'][0]:+.0f}°"]
         if kind is not None:
-            short = {"magnetic": "Heading", "magnetic_ref": "Heading (ref.)", "yaw": "Relative yaw",
-                     "yaw_ref": "Yaw (ref.)"}[kind]
+            short = {"magnetic": "Heading", "yaw": "Relative yaw"}[kind]
             parts.append(f"{short} {ang['heading'][0]:{'+' if kind != 'magnetic' else ''}.0f}°")
         parts.append(f"Tilt {ang['tilt'][0]:.0f}°")
         j = S.job(app, st)
@@ -232,7 +231,7 @@ class OrientationPanel(Panel):
             src = f"{tr('fusion en cours')} : {100 * j.progress:.0f} %"
         else:
             src = tr("accéléromètre") + (" + " + tr("magnétomètre") if st.get("mag") else "")
-        self.info.setText("   ".join(parts) + f"\n{tr('Référence')} : {S.ref_text(app, st)}   ·   {src}")
+        self.info.setText("   ".join(parts) + f"\n{src}")
 
     def _poll_fusion(self):
         app = APP
@@ -246,8 +245,6 @@ class OrientationPanel(Panel):
             if j is not None and j.error and j.error != "cancelled":
                 app.message(f"{tr('Fusion impossible')} : {j.error}", 10000)
             elif S.fused_ready(app, st):
-                if st.get("ref"):                      # cap fusionné de la référence (mode « tout à zéro »)
-                    S.set_reference(app, st, st["ref"]["t"], st["ref"]["mode"])
                 S.update_angle_lanes(app, st)
                 app.save_view()
                 app.message(tr("Orientation calculée avec le gyroscope : voies d'angles mises à jour"), 8000)
@@ -260,10 +257,6 @@ class OrientationPanel(Panel):
             return
         st = S.ensure_defaults(app)
         m = QMenu(self)
-        m.addAction(tr("Définir la position au curseur comme référence"), lambda: self.set_reference())
-        a = m.addAction(tr("Retirer la référence"), self.clear_reference)
-        a.setEnabled(bool(st.get("ref")))
-        m.addSeparator()
         m.addAction(tr("Réglages…"), lambda: settings(app))
         sm = m.addMenu(tr("Modèle 3D"))
         sm.addAction(tr("Importer un modèle (STL, OBJ)…"), self.import_model)
@@ -400,26 +393,6 @@ class OrientationPanel(Panel):
         else:
             st["model"] = md
         app.settings.setValue("model", json.dumps(md) if md else "")      # proposé aux autres enregistrements
-        app.save_view()
-        self.refresh()
-
-    def set_reference(self, mode=None):
-        app = APP
-        st = S.ensure_defaults(app)
-        mode = mode or (st["ref"]["mode"] if st.get("ref") else "level")
-        if not S.set_reference(app, st, app.ctx.cursor, mode):
-            app.message(tr("Pas de données de l'accéléromètre à cet instant."))
-            return
-        S.update_angle_lanes(app, st)
-        app.save_view()
-        self.refresh()
-        app.message(f"{tr('Référence')} : {S.ref_text(app, st)}")
-
-    def clear_reference(self):
-        app = APP
-        st = S.ensure_defaults(app)
-        st["ref"] = None
-        S.update_angle_lanes(app, st)
         app.save_view()
         self.refresh()
 

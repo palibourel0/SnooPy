@@ -560,6 +560,61 @@ def _thin(v):
     return v[:: max(1, -(-len(v) // PLOT_POINTS))]
 
 
+PLOT_ALL_POINTS = 100000             # points tracés au plus par capteur (données entières : un point par seconde)
+
+
+def sample_points(cals, channels_of, t0=0.0, t1=None, n_blocks=None, block_s=60.0, still_only=False,
+                  max_points=PLOT_ALL_POINTS, cancel=None, progress=None, info=None):
+    """Données passées dans une calibration DÉJÀ FAITE (sans recalcul), pour les graphes :
+    médianes sur 1 s de TOUTE la période [t0, t1] (n_blocks None ; sinon `n_blocks` blocs de
+    `block_s` s répartis). still_only : accéléromètre et gyroscope aux 30 % de secondes les plus
+    calmes. Au plus `max_points` points tracés par capteur, pris régulièrement dans le temps.
+    `channels_of(cal)` -> 3 voies ou None. Renvoie {capteur: points (n, 3)} ; `info` (dict),
+    si donné, reçoit {capteur: (secondes lues, points gardés)}."""
+    chans = {k: channels_of(c) for k, c in cals.items()}
+    chans = {k: c for k, c in chans.items() if c}
+    out, acc_still = {}, None
+    order = [k for k in ("acc", "mag", "gyro") if k in chans]
+    for i, k in enumerate(order):
+        ch = chans[k]
+        fs = ch[0].fs
+        dur = min(c.n_samples for c in ch) / fs
+        a, b = max(0.0, t0), dur if t1 is None else min(dur, t1)
+        if n_blocks is None or b - a <= n_blocks * block_s:
+            spans = [(a, b)]
+        else:
+            spans = [(s0, s0 + block_s) for s0 in np.linspace(a, b - block_s, n_blocks)]
+        meds, sds = [], []
+        for j, (s0, s1) in enumerate(spans):
+            if cancel is not None and cancel():
+                return out
+
+            def prog(f, j=j):
+                if progress is not None:
+                    progress((i + (j + f) / len(spans)) / len(order))
+            m, sd, _t = window_stats(ch, s0, s1, cancel=cancel, progress=prog)
+            meds.append(m)
+            sds.append(sd)
+        med, sd = np.concatenate(meds), np.concatenate(sds)
+        if not len(med):
+            continue
+        sel = np.all(np.isfinite(med), axis=1)
+        if still_only and k != "mag":
+            if k == "gyro" and acc_still is not None and len(acc_still) == len(med):
+                sel &= acc_still
+            else:
+                st = still_windows(sd, 0.3)
+                sel &= st
+                if k == "acc":
+                    acc_still = st
+        v = med[sel]
+        kept = v[:: max(1, -(-len(v) // max_points))]
+        out[k] = kept
+        if info is not None:
+            info[k] = (int(len(med)), int(len(kept)))
+    return out
+
+
 def calibrate_recording(acc=None, mag=None, gyro=None, t0=0.0, t1=None, source="data", mag_norm=1.0,
                         mag_unit="", cancel=None, progress=None, method="auto"):
     """Calibre les capteurs fournis (listes de 3 voies, ou None).

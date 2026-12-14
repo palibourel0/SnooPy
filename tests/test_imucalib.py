@@ -330,3 +330,26 @@ def test_points_kept_for_graphs_gyro_and_failed_sensor():
     res = C.calibrate_recording(None, flat, None, source="file")
     assert "mag" in res["info"]["failed"] and "mag" not in res
     assert len(res["info"]["points"]["mag"]) > 0
+
+
+def test_sample_points_for_a_reloaded_calibration():
+    """Calibration rechargée (sans recalcul) : points des graphes relus dans l'enregistrement,
+    par blocs répartis ; accéléromètre corrigé sur la sphère unité."""
+    acc, gyro, _M, _b = _calibration_session()
+    res = C.calibrate_recording(acc, None, gyro, source="file")
+    cals = {k: res[k] for k in ("acc", "gyro")}
+    by = {c.name: c for c in acc + gyro}
+
+    def of(cal):
+        return [by[n] for n in cal.channels]
+    pts = C.sample_points(cals, of, n_blocks=5, block_s=20.0, still_only=True)
+    assert set(pts) == {"acc", "gyro"} and len(pts["acc"]) > 10
+    n = np.linalg.norm(cals["acc"].apply(pts["acc"]), axis=1)
+    assert abs(np.median(n) - 1) < 0.01
+    info = {}
+    allp = C.sample_points(cals, of, info=info)                    # défaut : TOUTES les secondes
+    n_s = int(min(c.n_samples for c in acc) / acc[0].fs)
+    assert info["acc"] == (n_s, n_s) and len(allp["acc"]) == n_s
+    few = C.sample_points(cals, of, max_points=10, info=info)      # au plus max_points tracés
+    assert len(few["acc"]) <= 10 and info["acc"][0] == n_s
+    assert C.sample_points(cals, lambda cal: None) == {}

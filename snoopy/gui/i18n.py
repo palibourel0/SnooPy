@@ -1799,6 +1799,40 @@ EN.update({
     "recalage à la main": "manual resync",
     "Calibration appliquée à l'enregistrement rechargée": "Calibration applied to the recording reloaded",
     "« Calculer » pour la refaire, « Appliquer » pour la remplacer.": "“Compute” to redo it, “Apply” to replace it.",
+    "Graphes : données de l'enregistrement ouvert (échantillon réparti sur la période), brutes en gris, corrigées en couleur.":
+        "Plots: data of the open recording (sample spread over the period), raw in grey, corrected in colour.",
+    "Voies de la calibration absentes de l'enregistrement ouvert : pas de graphe.":
+        "Calibration channels not in the open recording: no plot.",
+    "Dans le repère de référence": "In the reference frame",
+    "Voies de la calibration absentes des données choisies : pas de graphe.":
+        "Calibration channels not in the chosen data: no plot.",
+    "Tracer ces données avec la calibration": "Plot these data with the calibration",
+    "Trace TOUTES les données choisies en 1 (source, période) et 2 (voies), sans et avec la calibration actuelle (calculée ou chargée), sans la recalculer":
+        "Plots ALL the data chosen in 1 (source, period) and 2 (channels), without and with the current "
+        "calibration (computed or loaded), without recomputing it",
+    "Données tracées": "Data plotted",
+    "Toutes les données de la période passées dans la calibration (sans la recalculer), une médiane par seconde : brutes en gris, calibrées en couleur":
+        "All the data of the period passed through the calibration (not recomputed), one median per second: raw "
+        "in grey, calibrated in colour",
+    "points tracés": "points plotted",
+    "j": "d",
+    "Suivre le curseur": "Follow the cursor",
+    "L'instant suit le curseur de la fenêtre principale (la fenêtre de calibration reste ouverte : placez le curseur, puis « Définir »)":
+        "The time follows the main window's cursor (the calibration window stays open: place the cursor, then "
+        "“Set”)",
+    "enregistrement ouvert": "open recording",
+    "écart à la sphère": "deviation from the sphere",
+    "centre décalé de": "centre shifted by",
+    "des points à plus de 50 % de la sphère": "of the points more than 50 % off the sphere",
+    "Sur ces données": "On these data",
+    "Position de référence définie : points calibrés tournés par sa correction (comme les voies « … cal »). Axes en trait épais : repère affiché ; en trait fin : l'autre repère (capteur ou référence) ; flèche blanche, à l'instant de référence : la verticale (accéléromètre) ou le nord magnétique (magnétomètre)":
+        "Reference position set: calibrated points turned by its correction (like the “… cal” channels). Thick "
+        "axes: frame shown; thin axes: the other frame (sensor or reference); white arrow, at the reference "
+        "time: the vertical (accelerometer) or magnetic north (magnetometer)",
+    "Verticale (pesanteur, réf.)": "Vertical (gravity, ref.)",
+    "Nord magnétique (réf.)": "Magnetic north (ref.)",
+    "capteur": "sensor",
+    "réf.": "ref.",
 })
 
 

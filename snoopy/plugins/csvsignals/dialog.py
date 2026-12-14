@@ -72,8 +72,12 @@ class CsvImportDialog(QDialog):
         self.chans.setHorizontalHeaderLabels([tr("Importer"), tr("Colonne"), tr("Nom de la voie"), tr("Unité")])
         self.chans.verticalHeader().hide()
         self.chans.setSelectionMode(QAbstractItemView.NoSelection)
-        self.chans.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.chans.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        hh = self.chans.horizontalHeader()
+        hh.setSectionResizeMode(QHeaderView.Interactive)     # largeurs réglables à la souris
+        hh.setStretchLastSection(True)                       # l'unité prend le reste
+        self.chans.setColumnWidth(0, 60)
+        self.chans.setColumnWidth(1, 200)
+        self.chans.setColumnWidth(2, 200)
         base = os.path.splitext(os.path.basename(path))[0]
         self.name = QLineEdit(free_group_name(base, [g.name for g in rec.groups]) if rec is not None else base)
         # base de temps : grille régulière (rééchantillonnée) ou instants d'origine (fichier de temps)
@@ -100,6 +104,7 @@ class CsvImportDialog(QDialog):
         self._pk_auto = True
         self.packets.toggled.connect(lambda *_: setattr(self, "_pk_auto", False) if not self._busy else None)
         self.packets.toggled.connect(lambda on: self.pround.setEnabled(on))
+        self.packets.toggled.connect(lambda on: self._update() if not self._busy else None)
         self.packets.toggled.connect(lambda on: (self.fs.setEnabled(not on), self.fs.setToolTip(
             tr("Paquets horodatés : fréquence réelle calculée à l'import d'après tous les débuts de paquets")
             if on else "")))
@@ -225,9 +230,15 @@ class CsvImportDialog(QDialog):
                          blocks=self.packets.isChecked() and kind == "datetime", block_round=self.pround.currentData())
 
     def _estimate(self):
-        f = R.estimate_rate(self.spec())
+        sp = self.spec()
+        f = 0.0
+        if sp.blocks:                      # paquets : fréquence réelle (débuts de paquets), pas le pas écrit
+            pk = R.stability(sp).get("packets")
+            f = pk["rate"] if pk else 0.0
+        if f <= 0:
+            f = R.estimate_rate(sp)
         if f > 0:
-            self.fs.setValue(f)
+            self.fs.setValue(round(f, 4))
 
     def _update(self):
         if self._busy:

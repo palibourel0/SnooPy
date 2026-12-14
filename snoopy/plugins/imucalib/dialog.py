@@ -40,6 +40,16 @@ def guess_axes(names, key):
     return out if all(out) else [None, None, None]
 
 
+def _dur(n_s):
+    """Durée lue (nombre de secondes) : « 3 j 4 h », « 5 h 12 min », « 40 min »."""
+    d, r = divmod(int(n_s), 86400)
+    h, r = divmod(r, 3600)
+    m = r // 60
+    if d:
+        return f"{d} {tr('j')} {h} h"
+    return f"{h} h {m} min" if h else f"{m} min"
+
+
 class ImuCalibrationDialog(QDialog):
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
@@ -141,6 +151,7 @@ class ImuCalibrationDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setMaximumHeight(130)
+        self.table.setMinimumHeight(110)            # jamais écrasé par un long message en dessous
         self.show_sensor = QComboBox()
         self.show_sensor.currentIndexChanged.connect(self._plot)
         self.plots = []
@@ -192,6 +203,15 @@ class ImuCalibrationDialog(QDialog):
             cb.setChecked(True)
             cb.toggled.connect(self._plot3d)
             row3.addWidget(cb)
+        self.show_ref3 = QCheckBox(tr("Dans le repère de référence"))
+        self.show_ref3.setToolTip(tr(
+            "Position de référence définie : points calibrés tournés par sa correction (comme les voies « … cal »). "
+            "Axes en trait épais : repère affiché ; en trait fin : l'autre repère (capteur ou référence) ; "
+            "flèche blanche, à l'instant de référence : la verticale (accéléromètre) ou le nord magnétique "
+            "(magnétomètre)"))
+        self.show_ref3.setEnabled(False)
+        self.show_ref3.toggled.connect(self._plot3d)
+        row3.addWidget(self.show_ref3)
         b_reset = QPushButton(tr("Vue initiale"))
         b_reset.clicked.connect(lambda: self._plot3d(reset=True))
         row3.addWidget(b_reset)
@@ -218,6 +238,12 @@ class ImuCalibrationDialog(QDialog):
         b_cur = QPushButton(tr("Curseur"))
         b_cur.setToolTip(tr("Instant du curseur de l'enregistrement ouvert"))
         b_cur.clicked.connect(lambda: self.ref_t.setValue(float(getattr(self.ctx, "cursor", 0.0) or 0.0)))
+        self.ref_follow = QCheckBox(tr("Suivre le curseur"))
+        self.ref_follow.setToolTip(tr("L'instant suit le curseur de la fenêtre principale (la fenêtre de "
+                                      "calibration reste ouverte : placez le curseur, puis « Définir »)"))
+        self.ref_follow.setChecked(True)
+        ctx.cursorMoved.connect(self._cursor_moved)
+        ctx.recordingClosed.connect(self.close)
         self.ref_mode = QComboBox()
         for key, lbl in C.REF_MODES:
             self.ref_mode.addItem(tr(lbl), key)
@@ -234,6 +260,7 @@ class ImuCalibrationDialog(QDialog):
         l4.addWidget(QLabel(tr("Instant")))
         l4.addWidget(self.ref_t)
         l4.addWidget(b_cur)
+        l4.addWidget(self.ref_follow)
         l4.addWidget(self.ref_mode)
         l4.addWidget(self.b_ref)
         l4.addWidget(self.b_ref_clear)
@@ -243,6 +270,10 @@ class ImuCalibrationDialog(QDialog):
         b_run = QPushButton(tr("Calculer"))
         b_run.setDefault(True)
         b_run.clicked.connect(self.run)
+        self.b_check = QPushButton(tr("Tracer ces données avec la calibration"))
+        self.b_check.setToolTip(tr("Trace TOUTES les données choisies en 1 (source, période) et 2 (voies), sans et "
+                                   "avec la calibration actuelle (calculée ou chargée), sans la recalculer"))
+        self.b_check.clicked.connect(self.check_data)
         self.b_save = QPushButton(tr("Enregistrer la calibration…"))
         self.b_save.clicked.connect(self.save)
         b_load = QPushButton(tr("Charger une calibration…"))
@@ -254,7 +285,7 @@ class ImuCalibrationDialog(QDialog):
         b_close = QPushButton(tr("Fermer"))
         b_close.clicked.connect(self.accept)
         bl = QHBoxLayout()
-        for b in (b_run, self.b_save, b_load, self.b_apply):
+        for b in (b_run, self.b_check, self.b_save, b_load, self.b_apply):
             bl.addWidget(b)
         bl.addStretch()
         bl.addWidget(b_close)
@@ -281,6 +312,10 @@ class ImuCalibrationDialog(QDialog):
         self._load_applied()
         self._update_buttons()
 
+    def _cursor_moved(self, t):
+        if self.ref_follow.isChecked() and self.src_rec is self.ctx.rec:
+            self.ref_t.setValue(float(t))
+
     def _load_applied(self):
         """Calibration déjà appliquée à l'enregistrement ouvert (voies « … cal ») : rechargée."""
         if self.ctx.rec is None:
@@ -292,11 +327,127 @@ class ImuCalibrationDialog(QDialog):
         self.cals = cals
         self.failed = {}
         self.orient = C.orientation_from_specs(items)
-        self.points = {}
+        # voies d'entrée EXACTES (groupe/voie) des voies « … cal » : un même nom peut exister
+        # dans plusieurs groupes
+        self._applied_keys = {}
+        for _n, sp in items:
+            if isinstance(sp, dict) and sp.get("op") == "imucal" and len(sp.get("args", [])) == 3:
+                keys = [a.get("key", "") for a in sp["args"]]
+                names = [k.split("/", 1)[-1] for k in keys]
+                for kind, cal in cals.items():
+                    if list(cal.channels) == names:
+                        self._applied_keys.setdefault(kind, keys)
         self.source_path = ""
+        n = self._sample_open()
         self.msg.setText(tr("Calibration appliquée à l'enregistrement rechargée") + " : "
                          + ", ".join(tr(dict((a, b) for a, b, _p in SENSORS).get(k, k)) for k in cals)
-                         + ". " + tr("« Calculer » pour la refaire, « Appliquer » pour la remplacer."))
+                         + ". " + self._sample_text(n)
+                         + tr("« Calculer » pour la refaire, « Appliquer » pour la remplacer."))
+        self._show()
+
+    def _open_channels(self, cal):
+        """Voies X, Y, Z de la calibration dans l'enregistrement ouvert (mêmes noms), ou None."""
+        if self.ctx.rec is None:
+            return None
+        from snoopy.plugin import channel_key
+        keys = getattr(self, "_applied_keys", {}).get(cal.kind)
+        if keys:
+            byk = {channel_key(c): c for c in self.ctx.rec.channels}
+            if all(k in byk for k in keys):
+                return [byk[k] for k in keys]
+        by = {c.name: c for c in self.ctx.rec.channels}
+        return [by[n] for n in cal.channels] if all(n in by for n in cal.channels) else None
+
+    def _sample_open(self, channels_of=None):
+        """Graphes d'une calibration rechargée : données (enregistrement ouvert par défaut ; blocs
+        répartis, période choisie), corrigées par cette calibration, SANS la recalculer.
+        Renvoie le nombre de capteurs vus."""
+        self.points = {}
+        if channels_of is None:
+            if self.ctx.rec is None:
+                return 0
+            channels_of = self._open_channels
+        if not self.cals:
+            return 0
+        pd = QProgressDialog(tr("Lecture des données…"), tr("Annuler"), 0, 1000, self)
+        pd.setWindowModality(Qt.WindowModal)
+        pd.setMinimumDuration(400)
+        pd.setAutoReset(False)
+        pd.setAutoClose(False)
+        cancelled = [False]
+        pd.canceled.connect(lambda: cancelled.__setitem__(0, True))
+
+        def prog(f):
+            pd.setValue(min(999, int(1000 * f)))
+            QApplication.processEvents()
+        self._read_info = {}
+        try:
+            self.points = C.sample_points(self.cals, channels_of, self.t0.value() * 60,
+                                          self.t1.value() * 60 or None, cancel=lambda: cancelled[0],
+                                          progress=prog, info=self._read_info)
+        except Exception:  # noqa: BLE001 — graphes seulement : la calibration reste chargée
+            self.points = {}
+        self._close_progress(pd)
+        return len(self.points)
+
+    def _sample_text(self, n):
+        if n:
+            names0 = {k: tr(lbl) for k, lbl, _p in SENSORS}
+            read = ", ".join(f"{names0.get(k, k)} {_dur(n_s)}" + (f" ({n_p} {tr('points tracés')})" if n_p < n_s else "")
+                             for k, (n_s, n_p) in getattr(self, "_read_info", {}).items())
+            txt = (tr("Toutes les données de la période passées dans la calibration (sans la recalculer), "
+                      "une médiane par seconde : brutes en gris, calibrées en couleur") + (f" — {read}" if read else "")
+                   + ". ")
+            # la calibration convient-elle À CES DONNÉES ? écart à la sphère et centre du nuage corrigé
+            names = {k: tr(lbl) for k, lbl, _p in SENSORS}
+            fit = []
+            for k, cal in self.cals.items():
+                pts = self.points.get(k)
+                if k == "gyro" or pts is None or len(pts) < 10:
+                    continue
+                w = cal.apply(pts)
+                nrm = float(cal.norm or 1.0)
+                r = np.linalg.norm(w, axis=1) / nrm
+                r = r[np.isfinite(r)]
+                # écart ROBUSTE (quelques pics ne le gonflent pas) : écart-type équivalent de l'IQR
+                q1, q3 = np.percentile(r, [25, 75])
+                dev = 100 * float(q3 - q1) / 1.349
+                far = 100 * float(np.mean(np.abs(r - 1) > 0.5))           # points loin de la sphère
+                ctr = 100 * float(np.linalg.norm(np.median(w, axis=0) if k == "mag" else np.zeros(3))) / nrm
+                fit.append(f"{names.get(k, k)} : {tr('écart à la sphère')} {dev:.1f} %"
+                           + (f", {tr('centre décalé de')} {ctr:.0f} %" if k == "mag" else "")
+                           + (f", {far:.0f} % {tr('des points à plus de 50 % de la sphère')}" if far >= 1 else ""))
+            if fit:                                  # simple information : les graphes sont toujours tracés
+                txt += tr("Sur ces données") + " : " + " ; ".join(fit) + ". "
+            return txt
+        return tr("Voies de la calibration absentes des données choisies : pas de graphe.") + " " \
+            if self.cals else ""
+
+    def _data_channels(self, cal):
+        """Voies X, Y, Z d'une calibration dans les données choisies en 1 : mêmes noms que
+        celles de la calibration, sinon celles choisies en 2."""
+        chans = self._channels()
+        if self.src_rec is self.ctx.rec:
+            ch = self._open_channels(cal)
+            if ch:
+                return ch
+        by = {c.name: c for c in chans}
+        if all(n in by for n in cal.channels):
+            return [by[n] for n in cal.channels]
+        return self._picked(cal.kind)
+
+    def check_data(self):
+        """Données choisies (1 : source et période ; 2 : voies) passées dans la calibration
+        actuelle, sans la recalculer."""
+        if not self.cals or self.src_rec is None:
+            return
+        self.failed = {}
+        n = self._sample_open(self._data_channels)
+        a, b = self.t0.value(), self.t1.value()
+        per = f"{a:g} – {b:g} min" if b else f"{a:g} min – {tr('fin')}"
+        src = tr("enregistrement ouvert") if self.src_rec is self.ctx.rec else os.path.basename(
+            getattr(self.src_rec, "path", "") or "")
+        self.msg.setText(f"{tr('Données tracées')} : {src}, {per}. " + self._sample_text(n))
         self._show()
 
     # ------------------------------------------------------------------ source / voies
@@ -332,6 +483,7 @@ class ImuCalibrationDialog(QDialog):
         return list(rec.channels) if rec is not None else []
 
     def _fill_channels(self):
+        from snoopy.plugin import channel_key
         chans = self._channels()
         names = [c.name for c in chans]
         for k, _lbl, pat in SENSORS:
@@ -341,8 +493,9 @@ class ImuCalibrationDialog(QDialog):
                 co.clear()
                 co.addItem("—", None)
                 for c in chans:
-                    co.addItem(f"{c.name} ({c.group.name}, {c.fs:g} Hz)", c.name)
-                co.setCurrentIndex(max(0, co.findData(g)) if g else 0)
+                    co.addItem(f"{c.name} ({c.group.name}, {c.fs:g} Hz)", channel_key(c))
+                gk = next((channel_key(c) for c in chans if c.name == g), None) if g else None
+                co.setCurrentIndex(max(0, co.findData(gk)) if gk else 0)
                 co.blockSignals(False)
             self.use[k].setChecked(all(guess))
         self._update_buttons()
@@ -360,7 +513,10 @@ class ImuCalibrationDialog(QDialog):
         names = [co.currentData() for co in self.combos[k]]
         if None in names or len(set(names)) < 3:
             return None
-        by = {c.name: c for c in self._channels()}
+        from snoopy.plugin import channel_key
+        by = {channel_key(c): c for c in self._channels()}
+        if any(n not in by for n in names):
+            return None
         chans = [by[n] for n in names]
         if len({c.fs for c in chans}) > 1:
             return None
@@ -368,9 +524,11 @@ class ImuCalibrationDialog(QDialog):
 
     def _update_buttons(self):
         self.b_save.setEnabled(bool(self.cals))
+        self.b_check.setEnabled(bool(self.cals) and self.src_rec is not None)
         self.b_apply.setEnabled(bool(self.cals) and self.ctx.rec is not None)
         self.b_ref.setEnabled("acc" in self.cals and self.src_rec is not None)
         self.b_ref_clear.setEnabled(self.orient is not None)
+        self.show_ref3.setEnabled(self.orient is not None)
         o = self.orient
         if o is None:
             self.ref_lbl.setText(tr("Aucune : axes du capteur"))
@@ -722,6 +880,12 @@ class ImuCalibrationDialog(QDialog):
         def add(it):
             self.gl.addItem(it)
             self._gl_items.append(it)
+        # position de référence : points calibrés exprimés dans le repère choisi (R · w)
+        R = np.asarray(self.orient.matrix, np.float64) if self.orient is not None and k != "gyro" else None
+        in_ref = R is not None and self.show_ref3.isChecked()
+
+        def turn(w):
+            return w @ R.T if in_ref else w
         many = pts is not None and len(pts) > 5000
         sz = 2.5 if many else 4.0
         if pts is not None and len(pts):
@@ -735,10 +899,10 @@ class ImuCalibrationDialog(QDialog):
             if cal is not None and self.show_cal3.isChecked():
                 c = rgba.copy()
                 c[3] = 0.55 if many else 1.0
-                add(gl.GLScatterPlotItem(pos=cal.apply(pts).astype(np.float32), size=sz, pxMode=True,
+                add(gl.GLScatterPlotItem(pos=turn(cal.apply(pts)).astype(np.float32), size=sz, pxMode=True,
                                          color=tuple(c)))
         if posn is not None and len(posn) and self.show_cal3.isChecked():
-            add(gl.GLScatterPlotItem(pos=cal.apply(posn).astype(np.float32), size=11, pxMode=True,
+            add(gl.GLScatterPlotItem(pos=turn(cal.apply(posn)).astype(np.float32), size=11, pxMode=True,
                                      color=(1, 1, 1, 1)))
         if self.show_sph3.isChecked() and k != "gyro":              # sphère visée : méridiens et parallèles
             g = pg.mkColor(ink("#9ece6a")).getRgbF()
@@ -759,6 +923,45 @@ class ImuCalibrationDialog(QDialog):
                 add(gl.GLTextItem(pos=e[1] * 1.05, text=AXES[i], color=tuple(int(255 * x) for x in c)))
             except Exception:       # noqa: BLE001  (anciennes versions de pyqtgraph : pas de texte)
                 pass
+        if R is not None:
+            # l'AUTRE repère en trait fin : axes du capteur vus dans la référence (colonnes de R),
+            # ou axes de la référence vus dans le capteur (lignes de R)
+            other = R if in_ref else R.T
+            tag = tr("capteur") if in_ref else tr("réf.")
+            for i, a in enumerate("xyz"):
+                c = (*pg.mkColor(axis_colors()[a]).getRgbF()[:3], 0.9)
+                e = np.zeros((2, 3), np.float32)
+                e[1] = other[:, i] * 1.15 * nrm
+                add(gl.GLLinePlotItem(pos=e, color=c, width=1, antialias=True))
+                try:
+                    add(gl.GLTextItem(pos=e[1] * 1.08, text=f"{AXES[i]} {tag}",
+                                      color=tuple(int(255 * x) for x in c)))
+                except Exception:   # noqa: BLE001
+                    pass
+            # flèche blanche, mesurée à l'instant de référence : accéléromètre -> la verticale
+            # (pesanteur ; au repos l'accéléromètre mesure le Haut) ; magnétomètre -> le NORD
+            # magnétique (composante horizontale du champ, perpendiculaire à la verticale)
+            g0, label = None, ""
+            up = None if self.orient.acc is None else np.asarray(self.orient.acc, np.float64)
+            if up is not None and np.linalg.norm(up) > 0:
+                up = up / np.linalg.norm(up)
+            if k == "acc" and up is not None:
+                g0, label = up, tr("Verticale (pesanteur, réf.)")
+            elif k == "mag" and self.orient.mag is not None and up is not None:
+                m = np.asarray(self.orient.mag, np.float64)
+                h = m - np.dot(m, up) * up
+                if np.linalg.norm(h) > 1e-9:
+                    g0, label = h / np.linalg.norm(h), tr("Nord magnétique (réf.)")
+            if g0 is not None:
+                g0 = turn(g0) * nrm
+                add(gl.GLLinePlotItem(pos=np.array([[0, 0, 0], g0], np.float32), color=(1, 1, 1, 1), width=3,
+                                      antialias=True))
+                add(gl.GLScatterPlotItem(pos=g0[None].astype(np.float32), size=12, pxMode=True,
+                                         color=(1, 1, 1, 1)))
+                try:
+                    add(gl.GLTextItem(pos=g0 * 1.12, text=label, color=(255, 255, 255, 255)))
+                except Exception:   # noqa: BLE001
+                    pass
         if reset or self._gl_norm != nrm:                           # caméra : la sphère entière en vue
             self._gl_norm = nrm
             self._fit_camera()
@@ -805,10 +1008,11 @@ class ImuCalibrationDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), f"{p}\n\n{tr(str(e))}")
             return
         self.failed = {}
-        self.points = {}
         self.source_path = p
+        n = self._sample_open(self._data_channels if self.src_rec is not None else None)
         self.msg.setText(f"{tr('Calibration chargée')} : {p}"
-                         + (f" ({tr('avec la position de référence')})" if self.orient is not None else ""))
+                         + (f" ({tr('avec la position de référence')})" if self.orient is not None else "")
+                         + ". " + self._sample_text(n))
         self._show()
 
     # ------------------------------------------------------------------ application
@@ -859,6 +1063,20 @@ class ImuCalibrationDialog(QDialog):
 
 
 def calibration_dialog(ctx, parent=None):
+    """Fenêtre NON MODALE (une seule) : on peut revenir dans la fenêtre principale pendant la
+    calibration (déplacer le curseur pour la position de référence, regarder les voies)."""
+    d = getattr(parent, "_imucalib_dialog", None)
+    try:
+        if d is not None and d.isVisible():
+            d.raise_()
+            d.activateWindow()
+            return d
+    except RuntimeError:                     # fenêtre détruite
+        pass
     d = ImuCalibrationDialog(ctx, parent)
-    d.exec()
+    d.setModal(False)
+    d.setAttribute(Qt.WA_DeleteOnClose)
+    if parent is not None:
+        parent._imucalib_dialog = d
+    d.show()
     return d

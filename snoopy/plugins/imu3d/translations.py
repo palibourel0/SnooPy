@@ -5,8 +5,12 @@ EN = {
     "Orientation 3D (IMU)": "3D orientation (IMU)",
     "Orientation 3D (IMU)…": "3D orientation (IMU)…",
     "1. Capteurs et axes": "1. Sensors and axes",
-    "2. Position de référence": "2. Reference position",
-    "3. Voies d'angles (avec les autres voies)": "3. Angle channels (with the other channels)",
+    "Position de référence du logger (montage) : Outils ▸ Calibration IMU, cadre 4 ; elle est déjà dans les "
+    "voies « … cal ». Ici, on ne tourne que le modèle 3D (clic droit ▸ Orienter).":
+        "Reference position of the logger (mounting): Tools ▸ IMU calibration, box 4; it is already in the "
+        "“… cal” channels. Here, only the 3D model is turned (right-click ▸ Orient).",
+    "Position de référence : Outils ▸ Calibration IMU": "Reference position: Tools ▸ IMU calibration",
+    "2. Voies d'angles (avec les autres voies)": "2. Angle channels (with the other channels)",
     "Accéléromètre": "Accelerometer",
     "Magnétomètre (cap)": "Magnetometer (heading)",
     "Signe de l'axe (− : axe inversé)": "Axis sign (−: reversed axis)",

@@ -39,9 +39,9 @@ import numpy as np
 EULER = ("roll", "pitch", "heading")
 TILT = ("tilt", "tilt_dir")
 ELEV = ("elev_x", "elev_y", "elev_z")
-QUAT = ("q_w", "q_x", "q_y", "q_z", "rot_ref")
+QUAT = ("q_w", "q_x", "q_y", "q_z")       # rot_ref (référence de la vue 3D, retirée) : anciennes voies seulement
 OUTPUTS = EULER + TILT + ELEV + QUAT
-NEEDS_HEADING = ("heading",) + QUAT          # le cap (ou un lacet) doit être défini
+NEEDS_HEADING = ("heading",) + QUAT + ("rot_ref",)          # le cap (ou un lacet) doit être défini
 CONVS = ("biologging", "snoopy")
 UNITLESS = ("q_w", "q_x", "q_y", "q_z")
 EPS = 1e-12

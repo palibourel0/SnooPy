@@ -151,12 +151,16 @@ logger) are fitted together: the marks of every group of the link feed one fit.
 
 Plugin settings for this recording (`app.recording_state()`): key `"plugin_state"` of the
 `.pysleep`, `{plugin id: {…}}`; e.g. `imu3d` (3D orientation): channels and signs of the axes,
-reference position, 3D model (path, rotation, colour), sign convention `"conv"` (`"biologging"`
+3D model (path, rotation, colour), sign convention `"conv"` (`"biologging"`
 or `"snoopy"`). Channels computed by a plugin (`{"op": "<id>.<name>", "args": [...], "p": {...}}`,
 e.g. `imu3d.angle`) are kept like other derived channels; without the plugin, they are not
 displayed. `imu3d` angle channels: `p.out` (`roll`, `pitch`, `heading`, `tilt`, `tilt_dir`,
-`elev_x|y|z`, `q_w|x|y|z`, `rot_ref`), `p.conv` (absent in channels made before 2026-12-08: read
-as `"snoopy"`, pitch + = X down), `p.rel_heading`, `p.C` (reference), `p.name`.
+`elev_x|y|z`, `q_w|x|y|z`), `p.conv` (absent in channels made before 2026-12-08: read
+as `"snoopy"`, pitch + = X down), `p.rel_heading`, `p.C`, `p.name`. **No reference position in
+imu3d since 2026-12-14**: the logger's reference position is set once in the IMU calibration
+(`"orientation"` of the `.pscalib`) and is already in the `… cal` channels. An old `"ref"` key of
+the imu3d state is dropped on opening; old angle channels keep their `p.C` (and `rot_ref`) and
+are still computed; new ones have `p.C` null.
 
 Old pairs `{"video": {"cam", "file", "v"}, "signal": {"group", "file", "i"}}`: converted on
 reading. Shift history (last 30, for *Undo the last shift* even after a restart): key

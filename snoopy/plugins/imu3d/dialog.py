@@ -4,9 +4,9 @@ from __future__ import annotations
 import copy
 
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QMessageBox, QPushButton, QRadioButton, QVBoxLayout)
+                               QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout)
 
-from snoopy.plugin import fmt_clock, tr
+from snoopy.plugin import tr
 
 from . import orientation as O
 from . import state as S
@@ -75,36 +75,8 @@ class OrientationDialog(QDialog):
         grid.addWidget(note, 5, 0, 1, 7)
         lay.addWidget(g1)
 
-        # --- 2. référence
-        g2 = QGroupBox(tr("2. Position de référence"))
-        v2 = QVBoxLayout(g2)
-        self.ref_lab = QLabel()
-        v2.addWidget(self.ref_lab)
-        h = QHBoxLayout()
-        self.r_level = QRadioButton(tr("Mise à plat (le cap réel est gardé)"))
-        self.r_full = QRadioButton(tr("Tout à zéro (le cap de la référence devient 0)"))
-        full = bool(self.st.get("ref") and self.st["ref"]["mode"] == "full")
-        (self.r_full if full else self.r_level).setChecked(True)
-        h.addWidget(self.r_level)
-        h.addWidget(self.r_full)
-        v2.addLayout(h)
-        h = QHBoxLayout()
-        self.b_ref = QPushButton()
-        self.b_ref.clicked.connect(self._set_ref)
-        b_clear = QPushButton(tr("Retirer la référence"))
-        b_clear.clicked.connect(self._clear_ref)
-        h.addWidget(self.b_ref)
-        h.addWidget(b_clear)
-        h.addStretch(1)
-        v2.addLayout(h)
-        n2 = QLabel(tr("Placez le curseur sur un moment où le logger est dans la position voulue (animal immobile, "
-                       "à plat…). Les orientations et les angles sont ensuite calculés par rapport à elle."))
-        n2.setWordWrap(True)
-        v2.addWidget(n2)
-        lay.addWidget(g2)
-
         # --- 3. voies d'angles : une famille par convention ; libellés selon ce qui est calculable
-        g3 = QGroupBox(tr("3. Voies d'angles (avec les autres voies)"))
+        g3 = QGroupBox(tr("2. Voies d'angles (avec les autres voies)"))
         v3 = QVBoxLayout(g3)
         hc = QHBoxLayout()
         hc.addWidget(QLabel(tr("Signes")))
@@ -128,8 +100,7 @@ class OrientationDialog(QDialog):
                            "(0° = +X vers le bas, 90° = +Y vers le bas)"),
             "elev_x": tr("Angle de l'axe avec l'horizontale (+ = vers le haut), de −90 à 90°"),
             "q_w": tr("Orientation complète du logger (corps -> monde Est, Nord, Haut), sans unité ; pour "
-                      "l'export vers d'autres logiciels"),
-            "rot_ref": tr("Angle de la rotation depuis la position de référence (0–180°)")}
+                      "l'export vers d'autres logiciels")}
         tips["elev_y"] = tips["elev_z"] = tips["elev_x"]
         for k in ("q_x", "q_y", "q_z"):
             tips[k] = tips["q_w"]
@@ -150,16 +121,18 @@ class OrientationDialog(QDialog):
         lay.addWidget(g3)
         for w in (self.use_mag, self.use_gyro):
             w.toggled.connect(self._update_outputs)
-        for w in (self.r_level, self.r_full):
-            w.toggled.connect(self._update_outputs)
         self.conv.currentIndexChanged.connect(self._update_outputs)
         self._update_outputs()
+        n3 = QLabel(tr("Position de référence du logger (montage) : Outils ▸ Calibration IMU, cadre 4 ; elle est "
+                       "déjà dans les voies « … cal ». Ici, on ne tourne que le modèle 3D (clic droit ▸ Orienter)."))
+        n3.setWordWrap(True)
+        n3.setStyleSheet("color:#7f88b5;")
+        lay.addWidget(n3)
 
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
-        self._refresh()
 
     # ------------------------------------------------------------------
     def _picked(self, k):
@@ -190,16 +163,10 @@ class OrientationDialog(QDialog):
                                                              "(ou décochez-le)."))
             return False
         gain = self.gain.currentData()
-        changed = acc != self.st.get("acc") or mag != self.st.get("mag")
         self.st["acc"], self.st["mag"], self.st["gyro"] = acc, mag, gyro
         self.st["fusion"] = {"gain": gain}
         self.st["conv"] = self.conv.currentData()
-        if changed and self.st.get("ref"):               # axes changés : référence recalculée au même instant
-            S.set_reference(self.app, self.st, self.st["ref"]["t"], self._mode())
         return True
-
-    def _mode(self):
-        return "full" if self.r_full.isChecked() else "level"
 
     def _preview(self):
         """Réglages tels que la fenêtre les montre (capteurs cochés, mode, signes), sans les garder."""
@@ -207,8 +174,6 @@ class OrientationDialog(QDialog):
         st["mag"] = (self._picked("mag") or [{}] * 3) if self.use_mag.isChecked() else None
         st["gyro"] = (self._picked("gyro") or [{}] * 3) if self.use_gyro.isChecked() else None
         st["conv"] = self.conv.currentData()
-        if st.get("ref"):
-            st["ref"] = dict(st["ref"], mode=self._mode())
         return st
 
     def _update_outputs(self, *_):
@@ -224,30 +189,9 @@ class OrientationDialog(QDialog):
         txt = {None: tr("Accéléromètre seul : roll, pitch, inclinaison et élévations ; pas de cap (il faut un "
                         "magnétomètre pour le nord, ou un gyroscope pour un lacet relatif)."),
                "magnetic": tr("Cap depuis le nord magnétique (magnétomètre)."),
-               "magnetic_ref": tr("Cap magnétique compté depuis celui de la référence (−180…180°)."),
                "yaw": tr("Sans magnétomètre : lacet relatif du gyroscope (pas de nord ; dérive lentement), "
-                         "disponible quand la fusion est calculée."),
-               "yaw_ref": tr("Sans magnétomètre : lacet du gyroscope compté depuis la référence (dérive "
-                             "lentement), disponible quand la fusion est calculée.")}[kind]
+                         "disponible quand la fusion est calculée.")}[kind]
         self.caps.setText(txt)
-
-    def _refresh(self):
-        self.ref_lab.setText(f"{tr('Référence')} : {S.ref_text(self.app, self.st)}")
-        rec = self.app.rec
-        t = self.app.ctx.cursor
-        self.b_ref.setText(f"{tr('Définir la position au curseur comme référence')}  "
-                           f"({fmt_clock(rec.start, t) if rec is not None else ''})")
-
-    def _set_ref(self):
-        if not self._store_axes():
-            return
-        if not S.set_reference(self.app, self.st, self.app.ctx.cursor, self._mode()):
-            QMessageBox.warning(self, self.windowTitle(), tr("Pas de données de l'accéléromètre à cet instant."))
-        self._refresh()
-
-    def _clear_ref(self):
-        self.st["ref"] = None
-        self._refresh()
 
     def reject(self):
         self.st.clear()
@@ -257,8 +201,6 @@ class OrientationDialog(QDialog):
     def accept(self):
         if not self._store_axes():
             return
-        if self.st.get("ref") and self.st["ref"]["mode"] != self._mode():
-            S.set_mode(self.st, self._mode())
         wanted = [o for o, cb in self.outs.items() if cb.isChecked() and cb.isEnabled()]
         S.update_angle_lanes(self.app, self.st, wanted)
         S.start_fusion(self.app, self.st)                 # gyroscope : calcul de fond (voies mises à jour à la fin)

@@ -159,12 +159,35 @@ def test_labels_follow_available_sensors():
     assert S.channel_name(st, "pitch") == "Pitch (nose up +)"
     st["gyro"] = gyr
     assert S.heading_kind(st) == "yaw" and "Relative yaw" in S.channel_name(st, "heading")
-    assert not S.available(st, "rot_ref")[0]
-    st["ref"] = {"mode": "full"}
-    assert S.heading_kind(st) == "yaw_ref" and S.available(st, "rot_ref")[0]
+    assert not S.available(st, "rot_ref")[0]                  # référence de la vue 3D retirée
+    st["ref"] = {"mode": "full"}                              # ancienne référence : sans effet
+    assert S.heading_kind(st) == "yaw"
     st["mag"] = acc
-    assert S.channel_name(st, "heading") == "Magnetic heading from reference"
-    st["ref"] = None
     assert S.channel_name(st, "heading") == "Magnetic heading"
     st["conv"] = "snoopy"
     assert S.channel_name(st, "pitch") == "Pitch (nose down +)"
+
+
+def test_old_3d_reference_dropped_and_old_angle_channels_still_computed():
+    """Référence de la vue 3D retirée (2026-12-14) : une ancienne « ref » du .pysleep est
+    retirée ; une ancienne voie d'angles (rot_ref, matrice C dans sa spec) se calcule toujours."""
+    from snoopy.plugins.imu3d import state as S
+
+    class Ctx:
+        lanes = []
+    class App:
+        ctx = Ctx()
+        rec = None
+        def recording_state(self, *_a, **_k):
+            return self.st
+    app = App()
+    app.st = {"acc": [{"spec": {"op": "ch", "key": "Imu/AX"}, "sign": 1}] * 3, "mag": None, "gyro": None,
+              "conv": "biologging", "ref": {"t": 1.0, "mode": "full", "C": np.eye(3).tolist()}}
+    st = S.ensure_defaults(app)
+    assert "ref" not in st
+    R = _random_rotations(5, np.random.default_rng(9))
+    a, m = _measure(R)
+    C = O.mounting(a[0], m[0], "full")
+    ys = [a[:, 0], a[:, 1], a[:, 2], m[:, 0], m[:, 1], m[:, 2]]
+    y = O.angle_channel(ys, 32.0, out="rot_ref", C=C)
+    assert np.isfinite(y).all() and y.dtype == np.float32
