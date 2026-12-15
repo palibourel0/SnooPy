@@ -1,7 +1,8 @@
 """Outils > Détection d'artefacts : fenêtres jointives de 5 s, rejet sur le VeDBA
 (accéléromètre), l'amplitude EEG et la corrélation croisée entre voies EEG, avec les
 mêmes seuils pour tout l'enregistrement (méthode du pipeline MATLAB StateSpectrum,
-cf. analysis/artefacts.py). Pas besoin d'hypnogramme.
+cf. detect.py). Pas besoin d'hypnogramme. Chaque critère se coche ou se décoche ; le filtre
+de départ de l'EEG est facultatif (passe-haut, passe-bas ou passe-bande).
 
 Résultat : une piste d'événements (un état par raison de rejet, affichée sur la voie
 concernée), et en option un CSV avec l'heure absolue de chaque fenêtre rejetée."""
@@ -10,11 +11,11 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QSettings, Qt, QThread, Signal
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMessageBox, QProgressDialog, QSpinBox, QVBoxLayout)
 
-from .detect import REASONS, ArtefactParams, detect, write_csv
+from .detect import REASONS, ArtefactParams, check_params, detect, write_csv
 from snoopy.plugin import Event, EventTrack, State
 from snoopy.plugin import tr
 
@@ -68,6 +69,19 @@ def _checked(w):
     return [w.item(i).text() for i in range(w.count()) if w.item(i).checkState() == Qt.Checked]
 
 
+FILTERS = [("hp", "Passe-haut"), ("lp", "Passe-bas"), ("bp", "Passe-bande")]
+# case à cocher (attribut de la fenêtre) -> réglage de ArtefactParams
+CRITERIA = {"c_vedba": "use_vedba", "c_peak": "use_peak", "c_rms": "use_rms", "c_flat": "use_flat",
+            "c_sat": "use_sat", "c_xc_high": "use_xc_high", "c_xc_low": "use_xc_low", "c_max_bad": "use_max_bad"}
+
+
+def _row(*widgets):
+    h = QHBoxLayout()
+    for w in widgets:
+        h.addWidget(w)
+    return h
+
+
 class ArtefactDialog(QDialog):
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
@@ -105,51 +119,73 @@ class ArtefactDialog(QDialog):
         gb = QGroupBox(tr("Fenêtres et filtre"))
         f = QFormLayout(gb)
         self.epoch = _spin(self._f("epoch", d.epoch), 1, 60, 1, suffix=" s")
-        self.hp = _spin(self._f("hp_fc", d.hp_fc), 0.01, 10, 2, suffix=" Hz")
+        self.filt = QCheckBox(tr("Filtrer l'EEG (aller-retour)"))
+        self.filt.setChecked(self.s.value("artefacts/use_filter", d.use_filter, type=bool))
+        self.filt.setToolTip(tr("Filtre appliqué à l'EEG avant l'amplitude, la voie plate et les corrélations. "
+                                "Décoché : signal brut, centré dans chaque fenêtre."))
+        self.ftype = QComboBox()
+        for k, lab in FILTERS:
+            self.ftype.addItem(tr(lab), k)
+        self.ftype.setCurrentIndex(max(0, self.ftype.findData(self.s.value("artefacts/filter_type", d.filter_type))))
+        self.hp = _spin(self._f("hp_fc", d.hp_fc), 0.01, 50000, 2, suffix=" Hz")
+        self.lp = _spin(self._f("lp_fc", d.lp_fc), 0.01, 50000, 2, suffix=" Hz")
+        self.hp.setToolTip(tr("Coupure basse : les fréquences plus basses sont retirées"))
+        self.lp.setToolTip(tr("Coupure haute : les fréquences plus hautes sont retirées"))
+        self.dash = QLabel("–")
         self.order = QSpinBox()
         self.order.setRange(1, 20)
         self.order.setValue(int(self._f("hp_order", d.hp_order)))
         f.addRow(tr("Durée des fenêtres"), self.epoch)
-        h = QHBoxLayout()
-        h.addWidget(self.hp)
-        h.addWidget(QLabel(tr("ordre")))
-        h.addWidget(self.order)
-        f.addRow(tr("Passe-haut EEG (aller-retour)"), h)
+        self.order_lab = QLabel(tr("ordre"))
+        f.addRow(self.filt, _row(self.ftype, self.hp, self.dash, self.lp, self.order_lab, self.order))
         lay.addWidget(gb)
 
         # ---------------- seuils
-        gb = QGroupBox(tr("Seuils de rejet"))
+        gb = QGroupBox(tr("Critères de rejet (cochés = pris en compte)"))
         f = QFormLayout(gb)
+
+        def crit(attr, text, tip=""):
+            c = QCheckBox(text)
+            c.setChecked(self.s.value(f"artefacts/{CRITERIA[attr]}", True, type=bool))
+            c.setToolTip(tip)
+            c.toggled.connect(self._sync)
+            setattr(self, attr, c)
+            return c
         self.v_auto = QCheckBox(tr("auto (médiane + K·MAD)"))
         self.v_auto.setChecked(self.s.value("artefacts/vedba_auto", True, type=bool))
         self.v_k = _spin(self._f("vedba_k", d.vedba_k), 1, 50, 1)
         self.v_thr = _spin(self._f("vedba_thr", 0.05), 0.0001, 10, 4, suffix=" g")
-        h = QHBoxLayout()
-        for w in (self.v_auto, QLabel("K"), self.v_k, QLabel(tr("ou fixe")), self.v_thr):
-            h.addWidget(w)
-        f.addRow(tr("VeDBA moyen"), h)
+        self.v_row = [self.v_auto, QLabel("K"), self.v_k, QLabel(tr("ou fixe")), self.v_thr]
+        f.addRow(crit("c_vedba", tr("VeDBA moyen"), tr("Mouvement : décoché, l'accéléromètre n'est pas lu")),
+                 _row(*self.v_row))
         self.amp = _spin(self._f("amp_abs", d.amp_abs), 1, 1e6, 0, suffix=" µV")
         self.rms_k = _spin(self._f("rms_k", d.rms_k), 1, 50, 1)
-        h = QHBoxLayout()
-        for w in (self.amp, QLabel(tr("RMS : K")), self.rms_k):
-            h.addWidget(w)
-        f.addRow(tr("Amplitude EEG |max|"), h)
+        f.addRow(crit("c_peak", tr("Amplitude EEG |max|")), self.amp)
+        f.addRow(crit("c_rms", tr("RMS EEG : K (médiane + K·MAD)")), self.rms_k)
         self.flat = _spin(self._f("flat_rms", d.flat_rms), 0, 1000, 2, suffix=" µV")
-        f.addRow(tr("Voie plate si RMS <"), self.flat)
+        f.addRow(crit("c_flat", tr("Voie plate si RMS <")), self.flat)
+        f.addRow(crit("c_sat", tr("Voie saturée (butées de l'acquisition)"),
+                      tr("Plus de 0,1 % des échantillons de la fenêtre aux limites du convertisseur "
+                         "(signal brut, avant filtre)")))
         self.xc_auto = QCheckBox(tr("auto"))
         self.xc_auto.setChecked(self.s.value("artefacts/xc_auto", True, type=bool))
         self.xc_thr = _spin(self._f("xc_high_thr", 0.97), 0.5, 1, 3)
-        h = QHBoxLayout()
-        for w in (self.xc_auto, QLabel(tr("ou fixe")), self.xc_thr):
-            h.addWidget(w)
-        f.addRow(tr("Corrélation croisée élevée (médiane des paires)"), h)
+        self.xc_row = [self.xc_auto, QLabel(tr("ou fixe")), self.xc_thr]
+        f.addRow(crit("c_xc_high", tr("Corrélation croisée élevée (médiane des paires)")), _row(*self.xc_row))
         self.xc_ratio = _spin(self._f("xc_low_ratio", d.xc_low_ratio), 0, 1, 2)
-        f.addRow(tr("Voie mal corrélée si < × médiane des autres"), self.xc_ratio)
+        f.addRow(crit("c_xc_low", tr("Voie mal corrélée si < × médiane des autres"),
+                      tr("Rejetée aussi si sa corrélation est très en dessous de sa propre valeur habituelle "
+                         "(médiane − 5·MAD)")), self.xc_ratio)
         self.max_bad = QSpinBox()
         self.max_bad.setRange(1, 64)
         self.max_bad.setValue(int(self._f("max_bad_chan", d.max_bad_chan)))
-        f.addRow(tr("Fenêtre rejetée si voies mauvaises ≥"), self.max_bad)
+        f.addRow(crit("c_max_bad", tr("Fenêtre rejetée si voies mauvaises ≥"),
+                      tr("Compte les voies rejetées par les critères d'amplitude, de voie plate ou saturée et de "
+                         "mauvaise corrélation : sans effet si aucun d'eux n'est coché")), self.max_bad)
         lay.addWidget(gb)
+        self.filt.toggled.connect(self._sync)
+        self.ftype.currentIndexChanged.connect(self._sync)
+        self._sync()
 
         # ---------------- sortie
         gb = QGroupBox(tr("Résultat"))
@@ -173,9 +209,30 @@ class ArtefactDialog(QDialog):
         except (TypeError, ValueError):
             return default
 
+    def _sync(self, *_):
+        """Grise les réglages sans effet ; n'affiche que les coupures du type de filtre choisi."""
+        kind = self.ftype.currentData()
+        self.hp.setVisible(kind != "lp")
+        self.lp.setVisible(kind != "hp")
+        self.dash.setVisible(kind == "bp")
+        for w in (self.ftype, self.hp, self.dash, self.lp, self.order_lab, self.order):
+            w.setEnabled(self.filt.isChecked())
+        self.acc.setEnabled(self.c_vedba.isChecked())
+        for c, ws in ((self.c_vedba, self.v_row), (self.c_peak, [self.amp]), (self.c_rms, [self.rms_k]),
+                      (self.c_flat, [self.flat]), (self.c_xc_high, self.xc_row), (self.c_xc_low, [self.xc_ratio])):
+            for w in ws:
+                w.setEnabled(c.isChecked())
+        chan = any(c.isChecked() for c in (self.c_peak, self.c_rms, self.c_flat, self.c_sat, self.c_xc_low))
+        self.c_max_bad.setEnabled(chan)
+        self.max_bad.setEnabled(chan and self.c_max_bad.isChecked())
+
     # ------------------------------------------------------------------
     def _params(self) -> ArtefactParams:
         p = ArtefactParams()
+        for attr, key in CRITERIA.items():
+            setattr(p, key, getattr(self, attr).isChecked())
+        p.use_filter, p.filter_type = self.filt.isChecked(), self.ftype.currentData()
+        p.lp_fc = self.lp.value()
         p.epoch = self.epoch.value()
         p.t0 = self.t0.value() * 60
         p.t1 = self.t1.value() * 60
@@ -192,7 +249,7 @@ class ArtefactDialog(QDialog):
         s = self.s
         s.setValue("artefacts/eeg", _checked(self.eeg))
         s.setValue("artefacts/acc", _checked(self.acc))
-        for k in ("epoch", "hp_fc", "hp_order", "vedba_k", "amp_abs", "rms_k", "flat_rms", "xc_low_ratio",
+        for k in (*CRITERIA.values(), "use_filter", "filter_type", "lp_fc", "epoch", "hp_fc", "hp_order", "vedba_k", "amp_abs", "rms_k", "flat_rms", "xc_low_ratio",
                   "max_bad_chan"):
             s.setValue(f"artefacts/{k}", getattr(p, k))
         s.setValue("artefacts/vedba_thr", self.v_thr.value())
@@ -203,14 +260,16 @@ class ArtefactDialog(QDialog):
         s.setValue("artefacts/csv", self.csv.isChecked())
 
     def _go(self):
-        eeg, acc = _checked(self.eeg), _checked(self.acc)
-        if len(eeg) < 2:
-            QMessageBox.warning(self, self.windowTitle(), tr("Choisissez au moins 2 voies EEG."))
+        p = self._params()
+        eeg = _checked(self.eeg)
+        acc = _checked(self.acc) if p.use_vedba else []
+        err = check_params(p, min((self.rec.channel(n).fs for n in eeg), default=0.0), len(eeg), len(acc))
+        if err:
+            QMessageBox.warning(self, self.windowTitle(), err)
             return
         if acc and len(acc) != 3:
             QMessageBox.warning(self, self.windowTitle(), tr("Choisissez les 3 axes de l'accéléromètre (ou aucun)."))
             return
-        p = self._params()
         if p.t1 <= p.t0:
             QMessageBox.warning(self, self.windowTitle(), tr("La fin doit être après le début."))
             return
@@ -244,11 +303,25 @@ class ArtefactDialog(QDialog):
         self._wk = wk
         wk.progress.connect(lambda f: dlg.setValue(int(f * 1000)))
         dlg.canceled.connect(lambda: setattr(wk, "stop", True))
-        wk.finished_ok.connect(lambda out: (dlg.close(), self._done(out, eeg, p)))
+        wk.finished_ok.connect(lambda out: (dlg.close(), self._done(out, eeg, p, bool(acc))))
         wk.failed.connect(lambda err: (dlg.close(), QMessageBox.critical(self, self.windowTitle(), err)))
         wk.start()
 
-    def _done(self, out, eeg, p):
+    @staticmethod
+    def _describe(p) -> str:
+        """Filtre et critères utilisés (gardés avec la piste, en anglais comme les raisons de rejet)."""
+        f = p.filter_spec()
+        if f is None:
+            txt = "no filter"
+        else:
+            fc = f"{f['f1']:g}" + (f"-{f['f2']:g}" if f["type"] == "bp" else "")
+            txt = f"{dict(hp='high-pass', lp='low-pass', bp='band-pass')[f['type']]} {fc} Hz order {f['order']}"
+        names = {"use_vedba": "VeDBA", "use_peak": "EEG peak", "use_rms": "EEG RMS", "use_flat": "Flat",
+                 "use_sat": "Saturated", "use_xc_high": "High xcorr", "use_xc_low": "Low xcorr",
+                 "use_max_bad": "Too many bad ch"}
+        return f"{txt} ; criteria: {', '.join(n for k, n in names.items() if getattr(p, k))}"
+
+    def _done(self, out, eeg, p, has_acc=True):
         if out is None:
             return                                     # annulé
         win, F, R, ev = out
@@ -271,7 +344,7 @@ class ArtefactDialog(QDialog):
             t = new_event_track(rec, name, states, allow_overlap=True)
         t.display = "shade"                          # ombrage sur la voie concernée
         what = tr("Détection d'artefacts")
-        t.source = f"{what} : {p.epoch:g} s, {', '.join(eeg)}"
+        t.source = f"{what} : {p.epoch:g} s, {', '.join(eeg)} ; {self._describe(p)}"
         t.events = [Event(a, b, c, cm, ch) for a, b, c, ch, cm in ev]
         t._reindex()
         t.dirty = True
@@ -282,11 +355,22 @@ class ArtefactDialog(QDialog):
                f"({len(ev)} {tr('événements dans la piste')} « {name} »).", ""]
         r = R.summary[0] if R.summary else None
         if r is not None:
-            msg.append(f"{tr('Seuils')} : VeDBA {r['vedba_thr_g']:.4f} g, {tr('corrélation élevée')} "
-                       f"{r['xc_high_thr']:.3f}, |EEG| {p.amp_abs:g} µV")
-            msg.append("")
+            thr = []
+            if p.use_vedba and has_acc:
+                thr.append(f"VeDBA {r['vedba_thr_g']:.4f} g")
+            if p.use_xc_high:
+                thr.append(f"{tr('corrélation élevée')} {r['xc_high_thr']:.3f}")
+            if p.use_peak:
+                thr.append(f"|EEG| {p.amp_abs:g} µV")
+            if thr:
+                msg += [f"{tr('Seuils')} : {', '.join(thr)}", ""]
+            used = {"VeDBA": p.use_vedba and has_acc, "AMP": p.use_peak or p.use_rms, "FLAT": p.use_flat or p.use_sat,
+                    "XC-HI": p.use_xc_high, "XC-LO": p.use_xc_low, "N-CH": p.use_max_bad and p.chan_criteria}
             for k, (_c, lab, sh, *_x) in enumerate(REASONS):
                 if sh == "MIX":                        # pas d'hypnogramme : jamais de changement d'état
+                    continue
+                if not used.get(sh, True):
+                    msg.append(f"  {lab:<18}{'–':>6}   {tr('non testé')}")
                     continue
                 msg.append(f"  {lab:<18}{r['pct_' + sh]:>6.1f} % {tr('des fenêtres')}")
         if self.csv.isChecked():

@@ -1017,12 +1017,38 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Fenêtres et filtre": "Windows and filter",
     "Durée des fenêtres": "Window length",
     "ordre": "order",
-    "Passe-haut EEG (aller-retour)": "EEG high-pass (zero phase)",
-    "Seuils de rejet": "Rejection thresholds",
+    "Filtrer l'EEG (aller-retour)": "Filter the EEG (zero phase)",
+    "Filtre appliqué à l'EEG avant l'amplitude, la voie plate et les corrélations. Décoché : signal brut, centré dans chaque fenêtre.":
+        "Filter applied to the EEG before amplitude, flat channel and correlations. Unchecked: raw signal, centred in each window.",
+    "Coupure basse : les fréquences plus basses sont retirées": "Low cut-off: lower frequencies are removed",
+    "Coupure haute : les fréquences plus hautes sont retirées": "High cut-off: higher frequencies are removed",
+    "Critères de rejet (cochés = pris en compte)": "Rejection criteria (checked = used)",
+    "Mouvement : décoché, l'accéléromètre n'est pas lu": "Movement: unchecked, the accelerometer is not read",
+    "RMS EEG : K (médiane + K·MAD)": "EEG RMS: K (median + K·MAD)",
+    "Voie saturée (butées de l'acquisition)": "Saturated channel (acquisition limits)",
+    "Plus de 0,1 % des échantillons de la fenêtre aux limites du convertisseur (signal brut, avant filtre)":
+        "More than 0.1 % of the samples of the window at the converter limits (raw signal, before the filter)",
+    "Rejetée aussi si sa corrélation est très en dessous de sa propre valeur habituelle (médiane − 5·MAD)":
+        "Also rejected if its correlation is far below its own usual value (median − 5·MAD)",
+    "Compte les voies rejetées par les critères d'amplitude, de voie plate ou saturée et de mauvaise corrélation : sans effet si aucun d'eux n'est coché":
+        "Counts the channels rejected by the amplitude, flat or saturated channel and poor correlation criteria: no effect if none of them is checked",
+    "« Voies mauvaises » compte les voies rejetées par les autres critères : cochez-en au moins un autre.":
+        "“Bad channels” counts the channels rejected by the other criteria: check at least one other.",
+    "Aucun critère n'est coché : cochez au moins un critère de rejet.":
+        "No criterion is checked: check at least one rejection criterion.",
+    "Le VeDBA est le seul critère coché : choisissez les 3 axes de l'accéléromètre.":
+        "VeDBA is the only criterion checked: choose the 3 accelerometer axes.",
+    "Choisissez au moins une voie EEG.": "Choose at least one EEG channel.",
+    "Les critères de corrélation demandent au moins 2 voies EEG.": "The correlation criteria need at least 2 EEG channels.",
+    "La fréquence de coupure doit être positive.": "The cut-off frequency must be positive.",
+    "Passe-bande : la fréquence basse ({a} Hz) doit être inférieure à la fréquence haute ({b} Hz).":
+        "Band-pass: the low frequency ({a} Hz) must be below the high frequency ({b} Hz).",
+    "Fréquence de coupure {a} Hz trop haute : elle doit être inférieure à {b} Hz, la moitié de la fréquence d'échantillonnage des voies EEG ({c} Hz).":
+        "Cut-off frequency {a} Hz too high: it must be below {b} Hz, half the sampling rate of the EEG channels ({c} Hz).",
+    "non testé": "not tested",
     "auto (médiane + K·MAD)": "auto (median + K·MAD)",
     "ou fixe": "or fixed",
     "VeDBA moyen": "Mean VeDBA",
-    "RMS : K": "RMS: K",
     "Amplitude EEG |max|": "EEG amplitude |max|",
     "Voie plate si RMS <": "Flat channel if RMS <",
     "auto": "auto",
@@ -1034,7 +1060,6 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "écrire aussi un CSV (heure absolue de chaque fenêtre rejetée)":
         "also write a CSV (absolute time of each rejected window)",
     "Détecter": "Detect",
-    "Choisissez au moins 2 voies EEG.": "Choose at least 2 EEG channels.",
     "Choisissez les 3 axes de l'accéléromètre (ou aucun).": "Choose the 3 accelerometer axes (or none).",
     "La fin doit être après le début.": "End must be after start.",
     "Détection des artefacts…": "Detecting artefacts…",

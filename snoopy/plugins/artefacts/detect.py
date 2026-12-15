@@ -5,8 +5,9 @@ ss_RejectArtefacts) :
 
 1. Fenêtres : `epoch` s (5 par défaut) placées dans chaque épisode (bout) d'un même
    état de l'hypnogramme (mode « bout » : fenêtres pures), ou grille régulière (« grid »).
-2. EEG passe-haut Butterworth (0,5 Hz, ordre 10, aller-retour, sections du 2e ordre),
-   lu par morceaux avec une marge pour absorber les effets de bord.
+2. EEG filtré (facultatif) : Butterworth passe-haut, passe-bas ou passe-bande, aller-retour,
+   sections du 2e ordre (par défaut passe-haut 0,5 Hz, ordre 10), lu par morceaux avec une
+   marge pour absorber les effets de bord.
 3. Caractéristiques par fenêtre :
    - VeDBA moyen (accéléromètre X Y Z : accélération - moyenne glissante de 2 s) ;
    - par voie EEG : |max|, RMS, fraction d'échantillons sur les butées du CAN ;
@@ -23,6 +24,10 @@ ss_RejectArtefacts) :
      8 Trop de voies rejetées (>= max_bad_chan)          -> toutes les voies
    Seuils automatiques = médiane + K x 1,4826 x MAD sur toutes les fenêtres (par défaut :
    un même seuil pour tous les états), ou calculés dans chaque état (auto_per_state).
+   Chaque critère 3 à 8 peut être désactivé (`use_*`, 4 = pic et RMS, 5 = plat et saturation) :
+   il n'est alors ni calculé ni pris en compte. Les raisons 1 et 2 ne sont pas des critères
+   d'artefact mais la validité de la fenêtre ; sans VeDBA, l'accéléromètre n'est pas lu (ses
+   trous ne comptent donc pas comme données manquantes).
    L'hypnogramme est facultatif : sans lui, grille régulière de fenêtres.
 
 Les temps sont en secondes depuis le début de l'enregistrement.
@@ -61,14 +66,26 @@ class ArtefactParams:
     t0: float | None = None            # limites d'analyse (s depuis le début) ; None = tout
     t1: float | None = None
     # filtrage / lecture
-    hp_fc: float = 0.5
-    hp_order: int = 10
+    use_filter: bool = True
+    filter_type: str = "hp"            # "hp" | "lp" | "bp"
+    hp_fc: float = 0.5                 # coupure basse (hp, bp), Hz
+    lp_fc: float = 35.0                # coupure haute (lp, bp), Hz
+    hp_order: int = 10                 # ordre du filtre, quel que soit son type
     pad: float = 30.0
     chunk: float = 1800.0
     # caractéristiques
     vedba_static: float = 2.0
     xc_lag: float = 0.1
     gap_guard: float = 2.0
+    # critères pris en compte
+    use_vedba: bool = True
+    use_peak: bool = True              # |max| > amp_abs
+    use_rms: bool = True               # RMS > médiane + rms_k x MAD
+    use_flat: bool = True
+    use_sat: bool = True
+    use_xc_high: bool = True
+    use_xc_low: bool = True
+    use_max_bad: bool = True           # sans effet seul : compte les voies rejetées par les autres
     # seuils
     reject_mixed: bool = True
     auto_per_state: bool = False       # True : seuils automatiques calculés dans chaque état
@@ -87,6 +104,50 @@ class ArtefactParams:
     xc_low_k: float = 5.0
     xc_low_ratio: float = 0.4
     max_bad_chan: int = 4
+
+    @property
+    def chan_criteria(self) -> bool:
+        """Au moins un critère qui rejette une voie (nécessaire à « trop de voies rejetées »)."""
+        return self.use_peak or self.use_rms or self.use_flat or self.use_sat or self.use_xc_low
+
+    @property
+    def use_xc(self) -> bool:
+        return self.use_xc_high or self.use_xc_low
+
+    def filter_spec(self) -> dict | None:
+        """Réglages au format de l'opération « filter » de SnooPy ; None = pas de filtre."""
+        if not self.use_filter:
+            return None
+        f = {"hp": {"f1": self.hp_fc}, "lp": {"f1": self.lp_fc}, "bp": {"f1": self.hp_fc, "f2": self.lp_fc}}
+        return {"type": self.filter_type, **f[self.filter_type], "order": int(self.hp_order)}
+
+
+def check_params(p: ArtefactParams, fs: float, n_eeg: int, n_acc: int) -> str | None:
+    """Ce qui empêche la détection (message traduit), ou None. fs : fréquence la plus basse des voies EEG."""
+    from snoopy.plugin import tr
+    if not (p.use_vedba or p.use_xc_high or p.chan_criteria):
+        if p.use_max_bad:
+            return tr("« Voies mauvaises » compte les voies rejetées par les autres critères : cochez-en au moins un autre.")
+        return tr("Aucun critère n'est coché : cochez au moins un critère de rejet.")
+    if p.use_vedba and not n_acc and not (p.use_xc_high or p.chan_criteria):
+        return tr("Le VeDBA est le seul critère coché : choisissez les 3 axes de l'accéléromètre.")
+    if n_eeg < 1:
+        return tr("Choisissez au moins une voie EEG.")
+    if p.use_xc and n_eeg < 2:
+        return tr("Les critères de corrélation demandent au moins 2 voies EEG.")
+    f = p.filter_spec()
+    if f is not None:
+        fcs = [f["f1"], f["f2"]] if f["type"] == "bp" else [f["f1"]]
+        if min(fcs) <= 0:
+            return tr("La fréquence de coupure doit être positive.")
+        if f["type"] == "bp" and f["f1"] >= f["f2"]:
+            return tr("Passe-bande : la fréquence basse ({a} Hz) doit être inférieure à la fréquence haute ({b} Hz).").format(
+                a=f"{f['f1']:g}", b=f"{f['f2']:g}")
+        if max(fcs) >= fs / 2:
+            return tr("Fréquence de coupure {a} Hz trop haute : elle doit être inférieure à {b} Hz, la moitié de la "
+                      "fréquence d'échantillonnage des voies EEG ({c} Hz).").format(
+                a=f"{max(fcs):g}", b=f"{fs / 2:g}", c=f"{fs:g}")
+    return None
 
 
 @dataclass
@@ -241,14 +302,22 @@ def compute_features(eeg_chans, acc_chans, win: Windows, p: ArtefactParams, prog
     nS = int(round(p.epoch * fs))
     scl = np.array([eeg_scale(c) for c in eeg_chans])
     rails = [_rails(c) for c in eeg_chans]
-    sos = ss.butter(p.hp_order, p.hp_fc, btype="highpass", fs=fs, output="sos")
+    if not p.use_vedba:
+        acc_chans = []
+    spec = p.filter_spec()
+    need_rms = p.use_rms or p.use_flat
+    need_eeg = p.use_peak or need_rms or p.use_xc           # critères calculés sur le signal filtré
+    sos = None
+    if spec is not None and need_eeg:
+        from snoopy.plugin import filter_sos
+        sos = filter_sos(spec, fs)
     pairs = np.array([(i, j) for i in range(nE) for j in range(i + 1, nE)], int).reshape(-1, 2)
     L = int(round(p.xc_lag * fs))
     nfft = 1 << int(math.ceil(math.log2(2 * nS - 1)))
     lag_ix = np.r_[0:L + 1, nfft - L:nfft]
 
     F = Features(vedba=np.full(nW, np.nan), maxabs=np.full((nE, nW), np.nan), rms=np.full((nE, nW), np.nan),
-                 satfrac=np.zeros((nE, nW)), xc=np.full((len(pairs), nW), np.nan), missing=np.zeros(nW, bool),
+                 satfrac=np.full((nE, nW), np.nan), xc=np.full((len(pairs), nW), np.nan), missing=np.zeros(nW, bool),
                  pairs=pairs, chan_names=[c.name for c in eeg_chans])
     if nW == 0:
         return F
@@ -263,37 +332,44 @@ def compute_features(eeg_chans, acc_chans, win: Windows, p: ArtefactParams, prog
         s0, raw = _read(eeg_chans, t_a - p.pad, t_b + p.pad, fs)
         nan = np.isnan(raw)
         nanrow = nan.any(axis=1)
-        sat = np.zeros_like(nan)
-        for c, r in enumerate(rails):
-            if r is not None:
-                lo, hi = r
-                tol = 0.0005 * (hi - lo)                  # comme MATLAB : |v| >= 0.999 x demi-plage
-                with np.errstate(invalid="ignore"):
-                    sat[:, c] = (raw[:, c] <= lo + tol) | (raw[:, c] >= hi - tol)
-        x = raw * scl
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)         # voie sans données -> NaN
-            med = np.nanmedian(x, axis=0)
-        x = x - np.nan_to_num(med)
-        x[nan] = 0.0
-        if len(x) > 3 * (2 * len(sos) + 1):
-            x = ss.sosfiltfilt(sos, x, axis=0)
+        nx = len(raw)
         g = int(round(p.gap_guard * fs))
         guard = np.convolve(nanrow.astype(float), np.ones(2 * g + 1), mode="same") > 0 if g > 0 else nanrow
         rel = np.round((win.t0[ix] - s0 / fs) * fs).astype(np.int64)
-        I = np.clip(rel[:, None] + np.arange(nS)[None, :], 0, len(x) - 1)        # (nWc, nS)
-        F.missing[ix] = guard[I].any(axis=1) | (rel < 0) | (rel + nS > len(x))
-        E = x[I]                                                                 # (nWc, nS, nE)
-        E = E - E.mean(axis=1, keepdims=True)
-        F.maxabs[:, ix] = np.abs(E).max(axis=1).T
-        sd = E.std(axis=1)                                                       # (nWc, nE)
-        F.rms[:, ix] = sd.T
-        F.satfrac[:, ix] = sat[I].mean(axis=1).T
-        Z = E / np.where(sd > 0, sd, np.inf)[:, None, :]
-        Zf = np.fft.rfft(Z, nfft, axis=1)
-        for k, (i, j) in enumerate(pairs):
-            r = np.fft.irfft(Zf[:, :, i] * np.conj(Zf[:, :, j]), nfft, axis=1) / nS
-            F.xc[k, ix] = np.abs(r[:, lag_ix]).max(axis=1)
+        I = np.clip(rel[:, None] + np.arange(nS)[None, :], 0, nx - 1)            # (nWc, nS)
+        F.missing[ix] = guard[I].any(axis=1) | (rel < 0) | (rel + nS > nx)
+        if p.use_sat:
+            sat = np.zeros_like(nan)
+            for c, r in enumerate(rails):
+                if r is not None:
+                    lo, hi = r
+                    tol = 0.0005 * (hi - lo)              # comme MATLAB : |v| >= 0.999 x demi-plage
+                    with np.errstate(invalid="ignore"):
+                        sat[:, c] = (raw[:, c] <= lo + tol) | (raw[:, c] >= hi - tol)
+            F.satfrac[:, ix] = sat[I].mean(axis=1).T
+        if need_eeg:
+            x = raw * scl
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)     # voie sans données -> NaN
+                med = np.nanmedian(x, axis=0)
+            x = x - np.nan_to_num(med)
+            x[nan] = 0.0
+            if sos is not None and len(x) > 3 * (2 * len(sos) + 1):
+                x = ss.sosfiltfilt(sos, x, axis=0)
+            E = x[I]                                                             # (nWc, nS, nE)
+            E = E - E.mean(axis=1, keepdims=True)
+            if p.use_peak:
+                F.maxabs[:, ix] = np.abs(E).max(axis=1).T
+            if need_rms or p.use_xc:
+                sd = E.std(axis=1)                                               # (nWc, nE)
+            if need_rms:
+                F.rms[:, ix] = sd.T
+            if p.use_xc:
+                Z = E / np.where(sd > 0, sd, np.inf)[:, None, :]
+                Zf = np.fft.rfft(Z, nfft, axis=1)
+                for k, (i, j) in enumerate(pairs):
+                    r = np.fft.irfft(Zf[:, :, i] * np.conj(Zf[:, :, j]), nfft, axis=1) / nS
+                    F.xc[k, ix] = np.abs(r[:, lag_ix]).max(axis=1)
         # ---------------- VeDBA
         if acc_chans:
             sa, a = _read(acc_chans, t_a - p.pad, t_b + p.pad, fa)
@@ -350,32 +426,46 @@ def reject(F: Features, win: Windows, p: ArtefactParams, labels: dict | None = N
 
     miss = F.missing.copy()
     mixed = (win.purity < p.min_purity - 1e-9) & p.reject_mixed
-    T = {}
-    T["vedba"] = auto(F.vedba, p.vedba_thr, p.vedba_k, 0, np.inf)
+    # critère désactivé : aucun rejet, seuil NaN
+    none, none_ch = np.zeros(nW, bool), np.zeros((nE, nW), bool)
+    nan, nan_ch = np.full(nW, np.nan), np.full((nE, nW), np.nan)
+    T = {"vedba": nan, "xc_high": nan, "rms_high": nan_ch, "xc_low": nan_ch}
+    vedba, xc_high, amp, flat, xc_low, too_many = none, none, none_ch, none_ch, none_ch, none
+    xc_med, xc_ch = nan, nan_ch
     with np.errstate(invalid="ignore"):
-        vedba = F.vedba > T["vedba"]
-    vedba &= ~np.isin(state, list(p.vedba_ignore_states))
-    xc_med = np.median(F.xc, axis=0) if len(F.xc) else np.zeros(nW)
-    T["xc_high"] = auto(xc_med, p.xc_high_thr, p.xc_high_k, p.xc_high_min, 0.995)
-    xc_high = xc_med > T["xc_high"]
-
-    T["rms_high"] = np.vstack([auto(F.rms[c], None, p.rms_k, 0, np.inf) for c in range(nE)])
-    with np.errstate(invalid="ignore"):
-        amp = (F.maxabs > p.amp_abs) | (F.rms > T["rms_high"])
-        flat = (F.rms < p.flat_rms) | (F.satfrac > p.sat_frac)
-    xc_ch = np.zeros((nE, nW))
-    for c in range(nE):
-        sel = (F.pairs == c).any(axis=1)
-        xc_ch[c] = np.median(F.xc[sel], axis=0) if sel.any() else 1.0
-    T["xc_low"] = np.vstack([auto(xc_ch[c], p.xc_low_thr, -p.xc_low_k, 0, 1) for c in range(nE)])
-    xc_low = xc_ch < T["xc_low"]
-    if p.xc_low_ratio > 0 and nE > 2:
-        for c in range(nE):
-            others = np.median(np.delete(xc_ch, c, axis=0), axis=0)
-            xc_low[c] |= xc_ch[c] < p.xc_low_ratio * others
+        if p.use_vedba:
+            T["vedba"] = auto(F.vedba, p.vedba_thr, p.vedba_k, 0, np.inf)
+            vedba = (F.vedba > T["vedba"]) & ~np.isin(state, list(p.vedba_ignore_states))
+        if p.use_xc:
+            xc_med = np.median(F.xc, axis=0) if len(F.xc) else np.zeros(nW)
+        if p.use_xc_high:
+            T["xc_high"] = auto(xc_med, p.xc_high_thr, p.xc_high_k, p.xc_high_min, 0.995)
+            xc_high = xc_med > T["xc_high"]
+        if p.use_peak:
+            amp = F.maxabs > p.amp_abs
+        if p.use_rms:
+            T["rms_high"] = np.vstack([auto(F.rms[c], None, p.rms_k, 0, np.inf) for c in range(nE)])
+            amp = amp | (F.rms > T["rms_high"])
+        if p.use_flat:
+            flat = F.rms < p.flat_rms
+        if p.use_sat:
+            flat = flat | (F.satfrac > p.sat_frac)
+        if p.use_xc:
+            xc_ch = np.zeros((nE, nW))
+            for c in range(nE):
+                sel = (F.pairs == c).any(axis=1)
+                xc_ch[c] = np.median(F.xc[sel], axis=0) if sel.any() else 1.0
+        if p.use_xc_low:
+            T["xc_low"] = np.vstack([auto(xc_ch[c], p.xc_low_thr, -p.xc_low_k, 0, 1) for c in range(nE)])
+            xc_low = xc_ch < T["xc_low"]
+            if p.xc_low_ratio > 0 and nE > 2:
+                for c in range(nE):
+                    others = np.median(np.delete(xc_ch, c, axis=0), axis=0)
+                    xc_low[c] |= xc_ch[c] < p.xc_low_ratio * others
 
     chan_bad = (amp | flat | xc_low) & ~miss
-    too_many = chan_bad.sum(axis=0) >= p.max_bad_chan
+    if p.use_max_bad:
+        too_many = chan_bad.sum(axis=0) >= p.max_bad_chan
     epoch_bad = miss | mixed | vedba | xc_high | too_many
     eb = (miss * 1 | mixed * 2 | vedba * 4 | xc_high * 32 | too_many * 128).astype(np.uint8)
     bits = (np.broadcast_to(eb, (nE, nW)) | ((amp & ~miss) * 8) | ((flat & ~miss) * 16)
@@ -475,7 +565,10 @@ def detect(rec, hyp_track, eeg_names, acc_names, p: ArtefactParams, progress=Non
     """Tout le traitement sur un enregistrement SnooPy -> (fenêtres, caractéristiques, rejet, événements).
     hyp_track None : grille régulière de fenêtres sur [t0, t1] (pas d'état)."""
     eeg = [rec.channel(n) for n in eeg_names]
-    acc = [rec.channel(n) for n in acc_names]
+    acc = [rec.channel(n) for n in acc_names] if p.use_vedba else []
+    err = check_params(p, min((c.fs for c in eeg), default=0.0), len(eeg), len(acc))
+    if err:
+        raise ValueError(err)
     if hyp_track is None:
         labels = None
         win = grid_windows(rec.duration, p)

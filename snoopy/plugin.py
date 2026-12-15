@@ -532,6 +532,13 @@ def acquisition_range(channel):
     return _a(channel)
 
 
+def filter_sos(p: dict, fs: float):
+    """Filtre Butterworth de SnooPy (sections du 2e ordre), mêmes réglages `p` que l'opération
+    « filter » des voies : {"type": "hp" | "lp" | "bp" | "bs" | "notch", "f1", "f2", "order"}."""
+    from .core.derived import _sos
+    return _sos(p, fs)
+
+
 def frequency_bands():
     """Bandes de fréquence définies par l'utilisateur (Signaux ▸ Définition des bandes)."""
     from .gui.process import get_bands
@@ -569,4 +576,4 @@ __all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "tr",
            "stage_states", "wall_seconds", "fmt_clock", "fmt_duration", "parse_unit", "open_recording",
            "recording_dir", "unique_path", "write_xlsx", "markdown_pdf", "exp_problems", "free_group_name", "add_signal_group", "unique_track_name", "new_event_track",
            "new_marker_track", "new_epoch_track", "save_tracks", "save_states_preset", "channel_key", "new_lane",
-           "base_channel_names", "acquisition_range", "frequency_bands", *_LAZY]
+           "base_channel_names", "acquisition_range", "filter_sos", "frequency_bands", *_LAZY]
