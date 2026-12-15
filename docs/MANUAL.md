@@ -662,6 +662,30 @@ seuils pour tout l'enregistrement. Pas besoin d'hypnogramme. Le résultat est un
 d'événements (un état par raison de rejet, sur la voie concernée), utilisable pour
 exclure ces fenêtres des spectres ; option : CSV avec l'heure de chaque fenêtre.
 
+**Filtre de départ** : *Filtrer l'EEG (aller-retour)* applique à l'EEG, avant les mesures, un
+**passe-haut**, un **passe-bas** ou un **passe-bande** (fréquences de coupure et ordre au
+choix ; par défaut passe-haut 0,5 Hz, ordre 10). Décoché : signal brut, centré dans chaque
+fenêtre. Une coupure doit rester sous la moitié de la fréquence d'échantillonnage de l'EEG.
+La saturation est toujours cherchée sur le signal brut.
+
+**Critères de rejet** : seuls les critères **cochés** sont calculés et pris en compte (tous le
+sont par défaut) ; les réglages d'un critère décoché sont grisés.
+
+| Critère | Ce qui est rejeté |
+|---|---|
+| *VeDBA moyen* | toute la fenêtre, si le mouvement dépasse le seuil (automatique ou fixe) ; décoché, l'accéléromètre n'est pas lu |
+| *Amplitude EEG \|max\|* | la voie, si son pic dépasse le seuil en µV |
+| *RMS EEG : K* | la voie, si son RMS dépasse médiane + K·MAD de ses propres fenêtres |
+| *Voie plate si RMS <* | la voie, si son RMS est sous le seuil en µV |
+| *Voie saturée* | la voie, si plus de 0,1 % des échantillons sont aux limites de l'acquisition |
+| *Corrélation croisée élevée* | toute la fenêtre, si les voies EEG se ressemblent trop (artefact commun) |
+| *Voie mal corrélée* | la voie, si elle ressemble trop peu aux autres (mauvaise électrode) |
+| *Fenêtre rejetée si voies mauvaises ≥* | toute la fenêtre, si assez de voies sont rejetées par les critères de voie ci-dessus |
+
+Les deux critères de corrélation demandent au moins 2 voies EEG ; sans eux, une seule suffit.
+Les **données manquantes** (trous entre fichiers) sont toujours signalées. Le filtre et les
+critères utilisés sont notés dans l'en-tête du fichier de la piste (ligne `# source`).
+
 ![Détection d'artefacts](manual/img/artefacts.png)
 
 ### 10.4 Scorage automatique

@@ -617,6 +617,30 @@ thresholds for the whole recording. No hypnogram needed. The result is an event 
 state per rejection reason, on the channel concerned), usable to exclude these windows
 from the spectra; option: CSV with the time of each window.
 
+**Initial filter**: *Filter the EEG (zero phase)* applies to the EEG, before the measurements, a
+**high-pass**, **low-pass** or **band-pass** filter (cut-off frequencies and order of your
+choice; default: high-pass 0.5 Hz, order 10). Unchecked: raw signal, centred in each window.
+A cut-off must stay below half the sampling rate of the EEG. Saturation is always looked for
+on the raw signal.
+
+**Rejection criteria**: only the **checked** criteria are computed and used (all of them by
+default); the settings of an unchecked criterion are greyed out.
+
+| Criterion | What is rejected |
+|---|---|
+| *Mean VeDBA* | the whole window, if movement exceeds the threshold (automatic or fixed); unchecked, the accelerometer is not read |
+| *EEG amplitude \|max\|* | the channel, if its peak exceeds the threshold in µV |
+| *EEG RMS: K* | the channel, if its RMS exceeds median + K·MAD of its own windows |
+| *Flat channel if RMS <* | the channel, if its RMS is below the threshold in µV |
+| *Saturated channel* | the channel, if more than 0.1 % of the samples are at the acquisition limits |
+| *High cross-correlation* | the whole window, if the EEG channels are too similar (common artefact) |
+| *Poorly correlated channel* | the channel, if it is too different from the others (bad electrode) |
+| *Reject window if bad channels ≥* | the whole window, if enough channels are rejected by the channel criteria above |
+
+The two correlation criteria need at least 2 EEG channels; without them, one is enough.
+**Missing data** (gaps between files) are always reported. The filter and the criteria used
+are written in the header of the track file (`# source` line).
+
 ![Artefact detection](manual/img_en/artefacts.png)
 
 ### 10.4 Automatic scoring
