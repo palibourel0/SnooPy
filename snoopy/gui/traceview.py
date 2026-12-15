@@ -495,9 +495,9 @@ class TraceView(pg.PlotWidget):
     MK_ROW_PX = 11                   # hauteur (px) d'une ligne de marqueurs (une par piste Marker)
 
     def band_layout(self):
-        """Bandeau au-dessus de la voie la plus haute : une ligne par type
-        d'événement (pistes Event en mode « bandeau »), puis UNE LIGNE PAR HYPNOGRAMME
-        affiché en bandeau (empilées : plusieurs hypnogrammes ne se masquent plus).
+        """Bandeau au-dessus de la voie la plus haute : les pistes affichées en bandeau, de haut
+        en bas dans l'ORDRE DE LA LISTE des pistes (panneau Voies) : une ligne par hypnogramme,
+        par piste de marqueurs, et par type d'événement (dans l'ordre des états de la piste).
         Renvoie {"rows": [(piste, code, bas, haut)], "markers": [(piste, bas, haut)],
         "hyps": [(piste, bas, haut)], "hyp": (bas, haut) de l'hypnogramme actif | None,
         "units": hauteur}."""
@@ -538,23 +538,26 @@ class TraceView(pg.PlotWidget):
         u = total / max(10.0, hpx - tot_px)          # unités Y par pixel
         y = 0.5 + (2 * u if rows or mks else 0.0)
         gap = lambda h: 1 if h > 2 else 0            # noqa: E731  (1 px entre deux lignes, sauf lignes très fines)
-        for t in mks:                                # marqueurs : juste au-dessus des voies
-            h = h_mk[id(t)]
-            lay["markers"].append((t, y, y + (h - gap(h)) * u))
-            y += h * u
-        for t, c in rows:
-            h = h_ev[id(t)]
-            lay["rows"].append((t, c, y, y + (h - gap(h)) * u))
-            y += h * u
-        # une ligne par hypnogramme ; Y croît vers le HAUT : parcours inversé pour que le 1er de la
-        # liste des pistes (menu Channel) soit en haut, comme dans la liste
-        for t in reversed(hyps):
-            h = h_hyp[id(t)]
-            row = (y + 0.12 * h * u, y + 0.94 * h * u) if h > 3 else (y, y + h * u)
-            lay["hyps"].append((t, *row))
-            if t is ep:
-                lay["hyp"] = row
-            y += h * u
+        # Y croît vers le HAUT : parcours inversé (pistes, puis types d'événement de chaque piste)
+        # pour que le bandeau se lise de haut en bas comme la liste des pistes (panneau Voies)
+        ids_hyp, ids_mk = {id(t) for t in hyps}, {id(t) for t in mks}
+        for t in reversed(shown):
+            if id(t) in ids_hyp:                     # une ligne par hypnogramme
+                h = h_hyp[id(t)]
+                row = (y + 0.12 * h * u, y + 0.94 * h * u) if h > 3 else (y, y + h * u)
+                lay["hyps"].append((t, *row))
+                if t is ep:
+                    lay["hyp"] = row
+                y += h * u
+            elif id(t) in ids_mk:                    # une ligne par piste de marqueurs
+                h = h_mk[id(t)]
+                lay["markers"].append((t, y, y + (h - gap(h)) * u))
+                y += h * u
+            else:                                    # événements : une ligne par type
+                for c in reversed([c for t_, c in rows if t_ is t]):
+                    h = h_ev[id(t)]
+                    lay["rows"].append((t, c, y, y + (h - gap(h)) * u))
+                    y += h * u
         lay["units"] = y - 0.5
         return lay
 
@@ -573,8 +576,9 @@ class TraceView(pg.PlotWidget):
     def _on_resized(self, *_):
         def sig(lay):
             lay = lay or {"rows": [], "markers": []}
-            return ([(id(t), c) for t, c, *_r in lay["rows"]] + [id(m[0]) for m in lay.get("markers", [])]
-                    + [id(h[0]) for h in lay.get("hyps", [])])
+            lines = ([(r[2], id(r[0]), r[1]) for r in lay["rows"]]
+                     + [(r[1], id(r[0]), None) for r in lay.get("markers", []) + lay.get("hyps", [])])
+            return [ln[1:] for ln in sorted(lines, key=lambda ln: ln[0])]         # de bas en haut
         old = sig(getattr(self, "band_lay", None))
         bu = self.band_units()
         if abs(bu - getattr(self, "_band_u", 0.0)) > 1e-6 or old != sig(self.band_lay):

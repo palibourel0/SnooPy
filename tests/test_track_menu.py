@@ -60,6 +60,53 @@ def test_track_menu_display_colour_height(tmp_path, monkeypatch):
         assert not any(a.text().startswith(("Couleur", "Colour")) for a in m2.actions())
 
 
+def test_band_follows_track_list_order(tmp_path):
+    """Bandeau lu de haut en bas = ordre de la liste des pistes (panneau Voies), tous types
+    mêlés ; types d'événement dans l'ordre des états de leur piste."""
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from test_tracks import _make_rec
+    from snoopy.gui.context import AppContext
+    from snoopy.gui.mainwindow import build_lanes
+    from snoopy.gui.panels.channels import ChannelsPanel
+    from snoopy.gui.traceview import TraceView
+    from snoopy.scoring.tracks import State
+    ctx = AppContext()
+    rec = _make_rec(tmp_path, [datetime(2026, 1, 1, 10)], dur_s=100)
+    ctx.open(rec, build_lanes(rec))
+    sc = ctx.scoring
+    rec.tracks.clear()
+    ev1 = sc.new_track("Event", "Ev1", [State(1, "A"), State(2, "B"), State(3, "absent")])
+    hyp1 = sc.new_track("Epoch", "Hyp1", [State(0, "ND"), State(1, "AW")], 5.0, 0.2)
+    mk = sc.new_track("Marker", "Mk", [State(1, "M")])
+    ev2 = sc.new_track("Event", "Ev2", [State(1, "C")])
+    hyp2 = sc.new_track("Epoch", "Hyp2", [State(0, "ND"), State(1, "AW")], 5.0, 0.2)
+    ev1.add(10, 12, 2, "")
+    ev1.add(20, 22, 1, "")
+    ev2.add(30, 32, 1, "")
+    mk.add(40, 1)
+    rec.tracks[:] = [ev1, hyp1, mk, ev2, hyp2]
+    for t in rec.tracks:
+        sc.set_display(t, "band")
+    view = TraceView(ctx)
+    view.resize(800, 500)
+    view._layout()
+
+    def top_down():
+        lay = view.band_layout()
+        lines = [(a, b, t.name, c) for t, c, a, b in lay["rows"]]
+        lines += [(a, b, t.name, None) for t, a, b in lay["markers"] + lay["hyps"]]
+        lines.sort(reverse=True)
+        assert all(hi[0] >= lo[1] for hi, lo in zip(lines, lines[1:]))      # sans chevauchement
+        return [ln[2:] for ln in lines]
+    assert top_down() == [("Ev1", 1), ("Ev1", 2), ("Hyp1", None), ("Mk", None), ("Ev2", 1), ("Hyp2", None)]
+    rec.tracks.reverse()
+    panel = ChannelsPanel(ctx)
+    panel._build_tracks()
+    shown = [panel.tracks.item(i).data(0x0100) for i in range(panel.tracks.count())]       # UserRole
+    assert list(dict.fromkeys(n for n, _c in top_down())) == shown == ["Hyp2", "Ev2", "Mk", "Hyp1", "Ev1"]
+
+
 def test_options_no_per_track_list(tmp_path):
     from PySide6.QtWidgets import QApplication, QComboBox
     QApplication.instance() or QApplication([])
