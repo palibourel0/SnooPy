@@ -164,7 +164,8 @@ def _group_dict(name, fs, files, channels, dtype, exp_dir) -> dict:
                      for c, u in channels]}
 
 
-def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32"):
+def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32",
+                     camera: str | None = None):
     """Ajoute à un .exp un NOUVEAU groupe d'acquisition fait de fichiers .bin déjà écrits.
 
     files    : [(chemin du .bin, heure de début (datetime avec fuseau), nombre d'échantillons[,
@@ -172,6 +173,7 @@ def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype
                début, un instant par échantillon stocké (TimeFile, voir docs/FORMAT.md) ;
                données entrelacées (échantillon par échantillon, une valeur par voie), sans en-tête ;
     channels : [(nom, unité)] dans l'ordre des colonnes ; dtype : « float32 », « int16 »…
+    camera   : caméra dont les données viennent : le groupe lui est lié (recalés ensemble).
     Le .exp est d'abord copié (.bak), puis réécrit ; en cas d'erreur il est remis en place.
     Renvoie (enregistrement rechargé, chemin de la copie, nb de fichiers d'hypnogramme ajoutés)."""
     from .exp import format_utc_offset, groups_from_recording, load_exp, save_exp, write_exp
@@ -191,6 +193,62 @@ def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype
             save_exp(rec)                               # migration v2 -> v3 (copie .v2.bak, pistes dans Events/)
         groups = groups_from_recording(rec, exp_dir)
         groups.append(_group_dict(name, fs, files, channels, dtype, exp_dir))
+        write_exp(path, groups, name=rec.meta.get("name", ""), videos=rec.videos, gps=getattr(rec, "gps", []),
+                  config_file=rec.meta.get("config_file", ""), utc_offset=format_utc_offset(rec.start),
+                  rec_id=rec.meta.get("id", ""))
+        if camera is not None:
+            from ..core.timesync import set_link
+            rec = load_exp(path)
+            cam = next((c for c in rec.videos if c.name == camera), None)
+            if cam is None:
+                raise ValueError(f"Caméra « {camera} » absente de l'enregistrement")
+            set_link(rec, cam, next(g for g in rec.groups if g.name == name), True)
+            save_exp(rec, save_tracks=False)
+    except Exception:
+        shutil.copy2(bak, path)                         # .exp d'avant remis en place
+        raise
+    rec = load_exp(path)
+    return rec, bak, extend_tracks_over(rec, [f[0] for f in files])
+
+
+def extend_signal_group(exp_path: str, name: str, files, drop=()):
+    """Ajoute des .bin déjà écrits à un groupe d'acquisition EXISTANT (mêmes voies, même type, même
+    fréquence d'échantillonnage nominale) et/ou cesse de référencer certains de ses fichiers.
+
+    files : comme add_signal_group ; l'heure de début est l'heure ACTUELLE (recalages du groupe
+            compris), les durées sont dans l'horloge du groupe (durée réelle ÷ group.scale) ;
+    drop  : chemins de fichiers du groupe à retirer du .exp ; ils restent sur le disque, intacts.
+    Copie .bak, remise en place en cas d'erreur, hypnogrammes : comme add_signal_group."""
+    from .exp import format_utc_offset, groups_from_recording, load_exp, save_exp, write_exp
+    path = os.path.abspath(exp_path)
+    problems = exp_problems(path)
+    if problems:
+        raise ValueError("\n".join(problems))
+    norm = lambda p: os.path.normcase(os.path.abspath(p))  # noqa: E731
+    bak = backup_exp(path)
+    try:
+        rec = load_exp(path)
+        i = next((k for k, g in enumerate(rec.groups) if g.name == name), None)
+        if i is None:
+            raise ValueError(f"Groupe « {name} » absent de l'enregistrement")
+        g = rec.groups[i]
+        gone = {norm(p) for p in drop}
+        if not gone <= {norm(s.path) for s in g.segments}:
+            raise ValueError(f"Fichier absent du groupe « {name} »")
+        if rec.meta.get("version", 1) < 3:
+            save_exp(rec)                               # migration v2 -> v3 (pistes dans Events/)
+
+        def original(d):                                # heure actuelle -> heure d'origine (TStart)
+            if g.scale != 1.0 and g.scale_gaps and g.anchor is not None:
+                return g.anchor + timedelta(seconds=((d - g.anchor).total_seconds() - g.shift) / g.scale)
+            return d - timedelta(seconds=g.shift)
+        exp_dir = os.path.dirname(path)
+        groups = groups_from_recording(rec, exp_dir)
+        new = _group_dict(name, g.fs_nominal, [(f[0], original(f[1])) + tuple(f[2:]) for f in files], [], g.dtype, exp_dir)
+        kept = [f for f, s in zip(groups[i]["Files"], g.segments) if norm(s.path) not in gone]
+        if not kept and not new["Files"]:
+            raise ValueError(f"Groupe « {name} » : il doit garder au moins un fichier")
+        groups[i]["Files"] = kept + new["Files"]
         write_exp(path, groups, name=rec.meta.get("name", ""), videos=rec.videos, gps=getattr(rec, "gps", []),
                   config_file=rec.meta.get("config_file", ""), utc_offset=format_utc_offset(rec.start),
                   rec_id=rec.meta.get("id", ""))
@@ -239,9 +297,13 @@ def remove_signal_files(exp_path: str, group_name: str, file_paths=None):
                 gd["Files"] = [f for f, s in zip(gd["Files"], grp.segments)
                                if norm(os.path.abspath(s.path)) not in drop]
         groups = [gd for gd in groups if gd["Files"]]
+        tags = [x.get("SyncLink") for x in groups] + [c.link for c in rec.videos]
         for gd in groups:                                # lien vers un groupe retiré : plus de lien
-            if gd.get("SyncLink") and sum(x.get("SyncLink") == gd["SyncLink"] for x in groups) < 2:
+            if gd.get("SyncLink") and tags.count(gd["SyncLink"]) < 2:
                 gd["SyncLink"] = ""
+        for c in rec.videos:
+            if c.link and tags.count(c.link) < 2:
+                c.link = ""
         write_exp(path, groups, name=rec.meta.get("name", ""), videos=rec.videos, gps=getattr(rec, "gps", []),
                   config_file=rec.meta.get("config_file", ""), utc_offset=format_utc_offset(rec.start),
                   rec_id=rec.meta.get("id", ""))

@@ -1769,8 +1769,8 @@ EN.update({
         "Drift on the whole group: the gaps between files are corrected too (clock drifting continuously). Unchecked: each file stretches from its own start.",
     "La prochaine marque commence un nouveau repère (sinon : automatique quand une source déjà marquée l'est à nouveau)":
         "The next mark starts a new marker (otherwise: automatic when an already marked source is marked again)",
-    "Lier des groupes : clic droit sur la ligne d'un groupe dans le navigateur ▸ Lier à":
-        "Link groups: right-click a group's row in the navigator ▸ Link to",
+    "Lier des sources : bouton ci-contre, ou clic droit sur la ligne d'un groupe ou d'une caméra dans le navigateur ▸ Lier à":
+        "Link sources: button on the right, or right-click the row of a group or camera in the navigator ▸ Link to",
     "Marque une source à l'instant du curseur (utile pour le GPS)": "Marks a source at the cursor time (useful for GPS)",
     "Marquer le même événement dans chaque source : clic droit sur une voie ▸ « Synchro : marquer ici », clic droit dans l'image vidéo ▸ « Synchro : marquer cette image », menu GPS ▸ trace ▸ « Synchro : marquer au curseur », ou « Marquer au curseur ». Double-clic sur une marque : y aller.":
         "Mark the same event in each source: right-click a channel ▸ “Sync: mark here”, right-click the video image ▸ “Sync: mark this frame”, GPS menu ▸ track ▸ “Sync: mark at cursor”, or “Mark at cursor”. Double-click a mark: go there.",
@@ -1787,8 +1787,11 @@ EN.update({
     "Dérive": "Drift",
     "Fichier par fichier : décalage seul pour les signaux (la dérive se corrige sur le groupe entier)":
         "File by file: offset only for signals (drift is corrected on the whole group)",
-    "Groupes liés déplacés aussi": "Linked groups moved too",
-    "Groupes liés": "Linked groups",
+    "sources liées déplacées aussi": "linked sources moved too",
+    "Sources liées, déplacées d’autant": "Linked sources, moved by the same amount",
+    "Sources liées": "Linked sources",
+    "suit": "follows",
+    "un fichier couvre plusieurs corrections : écart jusqu’à": "one file spans several corrections: error up to",
     "Intervalles entre fichiers": "Gaps between files",
     "Lier à (recalés ensemble)": "Link to (resynced together)",
     "Marquer au curseur ▾": "Mark at cursor ▾",
@@ -1796,7 +1799,7 @@ EN.update({
     "Mode": "Mode",
     "Nouveau repère": "New marker",
     "Position d’origine": "Original position",
-    "Recaler aussi les groupes liés (même enregistreur)": "Also resync linked groups (same logger)",
+    "Recaler aussi les sources liées": "Also resync linked sources",
     "Repère": "Marker",
     "Repères": "Markers",
     "Retire les marques sélectionnées (ligne : tout le repère)": "Removes the selected marks (row: the whole marker)",
@@ -1876,9 +1879,9 @@ EN.update({
 
 # synchronisation : aperçu de la correction, repères utilisés, groupes liés
 EN.update({
-    "Lier des groupes ▾": "Link groups ▾",
-    "Groupes d'un même enregistreur (ex. IMU, EPHY, AUX) : même horloge, recalés ensemble ; leurs repères servent à un seul calcul":
-        "Groups of the same logger (e.g. IMU, EPHY, AUX): same clock, resynced together; their marks feed one single fit",
+    "Lier des sources ▾": "Link sources ▾",
+    "Groupes d'un même enregistreur (ex. IMU, EPHY, AUX) : même horloge, recalés ensemble ; leurs repères servent à un seul calcul.\nCaméra liée à un groupe ou à une autre caméra : leur position relative actuelle est gardée, elles reçoivent la même correction":
+        "Groups of the same logger (e.g. IMU, EPHY, AUX): same clock, resynced together; their marks feed one single fit.\nCamera linked to a group or to another camera: their present relative position is kept, they receive the same correction",
     "Correction": "Correction",
     "Écart restant": "Remaining gap",
     "Aperçu de la correction": "Correction preview",

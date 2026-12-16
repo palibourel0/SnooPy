@@ -125,10 +125,20 @@ where `t_orig` = original time + the file's `TimeShift` (file-by-file shift). Wi
 effective sampling rate of a group is `SamplingRate / TimeScale`; `SamplingRate` stays the
 nominal one. Video file: the file's `<TimeScale>` (t = start + video t × TimeScale; with a
 timestamp file, the timer's times are stretched: drift of the clock that wrote the timer).
-Groups with the same `<SyncLink>`: shifted together (same logger). In the navigator: right-click
-on the row of a group, camera or GPS track > *Unlock*, then drag the row (Shift: a single file),
-or type the shift; *Back to the original position* resets offsets and drifts to 0; *Link to* links
-two groups.
+`<SyncLink>` (optional, acquisition groups AND, after 0.9.8, `VideoGroups` groups = cameras): the
+sources with the same label are shifted together. Two kinds:
+
+- any label (`L1`…), acquisition groups only: same logger, same clock, hence the SAME shift
+  parameters;
+- label starting with `rel:` (as soon as a camera is linked): the sources keep their present RELATIVE
+  position; each one gets the same correction (new − current position) at the same instant. Used
+  for the channels computed from a video: their `TStart` already includes the shift the camera had
+  when they were computed. A file of a linked source follows the file it overlaps most.
+
+In the navigator: right-click on the row of a group, camera or GPS track > *Unlock*, then drag the
+row (Shift: a single file), or type the shift; *Back to the original position* resets offsets and
+drifts to 0 (sources linked with `rel:` move by the same amount); *Link to* links two sources
+(groups, cameras), as does *Link sources* in the Synchronisation window.
 
 **Synchronisation by multi-source marks.** A mark = the same event marked in several sources
 (acquisition groups, cameras, GPS tracks): right-click on a channel > *Sync: mark here*, in the

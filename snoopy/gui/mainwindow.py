@@ -1343,7 +1343,7 @@ class MainWindow(QMainWindow):
                                       "(Maj : un seul fichier)")), 6000)
 
     def link_groups(self, a, b, on):
-        """Lie / délie deux groupes d'acquisition (recalés ensemble ; mémorisé dans le .exp)."""
+        """Lie / délie deux sources (groupes d'acquisition, caméras), recalées ensemble ; mémorisé dans le .exp."""
         if not self._sync_writable():
             return
         from ..core import timesync as TS
@@ -1352,8 +1352,8 @@ class MainWindow(QMainWindow):
         save_exp(self.ctx.rec, save_tracks=False)
         self.nav._draw()
         self.ctx.sync.changed.emit()
-        names = ", ".join(g.name for g in [a] + TS.linked_groups(self.ctx.rec, a))
-        self.statusBar().showMessage((f"{tr('Groupes liés')} : {names}" if on else
+        names = ", ".join(g.name for g in [a] + TS.linked_sources(self.ctx.rec, a))
+        self.statusBar().showMessage((f"{tr('Sources liées')} : {names}" if on else
                                       f"{b.name} : {tr('n’est plus lié')}"), 8000)
 
     def apply_time_shift(self, target, one, value):
@@ -1363,9 +1363,13 @@ class MainWindow(QMainWindow):
             return
         from ..io.exp import VideoGroup, reset_time_shifts, save_exp, set_time_shift
         from .navigator import fmt_shift
+        from ..core import timesync as TS
         rec = self.ctx.rec
         video = isinstance(target, VideoGroup)
-        if not video and self.ctx.scoring.dirty():
+        key = TS.source_key(rec, target)
+        relative = TS.is_relative(target)                # caméra dans le lien : même correction pour tous
+        reload_ = TS.touches_groups([key] + (TS.linked_keys(rec, key) if relative else []))
+        if reload_ and self.ctx.scoring.dirty():
             r = QMessageBox.question(self, tr("Recalage"),
                                      tr("Le recalage d'un groupe d'acquisition enregistre aussi le scorage "
                                         "(les pistes suivent le groupe de référence). Continuer ?"),
@@ -1373,11 +1377,16 @@ class MainWindow(QMainWindow):
             if r != QMessageBox.Yes:
                 self.nav._draw()
                 return
-        from ..core import timesync as TS
         before = TS.snapshot(rec)                        # historique des recalages (annulable)
-        linked = [] if video or one is not None else TS.linked_groups(rec, target)
+        linked = [] if video or relative or one is not None else TS.linked_groups(rec, target)
         drifted = not video and getattr(target, "scale", 1.0) != 1.0
-        if value is None:
+        if relative:
+            res = []
+            moved = TS.move_with_linked(rec, key, lambda: res.append(
+                TS.reset(rec, key) if value is None else set_time_shift(rec, target, value, one)), one is not None)
+            delta = res[0] if value is not None else float(TS.snapshot(rec) != before)
+            linked = [TS.source(rec, k)[1] for k in moved]
+        elif value is None:
             delta = reset_time_shifts(rec, target)
             if not video:
                 target.scale, target.anchor, target.scale_gaps = 1.0, None, True
@@ -1393,13 +1402,12 @@ class MainWindow(QMainWindow):
         what0 = target.name + (f" ({os.path.basename(one.path)})" if one is not None else "")
         self.ctx.sync.push_undo(rec, f"{what0} : " + (tr("position d origine") if value is None
                                                       else tr("recalage à la main")), before)
-        if linked:
-            what_linked = ", ".join(g.name for g in linked)
-            self.statusBar().showMessage(f"{tr('Groupes liés déplacés aussi')} : {what_linked}", 8000)
         what = target.name + (f" ({os.path.basename(one.path)})" if one is not None else "")
         msg = f"{what} : {tr('recalé de')} {fmt_shift(delta)}" if value is not None else \
             f"{what} : {tr('position d origine')}"
-        if video:
+        if linked:
+            msg += f" — {tr('sources liées déplacées aussi')} : " + ", ".join(g.name for g in linked)
+        if not reload_:
             save_exp(rec, save_tracks=False)
             d = self.docks.get("VideoPanel")
             if d is not None:
@@ -1634,24 +1642,30 @@ class MainWindow(QMainWindow):
             return
         from ..core import timesync as TS
         rec = self.ctx.rec
-        keys = list(keys)
+        keys, follow = list(keys), []                    # follow : liées en position relative, même correction
         if linked:
             for k in list(keys):
-                kind, src = TS.source(rec, k)
-                if kind == "group" and src is not None:
-                    keys += [TS.key_of("group", g.name) for g in TS.linked_groups(rec, src)
-                             if TS.key_of("group", g.name) not in keys]
+                mates = [x for x in TS.linked_keys(rec, k) if x not in keys + follow]
+                if TS.is_relative(TS.source(rec, k)[1]):
+                    follow += mates
+                else:
+                    keys += mates
         if QMessageBox.question(self, tr("Revenir à l'origine"),
                                 tr("Remettre à leur position d'origine (heures des fichiers)") + " :\n"
-                                + ", ".join(k.partition(":")[2] for k in keys) + " ?",
+                                + ", ".join(k.partition(":")[2] for k in keys) + " ?"
+                                + (f"\n\n{tr('Sources liées, déplacées d’autant')} : "
+                                   + ", ".join(k.partition(":")[2] for k in follow) if follow else ""),
                                 QMessageBox.Yes | QMessageBox.Cancel) != QMessageBox.Yes:
             return
-        if not self._confirm_group_move(keys):
+        if not self._confirm_group_move(keys + follow):
             return
         self.ctx.sync.push_undo(rec, f"{tr('Position d’origine')} : " + ", ".join(k.partition(":")[2] for k in keys))
         for k in keys:
-            TS.reset(rec, k)
-        self._commit_timing(keys, f"{tr('Position d’origine')} : " + ", ".join(k.partition(":")[2] for k in keys))
+            if follow:
+                TS.move_with_linked(rec, k, lambda k=k: TS.reset(rec, k))
+            else:
+                TS.reset(rec, k)
+        self._commit_timing(keys + follow, f"{tr('Position d’origine')} : " + ", ".join(k.partition(":")[2] for k in keys))
 
     def _maybe_save_scoring(self) -> bool:
         if self.ctx.rec is None or not self.ctx.scoring.dirty():

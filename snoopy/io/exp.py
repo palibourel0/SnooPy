@@ -74,6 +74,7 @@ class VideoGroup:
     files: list[VideoFile] = field(default_factory=list)
     shift: float = 0.0              # recalage de la caméra (s) ; 0 = position d'origine
     locked: bool = True
+    link: str = ""                  # sources de même lien : recalées ensemble (voir core/timesync.py)
 
     def overlaps(self) -> list[tuple[float, float]]:
         out, end = [], None
@@ -529,6 +530,7 @@ def _load_videos(root, exp_dir, t0, rec):
     for n, v in enumerate(nodes):
         grp = VideoGroup(_txt(v, "Name") or f"Video{n + 1}", _float(v, rate_tag, 25))
         grp.shift, grp.locked = _float(v, "TimeShift", 0.0), _bool(v, "Locked", True)
+        grp.link = _txt(v, "SyncLink", "")
         fdir = _filedir(v, exp_dir)
         for f in _files(v):
             p = resolve_path(exp_dir, _txt(f, "FileName"), fdir)
@@ -675,6 +677,8 @@ def _write_videos(root, videos, exp_dir):
             _sub(ve, "TimeShift", _fmt(round(v.shift, 6)))
         if not getattr(v, "locked", True):
             _sub(ve, "Locked", "false")
+        if getattr(v, "link", ""):
+            _sub(ve, "SyncLink", v.link)
         fs, fdir = _write_files(ve, [{"FileName": _rel(f.path, exp_dir), "TStart": format_tstart(f.start_dt),
                                       "Duration": f.duration * 1000, "TimeShift": getattr(f, "shift", 0.0),
                                       "TimeScale": getattr(f, "scale", 1.0)}

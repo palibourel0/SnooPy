@@ -16,10 +16,17 @@ Les fichiers peuvent avoir en plus leur propre décalage (mode « fichier par fi
 Repères multi-sources : un repère = un même événement vu dans plusieurs sources ; dans
 chaque source il est attaché à SON fichier (n° d'échantillon d'un .bin, temps local d'une
 vidéo, heure d'origine d'un point GPS), donc il suit la source quand on la recale.
+
+Liens (SyncLink), deux sortes :
+  * groupes d'acquisition entre eux (« L… ») : même enregistreur, même HORLOGE, donc mêmes
+    paramètres de recalage ;
+  * dès qu'une caméra est dans le lien (« rel:… ») : les sources gardent leur POSITION RELATIVE
+    actuelle ; chacune reçoit la même correction (nouvelle − ancienne position) au même instant.
+    Ex. voies calculées sur une vidéo déjà recalée : heures d'origine différentes, même mouvement.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -227,6 +234,7 @@ class Action:
     # aperçu : position recalée (s) d'une marque (Loc) de la source, d'après ce recalage
     model: object = None
     points: list = field(default_factory=list)   # [(n° de repère, clé de la source, Loc, t_ref (s))]
+    scale: float | None = None    # groupe en mode fichier, lien relatif : échelle de tous ses fichiers
 
 
 def _wall(rec, t):
@@ -241,6 +249,7 @@ def plan(rec, markers, ref: str, moves, linked: bool = True):
     if ref_src is None:
         return [], ["référence introuvable"]
     done = set()
+    missing = {}                              # {clé: message} : sans repère commun avec la référence
     for mv in moves:
         if mv.key == ref or mv.key in done:
             continue
@@ -249,9 +258,9 @@ def plan(rec, markers, ref: str, moves, linked: bool = True):
             continue
         # groupes liés (même enregistreur, même horloge) : recalés EN COMMUN, avec les repères de
         # chacun ; en mode fichier par fichier, chacun garde ses fichiers
-        keys = [mv.key]
-        if linked and kind == "group" and getattr(src, "link", "") and mv.mode == "group":
-            keys += [key_of("group", g.name) for g in linked_groups(rec, src) if key_of("group", g.name) != ref]
+        mates = linked_keys(rec, mv.key) if linked else []
+        rel = is_relative(src)
+        keys = [mv.key] + ([k for k in mates if k != ref] if mv.mode == "group" else [])
         pts, pkeys = [], {}
         for n, m in enumerate(markers, 1):
             if m.get("off"):                  # repère exclu du calcul (montré dans l'aperçu)
@@ -260,17 +269,15 @@ def plan(rec, markers, ref: str, moves, linked: bool = True):
             if ref not in marks:
                 continue
             b = locate(rec, ref, marks[ref])
-            for k in keys:
-                if k in marks and b is not None:
-                    a = locate(rec, k, marks[k])
-                    if a is not None:
-                        pts.append((n, a, _wall(rec, b.t_now)))
-                        pkeys[n] = k
-                        break                 # un point par repère (même événement)
-        done.update(keys)
+            k, a = mark_in(rec, mv.key, keys, marks) if b is not None else (None, None)
+            if a is not None:                 # un point par repère (même événement)
+                pts.append((n, a, _wall(rec, b.t_now)))
+                pkeys[n] = k
         if not pts:
-            errors.append(f"{mv.key.partition(':')[2]} : {_tr('aucun repère commun avec la référence')}")
+            done.add(mv.key)                  # une source liée, elle, a peut-être des repères
+            missing[mv.key] = f"{mv.key.partition(':')[2]} : {_tr('aucun repère commun avec la référence')}"
             continue
+        done.update(keys)
         try:
             act = _plan_one(rec, kind, src, mv, pts)
         except ValueError as e:
@@ -278,7 +285,19 @@ def plan(rec, markers, ref: str, moves, linked: bool = True):
             continue
         act.points = [(n, pkeys.get(n, mv.key), loc, (r - rec.start).total_seconds()) for n, loc, r in pts]
         actions.append(act)
-        if linked and kind == "group" and getattr(src, "link", ""):
+        if rel:                               # caméras et groupes liés : même correction au même instant
+            if ref in mates:
+                errors.append(f"{ref_src.name} : {_tr('lié à')} {src.name}, "
+                              f"{_tr('mais c’est la référence (non déplacé)')}")
+            taken = {a.key for a in actions} | {ref}
+            if mv.mode != "group":            # fichier par fichier : une source marquée garde son propre calcul
+                taken |= {x.key for x in moves}
+            before = _positions(rec, mv.key)
+            after = _moved(rec, mv.key, act.model, before)
+            new = _follow(rec, mv.key, [k for k in mates if k not in taken], before, after, mv.mode != "group")
+            actions += new
+            done.update(a.key for a in new)
+        elif linked and kind == "group" and getattr(src, "link", ""):
             for g in rec.groups:
                 k = key_of("group", g.name)
                 if g is src or g.link != src.link or (mv.mode != "group" and any(x.key == k for x in moves)):
@@ -289,9 +308,10 @@ def plan(rec, markers, ref: str, moves, linked: bool = True):
                 la = _linked_action(rec, act, src, g)
                 if la is not None:
                     actions.append(la)
-    for a in actions:                    # le premier groupe porte le scorage : pas de dérive
-        if a.kind == "group" and rec.groups and a.key == key_of("group", rec.groups[0].name) and a.fit \
-                and a.fit.scale != 1.0:
+    errors = [m for k, m in missing.items() if all(a.key != k for a in actions)] + errors
+    for a in list(actions):              # le premier groupe porte le scorage : pas de dérive
+        if a.kind == "group" and rec.groups and a.key == key_of("group", rec.groups[0].name) \
+                and ((a.fit and a.fit.scale != 1.0) or a.scale not in (None, 1.0)):
             errors.append(f"{rec.groups[0].name} : "
                           + _tr("groupe de référence du scorage, décalage seul (une dérive décalerait les époques)"))
             actions = [x for x in actions if x is not a]
@@ -420,6 +440,10 @@ def apply(rec, actions):
                     calibrate_video_file(rec, src, f, sh, sc)
                 else:
                     set_time_shift(rec, src, sh, f)
+            if a.scale is not None and kind == "group":     # chaque fichier s'étire depuis son début
+                src.scale, src.anchor, src.scale_gaps = a.scale, None, True
+                if a.scale != 1.0:
+                    src.scale_gaps = False
             continue
         ft = a.fit
         if kind == "group":
@@ -523,21 +547,214 @@ def touches_groups(actions_or_keys) -> bool:
     return any(k.startswith(("group:", "gps:")) for k in keys)
 
 
+# ---------------------------------------------------------------------------- liens
+RELATIVE = "rel:"                # préfixe d'un lien qui garde les positions relatives (avec caméra)
+
+
+def linkable(rec) -> list:
+    """Sources que l'on peut lier : groupes d'acquisition et caméras."""
+    return list(rec.groups) + list(getattr(rec, "videos", []))
+
+
+def is_relative(src) -> bool:
+    return getattr(src, "link", "").startswith(RELATIVE)
+
+
 def linked_groups(rec, g) -> list:
-    return [x for x in rec.groups if x is not g and g.link and x.link == g.link]
+    return [x for x in rec.groups if x is not g and getattr(g, "link", "") and x.link == g.link]
+
+
+def linked_sources(rec, src) -> list:
+    """Groupes d'acquisition et caméras liés à `src` (sans lui)."""
+    tag = getattr(src, "link", "")
+    return [x for x in linkable(rec) if x is not src and tag and getattr(x, "link", "") == tag]
+
+
+def source_key(rec, src) -> str:
+    return key_of("group" if any(src is g for g in rec.groups) else "camera", src.name)
+
+
+def linked_keys(rec, key) -> list[str]:
+    src = source(rec, key)[1]
+    return [] if src is None else [source_key(rec, x) for x in linked_sources(rec, src)]
+
+
+def equivalent(rec, key, loc) -> Loc | None:
+    """Position dans la source `key` de l'instant (position actuelle) de `loc`, marque d'une AUTRE
+    source liée en position relative ; None : `key` n'a pas de données à cet instant."""
+    out = locate(rec, key, mark_for(rec, key, loc.t_now))
+    if out is None:
+        return None
+    d = loc.t_now - out.t_now                  # arrondi à l'échantillon du groupe
+    dt = timedelta(seconds=d)
+    v = d / (getattr(out.file, "scale", 1.0) or 1.0)
+    return replace(out, t_now=loc.t_now, t_orig=out.t_orig + dt, v=out.v + v,
+                   pure_orig=None if out.pure_orig is None else out.pure_orig + timedelta(seconds=v))
+
+
+def mark_in(rec, key, keys, marks):
+    """(clé, Loc) de la marque d'un repère utilisable pour la source `key` : la sienne, sinon celle
+    d'une source liée (`keys`), ramenée à `key` si le lien est relatif ; (None, None) sinon."""
+    rel = is_relative(source(rec, key)[1])
+    for k in keys:
+        loc = locate(rec, k, marks[k]) if k in marks else None
+        if loc is not None and rel and k != key:
+            loc = equivalent(rec, key, loc)
+        if loc is not None:
+            return k, loc
+    return None, None
+
+
+@dataclass
+class _Pos:
+    """Place d'un fichier sur la ligne de temps : t = start + rate × (temps dans le fichier)."""
+    file: object
+    start: float                  # s
+    rate: float
+    dur: float                    # s, dans le fichier
+
+    @property
+    def end(self) -> float:
+        return self.start + self.rate * self.dur
+
+
+def _positions(rec, key) -> list:
+    """Fichiers de la source à leur place d'après les PARAMÈTRES (exacte, sans l'arrondi à
+    l'échantillon du chargement ; juste aussi après une modification pas encore rechargée)."""
+    kind, src = source(rec, key)
+    out = []
+    if kind == "camera" and src is not None:
+        out = [_Pos(f, f.start, f.scale or 1.0, max(f.duration, 0.0)) for f in src.files if f.start_dt is not None]
+    elif kind == "group" and src is not None:
+        for s in src.segments:
+            if s.tstart is not None:
+                o = s.tstart + timedelta(seconds=s.shift or 0.0)
+                t = corrected(o, src.shift, src.scale, src.anchor, src.scale_gaps, o)
+                out.append(_Pos(s, (t - rec.start).total_seconds(), src.scale,
+                                s.n_samples / (getattr(src, "fs_nominal", src.fs) or 1.0)))
+    return out
+
+
+def _moved(rec, key, model, before) -> list:
+    """Places des fichiers d'après l'aperçu `model` d'un recalage (affine dans chaque fichier)."""
+    kind, src = source(rec, key)
+    out = []
+    for p in before:
+        x = max(p.dur, 3600.0)                 # affine : deux points éloignés, pente précise
+        name = _base(p.file.path)
+        if kind == "camera":
+            marks = ({"file": name, "v": 0.0}, {"file": name, "v": x})
+        else:
+            fs = getattr(src, "fs_nominal", src.fs)
+            x = round(x * fs) / fs
+            marks = ({"file": name, "i": 0}, {"file": name, "i": round(x * fs)})
+        ts = [model(replace(locate(rec, key, m), t_now=p.start + p.rate * v)) for m, v in zip(marks, (0.0, x))]
+        out.append(_Pos(p.file, ts[0], (ts[1] - ts[0]) / x, p.dur))
+    return out
+
+
+def _follow(rec, lead, keys, before, after, per_file=False) -> list:
+    """Actions donnant aux sources `keys` la correction before -> after des fichiers de `lead`.
+    Chaque fichier suit celui de `lead` qui le recouvre le plus ; aucun : le plus proche, ou
+    aucun mouvement si la correction est propre à chaque fichier (per_file)."""
+    name = lead.partition(":")[2]
+    maps = []                                  # (début, fin, a, b) : t -> a + b × (t − début)
+    for p, q in zip(before, after):
+        b = q.rate / p.rate
+        maps.append((p.start, p.end, q.start, 1.0 if abs(b - 1.0) < 2e-9 else b))
+    if not maps:
+        return []
+
+    def at(m, t):
+        return m[2] + m[3] * (t - m[0])
+
+    def overlap(m, p):
+        return min(m[1], p.end) - max(m[0], p.start)          # négatif : distance
+
+    out = []
+    for key in keys:
+        kind, src = source(rec, key)
+        pos = _positions(rec, key)
+        if not pos:
+            continue
+        new, spread, by_file = [], 0.0, {}
+        for p in pos:
+            m = max(maps, key=lambda m: overlap(m, p))
+            if per_file and overlap(m, p) <= 0:
+                m = (p.start, p.end, p.start, 1.0)
+            new.append(_Pos(p.file, at(m, p.start), p.rate * m[3], p.dur))
+            by_file[id(p.file)] = m
+            for o in maps:                     # fichier à cheval sur plusieurs : une seule correction possible
+                if overlap(o, p) > 0:
+                    for t in (max(o[0], p.start), min(o[1], p.end)):
+                        spread = max(spread, abs(at(o, t) - at(m, t)))
+        shifts = [q.start - p.start for p, q in zip(pos, new)]
+        scales = [q.rate / p.rate for p, q in zip(pos, new)]
+        if max(map(abs, shifts)) < 1e-6 and all(s == 1.0 for s in scales):
+            continue
+
+        def model(loc, by_file=by_file):
+            m = by_file.get(id(loc.file)) or max(maps, key=lambda m: min(m[1] - loc.t_now, loc.t_now - m[0]))
+            return at(m, loc.t_now)
+        same = max(shifts) - min(shifts) < 1e-5 and all(s == 1.0 for s in scales)
+        act = Action(key, kind, "group", linked_from=name, model=model)
+        if same:
+            old = getattr(src, "scale", 1.0)
+            act.fit = Fit(src.shift + float(np.mean(shifts)), old, getattr(src, "anchor", None),
+                          getattr(src, "scale_gaps", True), drift=False)
+            what = f"{np.mean(shifts):+.3f} s"
+        elif kind == "camera":
+            act.mode = "file"
+            act.files = [(p.file, p.file.shift + d, (p.file.scale or 1.0) * s) for p, d, s in zip(pos, shifts, scales)]
+            what = f"{min(shifts):+.3f} … {max(shifts):+.3f} s"
+        else:                                  # groupe : une seule échelle, début de chaque fichier ajusté
+            act.mode = "file"
+            w = [max(p.dur, 1e-6) for p in pos]
+            k = float(np.average(scales, weights=w))
+            k = 1.0 if abs(k - 1.0) < 2e-9 else k
+            spread = max([spread] + [abs(s - k) * p.rate * p.dur for s, p in zip(scales, pos)])
+            act.scale = src.scale * k
+            act.files = [(p.file, (rec.start + timedelta(seconds=q.start - src.shift) - p.file.tstart).total_seconds(),
+                          None) for p, q in zip(pos, new)]
+            what = f"{min(shifts):+.3f} … {max(shifts):+.3f} s"
+        act.text = f"{src.name} : {_tr('suit')} {name} ({what})"
+        if spread > 0.02:
+            act.text += f" — ⚠ {_tr('un fichier couvre plusieurs corrections : écart jusqu’à')} {spread:.2f} s"
+        out.append(act)
+    return out
+
+
+def move_with_linked(rec, key, change, per_file=False) -> list[str]:
+    """Exécute change() (recalage direct de la source `key` : à la main, retour à l'origine), puis
+    donne la même correction aux sources liées en position relative. Renvoie leurs clés."""
+    if not is_relative(source(rec, key)[1]):
+        change()
+        return []
+    before = _positions(rec, key)
+    change()
+    after = {id(p.file): p for p in _positions(rec, key)}          # (les fichiers peuvent changer d'ordre)
+    acts = _follow(rec, key, linked_keys(rec, key), before, [after[id(p.file)] for p in before], per_file)
+    first = key_of("group", rec.groups[0].name) if rec.groups else ""
+    acts = [a for a in acts if not (a.key == first and a.scale not in (None, 1.0))]   # scorage : pas de dérive
+    apply(rec, acts)
+    return [a.key for a in acts]
 
 
 def set_link(rec, a, b, on: bool) -> None:
-    """Lie (ou délie) deux groupes d'acquisition : les groupes liés sont recalés ensemble."""
+    """Lie (ou délie) deux sources (groupes d'acquisition, caméras) : elles sont recalées ensemble.
+    Avec une caméra, le lien est relatif et le reste (voir en tête du module)."""
     if on:
         tag = a.link or b.link or f"L{abs(hash((a.name, b.name))) % 100000}"
+        cams = [c for c in getattr(rec, "videos", []) if c is a or c is b]
+        if (cams or is_relative(a) or is_relative(b)) and not tag.startswith(RELATIVE):
+            tag = next((x.link for x in (a, b) if is_relative(x)), RELATIVE + tag)
         old = {x for x in (a.link, b.link) if x}
-        for g in rec.groups:
+        for g in linkable(rec):
             if g is a or g is b or (g.link and g.link in old):
                 g.link = tag
     else:
         b.link = ""
-        rest = [g for g in rec.groups if g.link and g.link == a.link]
+        rest = [g for g in linkable(rec) if g.link and g.link == a.link]
         if len(rest) < 2:
             for g in rest:
                 g.link = ""
@@ -564,7 +781,8 @@ def upgrade_markers(data) -> list:
     return out
 
 
-__all__ = ["Action", "Fit", "Loc", "Move", "all_sources", "apply", "corrected", "correction_curve", "fit", "fit_files", "key_of",
-           "linked_groups", "locate", "mark_for", "plan", "reset", "restore", "set_link", "snap_from_json",
+__all__ = ["Action", "Fit", "Loc", "Move", "all_sources", "apply", "corrected", "correction_curve", "fit", "fit_files",
+           "is_relative", "key_of", "linkable", "linked_groups", "linked_keys", "linked_sources", "locate", "mark_for",
+           "mark_in", "move_with_linked", "plan", "reset", "restore", "set_link", "snap_from_json",
            "snap_to_json", "snapshot", "source", "spans",
            "upgrade_markers"]

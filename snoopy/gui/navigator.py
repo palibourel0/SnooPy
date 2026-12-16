@@ -706,12 +706,11 @@ class Navigator(QWidget):
 
     def _dependent_rects(self, target, one, spans):
         """Rectangles fantômes des lignes qui suivent un recalage de `target` (aperçu du glissé)."""
-        from ..core.timesync import linked_groups
-        from ..io.exp import VideoGroup
+        from ..core.timesync import linked_sources
         rec = self.ctx.rec
-        if rec is None or isinstance(target, VideoGroup):
+        if rec is None:
             return []
-        groups = [target] + (linked_groups(rec, target) if one is None else [])
+        groups = [target] + (linked_sources(rec, target) if one is None else [])
         out = []
         for y0, y1, g, fl, col in self._sync_rows:
             if g is not target and any(g is x for x in groups):
@@ -758,15 +757,10 @@ class Navigator(QWidget):
             m.addAction(f"{tr('Recalage du fichier')} {os.path.basename(one.path)[:40]}…  "
                         f"({fmt_shift(getattr(one, 'shift', 0.0))})", lambda: self._ask_shift(target, one))
         m.addAction(tr("Synchronisation…"), self.ctx.sync.dialogRequested.emit)
-        if not is_video and self.ctx.rec is not None and len(self.ctx.rec.groups) > 1:
-            sub = m.addMenu(tr("Lier à (recalés ensemble)"))
-            for g in self.ctx.rec.groups:
-                if g is target:
-                    continue
-                on = bool(target.link) and g.link == target.link
-                a = sub.addAction(g.name, lambda g=g, on=on: self.linkRequested.emit(target, g, not on))
-                a.setCheckable(True)
-                a.setChecked(on)
+        rec = self.ctx.rec
+        if rec is not None and len(rec.groups) + len(rec.videos) > 1:
+            from .sync import fill_link_menu
+            fill_link_menu(m.addMenu(tr("Lier à (recalés ensemble)")), rec, target, self.linkRequested.emit)
         if not is_video and getattr(target, "scale", 1.0) != 1.0:
             m.addAction(f"{tr('Dérive corrigée')} : {(target.scale - 1) * 3600:+.3f} s/h").setEnabled(False)
         a = m.addAction(tr("Revenir à la position d'origine"), lambda: self.shiftReset.emit(target))

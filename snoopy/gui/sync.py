@@ -15,6 +15,7 @@ dérive, intervalles entre fichiers corrigés ou non ; groupes liés recalés en
 Aperçu : graphe de la correction (position recalée − position actuelle) sur toute la source,
 repères observés (pleins : utilisés ; creux : exclus, clic pour basculer) et écarts restants.
 Groupes liés (même enregistreur, même horloge) : ajustés EN COMMUN avec les repères de chacun.
+Caméras liées (à des groupes, entre elles) : gardent leur position relative, même correction.
 « Annuler le dernier recalage » et « Revenir à l'origine » réparent une erreur ; les heures
 d'origine restent toujours dans le .exp. Les repères sont mémorisés dans le .pysleep.
 """
@@ -172,6 +173,17 @@ class SyncMarkers(QObject):
 SyncPairs = SyncMarkers                     # ancien nom
 
 
+def fill_link_menu(menu, rec, a, link_fn):
+    """Autres sources (groupes, caméras), cochées si elles sont liées à `a` ; clic : lier / délier."""
+    for b in TS.linkable(rec):
+        if b is a:
+            continue
+        on = bool(a.link) and b.link == a.link
+        act = menu.addAction(short_name(TS.source_key(rec, b)), lambda b=b, on=on: link_fn(a, b, not on))
+        act.setCheckable(True)
+        act.setChecked(on)
+
+
 def video_point(panel, gi):
     """(caméra, fichier, temps local) de l'image affichée par le panneau vidéo."""
     d = panel.decoders[gi]
@@ -258,14 +270,16 @@ class SyncDialog(QDialog):
         self.moves.horizontalHeaderItem(4).setToolTip(
             tr("Dérive sur tout le groupe : les intervalles entre fichiers sont aussi corrigés (horloge qui "
                "dérive en continu). Décoché : chaque fichier s'étire depuis son propre début."))
-        self.linked = QCheckBox(tr("Recaler aussi les groupes liés (même enregistreur)"))
+        self.linked = QCheckBox(tr("Recaler aussi les sources liées"))
         self.linked.setChecked(True)
-        self.linked.setToolTip(tr("Lier des groupes : clic droit sur la ligne d'un groupe dans le navigateur ▸ "
-                                  "Lier à"))
+        self.linked.setToolTip(tr("Lier des sources : bouton ci-contre, ou clic droit sur la ligne d'un groupe ou "
+                                  "d'une caméra dans le navigateur ▸ Lier à"))
         self.linked.toggled.connect(lambda *_: self._compute())
-        self.b_link = QPushButton(tr("Lier des groupes ▾"))
+        self.b_link = QPushButton(tr("Lier des sources ▾"))
         self.b_link.setToolTip(tr("Groupes d'un même enregistreur (ex. IMU, EPHY, AUX) : même horloge, "
-                                  "recalés ensemble ; leurs repères servent à un seul calcul"))
+                                  "recalés ensemble ; leurs repères servent à un seul calcul.\n"
+                                  "Caméra liée à un groupe ou à une autre caméra : leur position relative "
+                                  "actuelle est gardée, elles reçoivent la même correction"))
         self.b_link.clicked.connect(self._link_menu)
         link_row = QHBoxLayout()
         link_row.addWidget(self.linked)
@@ -410,9 +424,7 @@ class SyncDialog(QDialog):
             cb.toggled.connect(lambda v, k=k: self._set(k, "on", v))
             self.moves.setCellWidget(r, 0, _center(cb))
             src = TS.source(self.ctx.rec, k)[1] if self.ctx.rec is not None else None
-            link = getattr(src, "link", "") if kind == "group" else ""
-            name = short_name(k) + (f"  🔗 {', '.join(g.name for g in TS.linked_groups(self.ctx.rec, src))}"
-                                    if link else "")
+            name = short_name(k) + (self._link_text(src) if src is not None else "")
             self.moves.setItem(r, 1, QTableWidgetItem(name))
             mode = QComboBox()
             for v, lab in MODES:
@@ -495,17 +507,14 @@ class SyncDialog(QDialog):
         self.p_corr.plot(t, c, pen=pg.mkPen(SYNC_COLOR, width=2), connect="finite")
         self.p_res.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen("#565f89", width=1)))
         # repères : utilisés (ceux du calcul, groupes liés compris) et exclus
-        src = TS.source(rec, key)[1]
-        keys = [key] + ([TS.key_of("group", g.name) for g in TS.linked_groups(rec, src)]
-                        if key.startswith("group:") and self.linked.isChecked() else [])
+        keys = [key] + (TS.linked_keys(rec, key) if self.linked.isChecked() else [])
         used, off = [], []
         for n, m in enumerate(self.sync.markers, 1):
             marks = m.get("marks", {})
             if ref not in marks:
                 continue
             b = TS.locate(rec, ref, marks[ref])
-            k = next((k for k in keys if k in marks), None)
-            loc = TS.locate(rec, k, marks[k]) if k is not None and b is not None else None
+            loc = TS.mark_in(rec, key, [k for k in keys if k != ref], marks)[1] if b is not None else None
             if loc is None:
                 continue
             # écart de la marque : (référence − position actuelle) et après recalage ; un repère d'un
@@ -540,20 +549,18 @@ class SyncDialog(QDialog):
         if it.column() == 0:
             self.sync.set_used(it.row(), it.checkState() == Qt.Checked)
 
+    def _link_text(self, src):
+        rec = self.ctx.rec
+        mates = [short_name(TS.source_key(rec, x)) for x in TS.linked_sources(rec, src)]
+        return f"  🔗 {', '.join(mates)}" if mates else ""
+
     def _link_menu(self):
         rec = self.ctx.rec
-        if rec is None or self.link_fn is None or len(rec.groups) < 2:
+        if rec is None or self.link_fn is None or len(TS.linkable(rec)) < 2:
             return
         m = QMenu(self)
-        for a in rec.groups:
-            sub = m.addMenu(a.name + (f"  🔗 {', '.join(g.name for g in TS.linked_groups(rec, a))}" if a.link else ""))
-            for b in rec.groups:
-                if b is a:
-                    continue
-                on = bool(a.link) and b.link == a.link
-                act = sub.addAction(b.name, lambda a=a, b=b, on=on: self.link_fn(a, b, not on))
-                act.setCheckable(True)
-                act.setChecked(on)
+        for a in TS.linkable(rec):
+            fill_link_menu(m.addMenu(short_name(TS.source_key(rec, a)) + self._link_text(a)), rec, a, self.link_fn)
         m.exec(self.b_link.mapToGlobal(self.b_link.rect().bottomLeft()))
 
     # --- actions

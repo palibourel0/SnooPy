@@ -462,17 +462,29 @@ def free_group_name(base: str, taken) -> str:
     return _f(base, taken)
 
 
-def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32"):
+def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32",
+                     camera: str | None = None):
     """Ajoute à un .exp un NOUVEAU groupe d'acquisition fait de .bin que le plugin a écrits
     (nouveaux fichiers, données entrelacées sans en-tête) :
     files = [(chemin, heure de début datetime avec fuseau, nb d'échantillons[, fichier de temps])]
     (fichier de temps : float64, s écoulées depuis le début, un instant par échantillon : les données
     gardent leurs instants d'origine, SnooPy les lit sur une grille régulière à fs),
     channels = [(nom, unité)]. Copie de l'ancien .exp gardée (.bak), hypnogrammes prolongés.
+    camera : nom de la caméra dont viennent les données ; le groupe lui est lié, donc il suit ses
+    recalages (Outils ▸ Synchronisation…) (SnooPy > 0.9.8).
     Renvoie (enregistrement rechargé, chemin de la copie, nb de fichiers d'hypnogramme ajoutés).
     Le .exp ouvert dans SnooPy : appeler app.save_current() avant, app.open_recording() après."""
     from .io.expedit import add_signal_group as _a
-    return _a(exp_path, name, fs, files, channels, dtype)
+    return _a(exp_path, name, fs, files, channels, dtype, camera)
+
+
+def extend_signal_group(exp_path: str, name: str, files, drop=()):
+    """Ajoute des .bin que le plugin a écrits à un groupe EXISTANT de mêmes voies, type et fréquence
+    (files : comme add_signal_group ; heure de début ACTUELLE, durées ÷ group.scale si le groupe a une
+    correction de dérive). drop : fichiers du groupe que le .exp ne référencera plus (ils restent sur
+    le disque). Renvoie comme add_signal_group (SnooPy > 0.9.8)."""
+    from .io.expedit import extend_signal_group as _e
+    return _e(exp_path, name, files, drop)
 
 
 def create_recording(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32") -> str:
