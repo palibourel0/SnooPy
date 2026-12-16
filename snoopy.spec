@@ -45,6 +45,8 @@ except ImportError:
 
 datas = (collect_data_files("pyqtgraph", excludes=["**/examples/**", "**/tests/**"])   # palettes, icônes
          + [(os.path.join("snoopy", "gui", "resources"), os.path.join("snoopy", "gui", "resources")),
+            (os.path.join("snoopy", "plugins", "imu3d", "models"),
+             os.path.join("snoopy", "plugins", "imu3d", "models")),            # modèles 3D fournis
             ("LICENSE", "."), ("README.md", "."), (os.path.join("docs", "FORMAT.md"), "docs"),
             (os.path.join("docs", "MANUAL.pdf"), "docs"),
             (os.path.join("docs", "MANUAL_en.pdf"), "docs"),                   # Aide ▸ Manuel

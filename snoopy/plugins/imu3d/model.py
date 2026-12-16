@@ -10,6 +10,10 @@ import numpy as np
 
 MAX_FACES = 150_000          # au-delà : simplifié (affichage fluide au curseur)
 SIZE = 1.6                   # plus grande dimension dans la vue (comme le boîtier par défaut)
+MODELS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+BUILTIN_PREFIX = "builtin:"  # modèle fourni : mémorisé par son nom, valable sur tout PC et toute version
+# modèles fournis, déjà orientés comme le logger : X vers l'avant, Y vers la gauche, Z vers le haut
+BUILTIN = {"rat_skull": "Crâne de rat", "human_head": "Tête humaine"}      # fichier .stl -> libellé
 _CACHE: dict = {}            # (chemin, date, taille) -> (sommets, faces)
 
 
@@ -56,8 +60,22 @@ def read_obj(path):
     return np.array(verts, np.float64), np.array(faces, np.int64)
 
 
+def is_builtin(path):
+    return str(path).startswith(BUILTIN_PREFIX)
+
+
+def file_of(path):
+    """Fichier d'un modèle : « builtin:<nom> » -> fichier fourni avec le plugin, sinon le chemin tel quel."""
+    if is_builtin(path):
+        name = path[len(BUILTIN_PREFIX):]
+        return os.path.join(MODELS_DIR, name + ".stl") if name in BUILTIN else ""
+    return path
+
+
 def read(path):
-    """(sommets (n, 3), faces (m, 3)) d'un .stl ou .obj (gardé en mémoire tant qu'il ne change pas)."""
+    """(sommets (n, 3), faces (m, 3)) d'un .stl, d'un .obj ou d'un modèle fourni (« builtin:<nom> ») ;
+    gardé en mémoire tant qu'il ne change pas."""
+    path = file_of(path)
     st = os.stat(path)
     key = (os.path.abspath(path), st.st_mtime, st.st_size)
     if key not in _CACHE:

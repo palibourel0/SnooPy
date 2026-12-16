@@ -151,7 +151,7 @@ logger) are fitted together: the marks of every group of the link feed one fit.
 
 Plugin settings for this recording (`app.recording_state()`): key `"plugin_state"` of the
 `.pysleep`, `{plugin id: {…}}`; e.g. `imu3d` (3D orientation): channels and signs of the axes,
-3D model (path, rotation, colour), sign convention `"conv"` (`"biologging"`
+3D model (path, or `builtin:<name>` for a model supplied with SnooPy; rotation, colour), sign convention `"conv"` (`"biologging"`
 or `"snoopy"`). Channels computed by a plugin (`{"op": "<id>.<name>", "args": [...], "p": {...}}`,
 e.g. `imu3d.angle`) are kept like other derived channels; without the plugin, they are not
 displayed. `imu3d` angle channels: `p.out` (`roll`, `pitch`, `heading`, `tilt`, `tilt_dir`,

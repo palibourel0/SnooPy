@@ -7,9 +7,9 @@ import os
 
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QActionGroup, QColor
 from PySide6.QtWidgets import (QColorDialog, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
-                               QFormLayout, QLabel, QMenu, QMessageBox, QVBoxLayout)
+                               QFormLayout, QLabel, QMenu, QMessageBox, QVBoxLayout, QWidgetAction)
 
 from snoopy.plugin import Panel, axis_colors, css, tr
 
@@ -258,30 +258,73 @@ class OrientationPanel(Panel):
         st = S.ensure_defaults(app)
         m = QMenu(self)
         m.addAction(tr("Réglages…"), lambda: settings(app))
-        sm = m.addMenu(tr("Modèle 3D"))
-        sm.addAction(tr("Importer un modèle (STL, OBJ)…"), self.import_model)
-        md = model_of(st)
-        acts = [sm.addAction(tr("Orienter…"), self.orient_dialog),
-                sm.addAction(tr("Aligner sur ses axes (le plus long vers l'avant, le plus court vers le haut)"),
-                             self.align_model)]
-        for ax in "xyz":
-            acts.append(sm.addAction(f"{tr('Tourner autour de')} {ax.upper()} +90°", lambda ax=ax: self.rotate_model(ax)))
-        acts += [sm.addAction(tr("Orientation du fichier"), self.reset_rotation),
-                 sm.addAction(tr("Couleur…"), self.color_model)]
-        for a in acts:
-            a.setEnabled(md is not None)
-        a = sm.addAction(tr("Boîtier par défaut"), self.default_model)
-        a.setEnabled(md is not None)
+        self._model_menu(m.addMenu(tr("Modèle 3D")), model_of(st))
         if self.gl is not None:
             m.addAction(tr("Vue initiale"), lambda: self.gl.setCameraPosition(distance=6, elevation=22, azimuth=-60))
         m.exec(self.mapToGlobal(pos) if self.sender() is self else self.gl.mapToGlobal(pos))
 
+    def _model_menu(self, sm, md):
+        """Sous-menu « Modèle 3D », en trois parties titrées : le modèle affiché (un seul coché), son
+        orientation, son apparence (grisées pour le boîtier)."""
+        def title(text):
+            if not sm.isEmpty():
+                sm.addSeparator()
+            head = QWidgetAction(sm)                     # (addSection : titre invisible avec le thème)
+            lab = QLabel(text)
+            lab.setStyleSheet(css("color:#7f88b5; font-weight:bold; padding:4px 12px 2px 12px;"))
+            head.setDefaultWidget(lab)
+            head.setEnabled(False)
+            sm.addAction(head)
+
+        def choice(text, on, slot=None):
+            a = sm.addAction(text)
+            a.setCheckable(True)
+            a.setChecked(on)
+            group.addAction(a)
+            if slot is not None:
+                a.triggered.connect(slot)
+
+        path = md["path"] if md else None
+        group = QActionGroup(sm)                         # un seul modèle à la fois
+        title(tr("Modèle affiché"))
+        choice(tr("Boîtier par défaut"), md is None, lambda: self.default_model())
+        for name, label in MD.BUILTIN.items():
+            choice(tr(label), path == MD.BUILTIN_PREFIX + name, lambda _=False, name=name: self.builtin_model(name))
+        if md is not None and not MD.is_builtin(path):
+            choice(os.path.basename(path), True)
+        sm.addAction(tr("Importer un modèle (STL, OBJ)…"), self.import_model)
+        if md is not None:                               # le fichier n'est pas supprimé
+            sm.addAction(tr("Retirer le modèle (revenir au boîtier)"), self.default_model)
+        n = len(sm.actions())
+        title(tr("Orientation du modèle"))
+        sm.addAction(tr("Orienter…"), self.orient_dialog)
+        for ax in "xyz":
+            sm.addAction(f"{tr('Tourner autour de')} {ax.upper()} +90°", lambda ax=ax: self.rotate_model(ax))
+        sm.addAction(tr("Aligner sur ses axes (le plus long vers l'avant, le plus court vers le haut)"),
+                     self.align_model)
+        sm.addAction(tr("Orientation du fichier"), self.reset_rotation)
+        title(tr("Apparence"))
+        sm.addAction(tr("Couleur…"), self.color_model)
+        for a in sm.actions()[n:]:
+            if not isinstance(a, QWidgetAction):
+                a.setEnabled(md is not None)
+
     # ------------------------------------------------------------------ modèle
+    def builtin_model(self, name):
+        """Modèle fourni, déjà orienté (X avant, Y gauche, Z haut) : aucune rotation au départ."""
+        app = APP
+        st = S.ensure_defaults(app)
+        old = model_of(st)
+        if old and old["path"] == MD.BUILTIN_PREFIX + name:
+            return                                        # déjà affiché : son orientation est gardée
+        self._store_model(app, st, {"path": MD.BUILTIN_PREFIX + name, "rot": np.eye(3).tolist(),
+                                    "color": old.get("color", MODEL_COLOR) if old else MODEL_COLOR})
+
     def import_model(self):
         app = APP
         st = S.ensure_defaults(app)
         md = model_of(st)
-        start = md["path"] if md else (app.settings.value("model_dir", "") or "")
+        start = md["path"] if md and not MD.is_builtin(md["path"]) else (app.settings.value("model_dir", "") or "")
         p, _ = QFileDialog.getOpenFileName(self, tr("Importer un modèle 3D"), start,
                                            tr("Modèles 3D") + " (*.stl *.obj)")
         if not p:
@@ -406,7 +449,7 @@ def model_of(st):
             md = json.loads(APP.settings.value("model", "") or "null") if APP is not None else None
         except ValueError:
             md = None
-    if md and not os.path.isfile(md.get("path", "")):
+    if md and not os.path.isfile(MD.file_of(md.get("path", ""))):
         return None
     return md or None
 

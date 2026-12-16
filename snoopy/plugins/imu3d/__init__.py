@@ -7,7 +7,7 @@ entrées (« imu3d.angle », add_combine).
   state.py       : réglages par enregistrement (recording_state, dans le .pysleep), lecture au curseur
   dialog.py      : fenêtre de réglages (voies et signes des axes, référence, voies d'angles)
   panel.py       : vue 3D (OpenGL), modèle 3D (boîtier par défaut ou importé)
-  model.py       : modèles STL / OBJ (lecture, simplification, rotations par 90°)
+  model.py       : modèles fournis (models/*.stl) et importés, STL / OBJ (lecture, simplification, rotations par 90°)
   fusion.py      : fusion avec le gyroscope (filtre de Mahony, numba), calcul de fond, cache
 Capteurs : accéléromètre seul (roll, pitch), + magnétomètre (cap), + gyroscope (fusion : orientation
 juste pendant les mouvements, calculée une fois en tâche de fond, gardée dans le cache du plugin).
@@ -28,7 +28,7 @@ def _label(p, labels):
 class Imu3dPlugin(Plugin):
     id = "imu3d"
     name = "IMU 3D orientation"
-    version = "0.6"
+    version = "0.7"
     author = "SnooPy"
     description = ("Vue 3D de l'orientation du logger au curseur (accéléromètre, magnétomètre) et voies "
                    "d'angles par rapport à une position de référence.")

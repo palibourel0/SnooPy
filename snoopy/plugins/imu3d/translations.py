@@ -97,6 +97,12 @@ EN = {
     "Importer un modèle 3D": "Import a 3D model",
     "Tourner autour de": "Rotate about",
     "Boîtier par défaut": "Default box",
+    "Crâne de rat": "Rat skull",
+    "Modèle affiché": "Displayed model",
+    "Retirer le modèle (revenir au boîtier)": "Remove the model (back to the box)",
+    "Orientation du modèle": "Model orientation",
+    "Apparence": "Appearance",
+    "Tête humaine": "Human head",
     "faces": "faces",
     "tournez-le (clic droit ▸ Modèle 3D) pour l'aligner sur les axes du logger":
         "rotate it (right-click ▸ 3D model) to align it with the logger axes",

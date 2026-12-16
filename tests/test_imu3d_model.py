@@ -82,3 +82,23 @@ def test_rot_deg_matches_rot90():
     for ax in "xyz":
         assert np.allclose(M.rot_deg(ax, 90), M.rot90(ax))
         assert np.allclose(M.rot_deg(ax, 360), np.eye(3))
+
+
+@pytest.mark.parametrize("name", list(M.BUILTIN))
+def test_builtin_models_oriented_like_the_logger(name):
+    v, f = M.read(M.BUILTIN_PREFIX + name)
+    assert 1000 < len(f) <= M.MAX_FACES                         # affiché sans simplification
+    assert np.allclose(v.min(0) + v.max(0), 0, atol=1e-3)       # centré
+    # gauche / droite : l'axe Y est l'axe de symétrie (demi-largeurs égales tout le long de X)
+    edges = np.linspace(v[:, 0].min(), v[:, 0].max(), 11)
+    width = []
+    for a, b in zip(edges[:-1], edges[1:]):
+        y = v[(v[:, 0] >= a) & (v[:, 0] <= b), 1]
+        assert abs(y.max() + y.min()) < 0.05 * np.ptp(v[:, 1])
+        width.append(np.ptp(y))
+    assert width[-1] < 0.5 * width[0]                           # nez / museau (étroit) vers +X
+
+
+def test_builtin_paths():
+    assert M.file_of("C:/x.stl") == "C:/x.stl" and not M.is_builtin("C:/x.stl")
+    assert M.file_of("builtin:unknown") == ""
