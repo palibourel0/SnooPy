@@ -1,6 +1,6 @@
 """Fichier > Informations sur l'enregistrement… : ce que décrit le .exp, et ce qu'on
-peut y corriger — fuseau horaire / horloge, nom, noms et fréquences des groupes,
-noms et unités des voies. Seul le .exp (et la vue mémorisée) est réécrit ; les
+peut y corriger — fuseau horaire / horloge, nom, noms des groupes, noms et unités des
+voies (la fréquence, affichée ici, se change dans Outils ▸ Synchronisation). Seul le .exp (et la vue mémorisée) est réécrit ; les
 fichiers de données ne sont jamais modifiés."""
 from __future__ import annotations
 
@@ -87,7 +87,9 @@ class RecordingInfoDialog(QDialog):
             segs = getattr(g, "segments", [])
             g0 = (rec.start + timedelta(seconds=segs[0].start_sample / g.fs)) if segs and rec.start else None
             self.groups.setItem(r, 0, QTableWidgetItem(g.name))
-            self.groups.setItem(r, 1, QTableWidgetItem(f"{getattr(g, 'fs_nominal', g.fs):g}"))
+            it = _ro(f"{getattr(g, 'fs_nominal', g.fs):.10g}")
+            it.setToolTip(tr("Pour la corriger : Outils ▸ Synchronisation ▸ Fréquence d'acquisition…"))
+            self.groups.setItem(r, 1, it)
             for c, v in ((2, g.dtype), (3, len(g.channels)), (4, len(segs)),
                          (5, fmt_duration(round(g.duration))), (6, f"{g0:%d/%m/%Y %H:%M:%S}" if g0 else "")):
                 self.groups.setItem(r, c, _ro(v))
@@ -99,14 +101,19 @@ class RecordingInfoDialog(QDialog):
                                          for s_ in timed))
             self.groups.setItem(r, 7, it)
         self.groups.resizeColumnsToContents()
-        self.groups.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        head = self.groups.horizontalHeader()                # largeurs réglables à la souris
+        head.setSectionResizeMode(QHeaderView.Interactive)
+        head.setStretchLastSection(True)
+        self.groups.setColumnWidth(0, min(self.groups.columnWidth(0) + 20, 260))
         self.groups.currentCellChanged.connect(lambda *_: self._show_channels())
         vg.addWidget(self.groups)
         # voies du groupe choisi
         self.chans = QTableWidget(0, 3)
         self.chans.setHorizontalHeaderLabels([tr("Colonne"), tr("Nom"), tr("Unité")])
         self.chans.verticalHeader().hide()
-        self.chans.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.chans.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.chans.horizontalHeader().setStretchLastSection(True)
+        self.chans.setColumnWidth(1, 260)
         self.lbl_chans = QLabel()
         vg.addWidget(self.lbl_chans)
         vg.addWidget(self.chans)
@@ -192,25 +199,12 @@ class RecordingInfoDialog(QDialog):
         self._save_channels()
         rec = self.rec
         names = [(self.groups.item(r, 0).text() or "").strip() for r in range(self.groups.rowCount())]
-        fs = []
-        for r in range(self.groups.rowCount()):
-            try:
-                fs.append(float(self.groups.item(r, 1).text().replace(",", ".")))
-            except ValueError:
-                QMessageBox.warning(self, self.windowTitle(), f"{tr('Fréquence invalide')} : {names[r]}")
-                return
         if len(set(names)) != len(names) or not all(names):
             QMessageBox.warning(self, self.windowTitle(), tr("Les groupes doivent avoir des noms différents et non vides."))
             return
-        changed_fs = [g.name for g, f in zip(rec.groups, fs) if abs(f - getattr(g, 'fs_nominal', g.fs)) > 1e-9]
-        if changed_fs and QMessageBox.question(
-                self, self.windowTitle(),
-                tr("Changer la fréquence d'échantillonnage modifie la durée et l'heure de chaque échantillon. "
-                   "À ne faire que si le .exp est faux. Continuer ?") + "\n" + ", ".join(changed_fs)) != QMessageBox.Yes:
-            return
         tz_changed = abs(self.tz.value() - self._off0) > 1e-9
         nothing = (not tz_changed and self.shift.value() == 0 and self.name.text() == rec.meta.get("name", "")
-                   and names == [g.name for g in rec.groups] and not changed_fs
+                   and names == [g.name for g in rec.groups]
                    and self._ch_names == [[c.name for c in g.channels] for g in rec.groups]
                    and self._ch_units == [[c.unit for c in g.channels] for g in rec.groups])
         if nothing:
@@ -228,7 +222,7 @@ class RecordingInfoDialog(QDialog):
         from .session import load_session, save_session
         sess = load_session(rec.path)
         keymap = edit_recording(rec, offset_h=self.tz.value() if tz_changed else None, shift_s=self.shift.value(),
-                                name=self.name.text().strip(), group_names=names, group_fs=fs,
+                                name=self.name.text().strip(), group_names=names,
                                 channel_names=self._ch_names, channel_units=self._ch_units)
         try:
             save_exp(rec, out, save_tracks=True)

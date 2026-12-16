@@ -1347,9 +1347,22 @@ class MainWindow(QMainWindow):
         if not self._sync_writable():
             return
         from ..core import timesync as TS
-        from ..io.exp import save_exp
-        TS.set_link(self.ctx.rec, a, b, on)
-        save_exp(self.ctx.rec, save_tracks=False)
+        from ..io.exp import events_dir, make_self_describing, save_exp
+        rec = self.ctx.rec
+        TS.set_link(rec, a, b, on)
+        if any(b is t for t in rec.tracks):              # piste de scorage : lien écrit dans son en-tête
+            make_self_describing(rec, b, events_dir(rec))
+            if not b.dirty and not (getattr(b, "path", "") and os.path.isfile(b.path)):
+                b.dirty = True                           # sinon écrit avec le scorage (Ctrl+S, auto)
+            if not b.dirty:
+                from ..io.exp import save_header
+                save_header(rec, b)
+            self.nav._draw()
+            self.ctx.sync.changed.emit()
+            src = TS.source_key(rec, a).partition(":")[2]
+            self.statusBar().showMessage(f"{b.name} : " + (f"{tr('suit')} {src}" if on else tr("n’est plus lié")), 8000)
+            return
+        save_exp(rec, save_tracks=False)
         self.nav._draw()
         self.ctx.sync.changed.emit()
         names = ", ".join(g.name for g in [a] + TS.linked_sources(self.ctx.rec, a))
@@ -1368,7 +1381,7 @@ class MainWindow(QMainWindow):
         video = isinstance(target, VideoGroup)
         key = TS.source_key(rec, target)
         relative = TS.is_relative(target)                # caméra dans le lien : même correction pour tous
-        reload_ = TS.touches_groups([key] + (TS.linked_keys(rec, key) if relative else []))
+        reload_ = TS.touches_groups([key] + (TS.linked_keys(rec, key) if relative else []), rec)
         if reload_ and self.ctx.scoring.dirty():
             r = QMessageBox.question(self, tr("Recalage"),
                                      tr("Le recalage d'un groupe d'acquisition enregistre aussi le scorage "
@@ -1380,28 +1393,35 @@ class MainWindow(QMainWindow):
         before = TS.snapshot(rec)                        # historique des recalages (annulable)
         linked = [] if video or relative or one is not None else TS.linked_groups(rec, target)
         drifted = not video and getattr(target, "scale", 1.0) != 1.0
-        if relative:
-            res = []
-            moved = TS.move_with_linked(rec, key, lambda: res.append(
-                TS.reset(rec, key) if value is None else set_time_shift(rec, target, value, one)), one is not None)
-            delta = res[0] if value is not None else float(TS.snapshot(rec) != before)
-            linked = [TS.source(rec, k)[1] for k in moved]
-        elif value is None:
-            delta = reset_time_shifts(rec, target)
-            if not video:
-                target.scale, target.anchor, target.scale_gaps = 1.0, None, True
-            for g in linked:                             # groupes liés : remis à l'origine avec lui
-                reset_time_shifts(rec, g)
-                g.scale, g.anchor, g.scale_gaps = 1.0, None, True
-        else:
-            delta = set_time_shift(rec, target, value, one)
-            for g in linked:                             # groupes liés : même déplacement
-                set_time_shift(rec, g, g.shift + delta)
+        from ..scoring.follow import saved, scoring_follows
+        try:
+            with scoring_follows(rec):                   # le scorage lié suit, dérive comprise
+                if relative:
+                    res = []
+                    moved = TS.move_with_linked(rec, key, lambda: res.append(
+                        TS.reset(rec, key) if value is None else set_time_shift(rec, target, value, one)),
+                        one is not None)
+                    delta = res[0] if value is not None else float(TS.snapshot(rec) != before)
+                    linked = [TS.source(rec, k)[1] for k in moved]
+                elif value is None:
+                    delta = reset_time_shifts(rec, target)
+                    if not video:
+                        target.scale, target.anchor, target.scale_gaps = 1.0, None, True
+                    for g in linked:                     # groupes liés : remis à l'origine avec lui
+                        reset_time_shifts(rec, g)
+                        g.scale, g.anchor, g.scale_gaps = 1.0, None, True
+                else:
+                    delta = set_time_shift(rec, target, value, one)
+                    for g in linked:                     # groupes liés : même déplacement
+                        set_time_shift(rec, g, g.shift + delta)
+        except OSError as e:
+            self._timing_failed(e)
+            return
         if abs(delta) < 1e-9 and not drifted:
             return
         what0 = target.name + (f" ({os.path.basename(one.path)})" if one is not None else "")
         self.ctx.sync.push_undo(rec, f"{what0} : " + (tr("position d origine") if value is None
-                                                      else tr("recalage à la main")), before)
+                                                      else tr("recalage à la main")), before, saved(rec))
         what = target.name + (f" ({os.path.basename(one.path)})" if one is not None else "")
         msg = f"{what} : {tr('recalé de')} {fmt_shift(delta)}" if value is not None else \
             f"{what} : {tr('position d origine')}"
@@ -1417,7 +1437,7 @@ class MainWindow(QMainWindow):
             self.save_view()                             # historique des recalages mémorisé
         else:
             try:
-                save_exp(rec)                            # pistes du groupe de référence décalées avec lui
+                save_exp(rec)                            # et les pistes liées, déplacées
             except OSError as e:
                 QMessageBox.critical(self, tr("Recalage"), str(e))
                 return
@@ -1563,9 +1583,39 @@ class MainWindow(QMainWindow):
         from .sync import SyncDialog
         if getattr(self, "_sync_dlg", None) is None:
             self._sync_dlg = SyncDialog(self.ctx, self.apply_sync, self, reset_fn=self.reset_sync,
-                                        undo_fn=self.undo_sync, link_fn=self.link_groups)
+                                        undo_fn=self.undo_sync, link_fn=self.link_groups,
+                                        rate_fn=self.change_rates)
         self._sync_dlg.show()
         self._sync_dlg.raise_()
+
+    def _timing_failed(self, e):
+        """Copie du scorage impossible (disque plein...) : rien n'est enregistré, on relit le .exp."""
+        QMessageBox.critical(self, tr("Recalage"), f"{tr('Recalage abandonné, rien n’est modifié')} :\n{e}")
+        self.open_file(self.ctx.rec.path, save_current=False)
+
+    def change_rates(self):
+        """Fenêtre Synchronisation ▸ Fréquence d'acquisition… : fréquence écrite dans le .exp corrigée."""
+        if self.ctx.rec is None or not self._sync_writable():
+            return
+        from ..core import timesync as TS
+        from ..scoring.follow import saved
+        from .ratedlg import RateDialog
+        d = RateDialog(self.ctx.rec, self._sync_dlg or self)
+        if not d.exec() or not d.rates():
+            return
+        rates, rec = d.rates(), self.ctx.rec
+        keys = [TS.key_of("group", n) for n in rates]
+        if not self._confirm_group_move(keys):
+            return
+        what = f"{tr('Fréquence d’acquisition')} : " + ", ".join(f"{n} {fs:.10g} Hz" for n, fs in rates.items())
+        before = TS.snapshot(rec)
+        try:
+            TS.set_rates(rec, rates, d.gaps.isChecked())
+        except OSError as e:
+            self._timing_failed(e)
+            return
+        self.ctx.sync.push_undo(rec, what, before, saved(rec))
+        self._commit_timing(keys, what)
 
     def _commit_timing(self, keys, msg) -> bool:
         """Enregistre des recalages déjà appliqués en mémoire. Groupes d'acquisition / GPS : .exp
@@ -1573,9 +1623,9 @@ class MainWindow(QMainWindow):
         from ..core import timesync as TS
         from ..io.exp import save_exp
         rec = self.ctx.rec
-        if TS.touches_groups(keys):
+        if TS.touches_groups(keys, rec):
             try:
-                save_exp(rec)                            # pistes du premier groupe décalées avec lui
+                save_exp(rec)                            # et les pistes liées, déplacées
             except OSError as e:
                 QMessageBox.critical(self, tr("Recalage"), str(e))
                 return False
@@ -1595,7 +1645,7 @@ class MainWindow(QMainWindow):
 
     def _confirm_group_move(self, keys) -> bool:
         from ..core import timesync as TS
-        if TS.touches_groups(keys) and self.ctx.scoring.dirty() and QMessageBox.question(
+        if TS.touches_groups(keys, self.ctx.rec) and self.ctx.scoring.dirty() and QMessageBox.question(
                 self, tr("Recalage"),
                 tr("Le recalage d'un groupe d'acquisition enregistre aussi le scorage "
                    "(les pistes suivent le groupe de référence). Continuer ?"),
@@ -1614,8 +1664,14 @@ class MainWindow(QMainWindow):
             return
         rec = self.ctx.rec
         names = ", ".join(a.key.partition(":")[2] for a in actions)
-        self.ctx.sync.push_undo(rec, f"{tr('Recalé')} : {names}")
-        TS.apply(rec, actions)
+        from ..scoring.follow import saved
+        before = TS.snapshot(rec)
+        try:
+            TS.apply(rec, actions)
+        except OSError as e:
+            self._timing_failed(e)
+            return
+        self.ctx.sync.push_undo(rec, f"{tr('Recalé')} : {names}", before, saved(rec))
         self._commit_timing(keys, f"{tr('Recalé')} : {names}")
 
     def undo_sync(self):
@@ -1632,8 +1688,14 @@ class MainWindow(QMainWindow):
         keys = TS.all_sources(rec)
         if not self._confirm_group_move(keys):
             return
-        undo_label = undo.pop()["label"]
-        TS.restore(rec, snap)
+        last = undo.pop()
+        undo_label = last["label"]
+        try:
+            TS.restore(rec, snap, last.get("tracks"))
+        except OSError as e:
+            undo.append(last)
+            self._timing_failed(e)
+            return
         self._commit_timing(keys, f"{tr('Dernier recalage annulé')} : {undo_label}")
 
     def reset_sync(self, keys, linked=True):
@@ -1659,12 +1721,20 @@ class MainWindow(QMainWindow):
             return
         if not self._confirm_group_move(keys + follow):
             return
-        self.ctx.sync.push_undo(rec, f"{tr('Position d’origine')} : " + ", ".join(k.partition(":")[2] for k in keys))
-        for k in keys:
-            if follow:
-                TS.move_with_linked(rec, k, lambda k=k: TS.reset(rec, k))
-            else:
-                TS.reset(rec, k)
+        from ..scoring.follow import saved, scoring_follows
+        before = TS.snapshot(rec)
+        try:
+            with scoring_follows(rec):
+                for k in keys:
+                    if follow:
+                        TS.move_with_linked(rec, k, lambda k=k: TS.reset(rec, k))
+                    else:
+                        TS.reset(rec, k)
+        except OSError as e:
+            self._timing_failed(e)
+            return
+        self.ctx.sync.push_undo(rec, f"{tr('Position d’origine')} : " + ", ".join(k.partition(":")[2] for k in keys),
+                                before, saved(rec))
         self._commit_timing(keys + follow, f"{tr('Position d’origine')} : " + ", ".join(k.partition(":")[2] for k in keys))
 
     def _maybe_save_scoring(self) -> bool:

@@ -138,15 +138,22 @@ sources with the same label are shifted together. Two kinds:
 In the navigator: right-click on the row of a group, camera or GPS track > *Unlock*, then drag the
 row (Shift: a single file), or type the shift; *Back to the original position* resets offsets and
 drifts to 0 (sources linked with `rel:` move by the same amount); *Link to* links two sources
-(groups, cameras), as does *Link sources* in the Synchronisation window.
+(groups, cameras) or a scoring track, as does the *Links* tab of the Synchronisation window.
 
 **Synchronisation by multi-source marks.** A mark = the same event marked in several sources
 (acquisition groups, cameras, GPS tracks): right-click on a channel > *Sync: mark here*, in the
 video image > *Sync: mark this frame*, GPS menu > track > *Sync: mark at cursor*.
 *Tools > Synchronisation…* chooses the reference (which does not move) and, per source, whole
 group or file by file, offset only or offset + drift (2 or more distant marks), and whether the
-intervals between files are corrected. The first acquisition group (scoring reference) accepts no
-drift. *Undo the last shift* / *Back to original*. Marks are saved in the `.pysleep` (key
+intervals between files are corrected. **Scoring** follows a source only if it is linked to it (line
+`# linked` of the track, see Scoring tracks); otherwise it does not move. With a drift or a file moved
+alone, linked events and markers get their corrected time; a linked hypnogram keeps its grid and is read
+again at the old times (a transition is right to within half a value). Before that, the tracks concerned
+are copied in `Events/Before_resync/<date>/` (complete tracks, ignored on opening); undoing puts them back.
+*Sampling rate…* in the same window corrects `SamplingRate` of a group; if the intervals between files are
+corrected too, the file starts move in the same ratio, kept as the `TimeShift` of each file (`TStart`
+unchanged). The shift history (`"sync_undo"` of the `.pysleep`) keeps the rates (`"rates"`) and the copy
+of the tracks (`"tracks"`). *Undo the last shift* / *Back to original*. Marks are saved in the `.pysleep` (key
 `"sync_pairs"`), each attached to the file of its source, so they follow the shift:
 
 ```json
@@ -213,6 +220,7 @@ column header and the data.
 # name	Breathing
 # recording	3f2a…                            <Id> of the owning .exp (several .exp per folder)
 # source	\\server\…\test.boris            original file of an import (informative)
+# linked	group:EPHY                       source it follows (group:<name>, camera:<name>); absent = none
 # tstart	2026-01-24T11:50:00.566+01:00    time origin of the track
 # display	band                             (events) all | channel | band
 # allow_overlap	true                     (events)

@@ -45,6 +45,8 @@ def main(argv=None):
     if os.path.isfile(ico):
         app.setWindowIcon(QIcon(ico))               # logo SLEEEP (barre des tâches, fenêtres)
     theme.apply(app)
+    from .fitscreen import install
+    install(app)                                    # aucune fenêtre plus grande que l'écran
     migrate_settings()
     from PySide6.QtCore import QSettings
     from .i18n import set_language

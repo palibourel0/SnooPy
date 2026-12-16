@@ -151,16 +151,11 @@ def test_by_hand_reset_and_undo(tmp_path):
     _together(rec)
 
 
-def test_reference_and_scoring_group_never_stretched(tmp_path):
+def test_reference_never_moves(tmp_path):
     rec = _make(tmp_path)
     T.set_link(rec, rec.groups[0], T.source(rec, TOP)[1], True)
     acts, err = T.plan(rec, _markers(rec, TOP, 5.0), EPHY, [T.Move(TOP)])
     assert EPHY not in {a.key for a in acts} and err             # the reference does not move
-    mk = [{"marks": {SIDE: m["marks"][EPHY] and T.mark_for(rec, SIDE, t), TOP: T.mark_for(rec, TOP, t)}}
-          for t, m in zip((300, 3000), _markers(rec, TOP, 0.0, at=(300, 3000)))]
-    mk[1]["marks"][TOP]["v"] += 1.0                              # drift
-    acts, err = T.plan(rec, mk, SIDE, [T.Move(TOP, drift=True)])
-    assert EPHY not in {a.key for a in acts} and any("Ephy" in e for e in err)
 
 
 def test_unlink_and_remove(tmp_path):
@@ -204,3 +199,18 @@ def test_extend_a_shifted_group(tmp_path):
     assert len(g.segments) == 2 and g.segments[1].path.endswith("new.bin")
     assert rec.start + timedelta(seconds=T._positions(rec, MOVE)[1].start) == pytest.approx(d, abs=timedelta(milliseconds=2))
     assert (tmp_path / "m1.bin").exists()
+
+
+def test_drift_asked_with_one_mark_and_a_file_shifted_alone(tmp_path):
+    """One usable mark: offset only; the linked channels follow the file that has its own shift too."""
+    rec = _make(tmp_path)
+    cam = T.source(rec, TOP)[1]
+    T.move_with_linked(rec, TOP, lambda: set_time_shift(rec, cam, -1.5, cam.files[0]), True)
+    _together(rec)
+    before = _starts(rec, TOP)
+    acts, err = T.plan(rec, _markers(rec, TOP, 5.0, at=(4500,)), EPHY, [T.Move(TOP, drift=True)])
+    assert not err and not acts[0].fit.drift
+    T.apply(rec, acts)
+    rec = _reload(rec)
+    assert np.allclose(_starts(rec, TOP), np.array(before) + 5.0, atol=2e-3)
+    _together(rec, tol=2e-3)

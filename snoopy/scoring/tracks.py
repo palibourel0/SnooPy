@@ -92,7 +92,7 @@ def _flat(v):
 
 # réglages de piste écrits dans l'en-tête (et non recopiés dans track.meta)
 SETTING_KEYS = ("display", "allow_overlap", "epoch", "rate", "dtype", "default", "density", "density_codes")
-HEADER_KEYS = ("name", "recording", "source", "tstart") + SETTING_KEYS
+HEADER_KEYS = ("name", "recording", "source", "linked", "tstart") + SETTING_KEYS
 
 
 def _settings(track) -> dict:
@@ -120,6 +120,8 @@ def write_header(f, track, what):
         f.write(f"# recording\t{_flat(track.recording)}\n")
     if getattr(track, "source", ""):
         f.write(f"# source\t{_flat(track.source)}\n")
+    if getattr(track, "link", ""):                    # source suivie quand elle est recalée
+        f.write(f"# linked\t{_flat(track.link)}\n")
     if track.origin_dt is not None:
         f.write(f"# tstart\t{track.origin_dt.isoformat(timespec='milliseconds')}\n")
     for k, v in _settings(track).items():
@@ -194,6 +196,7 @@ class ScoringTrack:
         self.name = name
         self.states: list[State] = sorted(states or [], key=lambda s: s.code)
         self.dirty = False
+        self.link = ""           # source suivie (« group:<nom> », « camera:<nom> ») ; "" : ne bouge pas (follow.py)
 
     def state(self, code: int) -> State | None:
         return next((s for s in self.states if s.code == code), None)
@@ -817,6 +820,7 @@ def load_track_file(path: str, rec_start: datetime | None, channels=None, tz_hou
             t = EventTrack(name).load_file(path, origin, dt, channels)
         else:
             t = MarkerTrack(name).load_file(path, origin, dt)
+    t.link = read_header(path).get("linked", "")
     t.dirty = False
     return t
 
@@ -858,4 +862,4 @@ def signature(t) -> tuple:
         when = tuple((f.path, f.tstart.isoformat() if f.tstart else "", f.n) for f in t.files)
     else:
         when = (t.origin_dt.isoformat() if t.origin_dt else "",)
-    return (t.kind, t.name, getattr(t, "recording", ""), getattr(t, "source", ""), st, extra, when)
+    return (t.kind, t.name, getattr(t, "recording", ""), getattr(t, "source", ""), st, extra, when, getattr(t, "link", ""))

@@ -76,6 +76,10 @@ def _minmax_raw(x: np.ndarray, k: int):
     return np.stack([mn, mx], axis=-1).astype(np.float32)
 
 
+_BUILDING: dict[str, threading.Lock] = {}          # un seul calcul à la fois par dossier de cache
+_GUARD = threading.Lock()
+
+
 class Pyramid:
     """Niveaux min/max d'un groupe. levels[i] : memmap (n_blocks, n_chan, 2)."""
 
@@ -104,9 +108,21 @@ class Pyramid:
 
     def build(self, progress: Callable[[float], None] | None = None,
               cancel: threading.Event | None = None) -> bool:
-        """Calcule la pyramide (bloquant ; à lancer dans un thread)."""
-        if self.ready:
-            return True
+        """Calcule la pyramide (bloquant ; à lancer dans un thread). Enregistrement rouvert pendant
+        qu'un calcul finit (recalage, annulation) : le second attend le premier, puis le reprend."""
+        with _GUARD:
+            lock = _BUILDING.setdefault(self.dir, threading.Lock())
+        while not lock.acquire(timeout=0.1):
+            if cancel is not None and cancel.is_set():
+                return False
+        try:
+            if not self.ready:
+                self._try_open()
+            return self.ready or self._build(progress, cancel)
+        finally:
+            lock.release()
+
+    def _build(self, progress, cancel) -> bool:
         g = self.group
         n, nch = g.n_samples, g.n_chan
         if n < BASE_BLOCK * 2:

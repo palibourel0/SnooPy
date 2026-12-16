@@ -72,7 +72,7 @@ class AboutDialog(QDialog):
                                                 'les termes de la GPL v3. Il est fourni SANS AUCUNE GARANTIE.')}"
             f"</span><br><a {a} href='{LICENSE_URL}'>{LICENSE_URL}</a></p>"
             f"<p><b>{tr('Code source')}</b><br><a {a} href='{REPO}'>{REPO}</a></p>"
-            f"<p><b>{tr('Développement')}</b><br>{tr('Codé avec l’aide de Claude Opus 5.5 (Anthropic).')}</p>"
+            f"<p><b>{tr('Développement')}</b><br>{tr('Outil de programmation : Claude Opus 5.5 (Anthropic).')}</p>"
             f"<p>© {AUTHOR}, CNRS</p>")
         text.setTextFormat(Qt.RichText)
         text.setOpenExternalLinks(True)

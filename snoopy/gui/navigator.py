@@ -706,7 +706,7 @@ class Navigator(QWidget):
 
     def _dependent_rects(self, target, one, spans):
         """Rectangles fantômes des lignes qui suivent un recalage de `target` (aperçu du glissé)."""
-        from ..core.timesync import linked_sources
+        from ..core.timesync import linked_sources, source_key
         rec = self.ctx.rec
         if rec is None:
             return []
@@ -716,11 +716,12 @@ class Navigator(QWidget):
             if g is not target and any(g is x for x in groups):
                 out += [(a, b, y0, y1, col) for a, b, _f in fl]
         faint = ink("#7aa2f7")
+        moved = {source_key(rec, g) for g in groups}
+        follow = {t.name for t in rec.tracks if t.link in moved}
         for key, top, bot in self._blocks:
             if isinstance(key, str):
-                if one is None and rec.groups and any(rec.groups[0] is x for x in groups) \
-                        and key.startswith(("hyp:", "steps:", "track:")):
-                    out.append((0.0, rec.duration, bot, top, faint))     # le scorage suit le 1er groupe
+                if key.startswith(("hyp:", "steps:", "track:")) and key.partition(":")[2] in follow:
+                    out.append((0.0, rec.duration, bot, top, faint))     # scorage lié à une source déplacée
                 continue
             try:
                 ch = key.channel()
@@ -758,7 +759,7 @@ class Navigator(QWidget):
                         f"({fmt_shift(getattr(one, 'shift', 0.0))})", lambda: self._ask_shift(target, one))
         m.addAction(tr("Synchronisation…"), self.ctx.sync.dialogRequested.emit)
         rec = self.ctx.rec
-        if rec is not None and len(rec.groups) + len(rec.videos) > 1:
+        if rec is not None and len(rec.groups) + len(rec.videos) + len(rec.tracks) > 1:
             from .sync import fill_link_menu
             fill_link_menu(m.addMenu(tr("Lier à (recalés ensemble)")), rec, target, self.linkRequested.emit)
         if not is_video and getattr(target, "scale", 1.0) != 1.0:

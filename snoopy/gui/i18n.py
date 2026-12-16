@@ -1258,7 +1258,7 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Puissance calculée par': 'Power computed with',
     'aperçu': 'preview',
     'Développement': 'Development',
-    'Codé avec l’aide de Claude Opus 5.5 (Anthropic).': 'Coded with the help of Claude Opus 5.5 (Anthropic).',
+    'Outil de programmation : Claude Opus 5.5 (Anthropic).': 'Programming tool: Claude Opus 5.5 (Anthropic).',
     'Pistes': 'Tracks',
     "États de l'hypnogramme": 'Hypnogram states',
     "Types d'événements de la piste": 'Event types of track',
@@ -1817,8 +1817,50 @@ EN.update({
     "dérive": "drift",
     "décalage": "offset",
     "fichiers comme": "files like",
-    "groupe de référence du scorage, décalage seul (une dérive décalerait les époques)":
-        "scoring reference group, offset only (a drift would shift the epochs)",
+    "Scorage qui suit cette source":
+        "Scoring that follows this source",
+    "Scorage non lié, il ne bougera pas":
+        "Scoring not linked, it will not move",
+    "Fréquence d'acquisition…":
+        "Sampling rate…",
+    "Fréquence d'acquisition":
+        "Sampling rate",
+    "Fréquence d’acquisition":
+        "Sampling rate",
+    "Corriger la fréquence d'acquisition écrite dans le .exp, sans repère":
+        "Correct the sampling rate written in the .exp, without marks",
+    "Recalage abandonné, rien n’est modifié":
+        "Resync cancelled, nothing is changed",
+    "À utiliser seulement si la fréquence écrite dans le .exp est fausse et que vous connaissez la vraie. Si vous avez des repères communs avec une autre source, utilisez plutôt « Dérive » dans la fenêtre Synchronisation.":
+        "Use only if the rate written in the .exp is wrong and you know the true one. If you have marks shared with another source, use “Drift” in the Synchronisation window instead.",
+    "Fréquence écrite (Hz)":
+        "Written rate (Hz)",
+    "Nouvelle fréquence (Hz)":
+        "New rate (Hz)",
+    "Corriger aussi les intervalles entre fichiers":
+        "Also correct the intervals between files",
+    "Décoché : la fréquence écrite était fausse, mais les heures de début des fichiers sont justes. Coché : l'horloge de l'enregistreur dérivait, les débuts de fichiers sont corrigés dans le même rapport, depuis le premier.":
+        "Unchecked: the written rate was wrong, but the start times of the files are right. Checked: the clock of the logger drifted, the file starts are corrected in the same ratio, from the first one.",
+    "Changer la fréquence":
+        "Change the rate",
+    "Fichier de temps : les heures ne changent pas, seulement la grille de lecture.":
+        "Time file: the times do not change, only the reading grid.",
+    "Fin du plus long fichier":
+        "End of the longest file",
+    "fin du dernier fichier":
+        "end of the last file",
+    "des fichiers se chevaucheront":
+        "files will overlap",
+    "dont la fréquence ne change pas":
+        "whose rate does not change",
+    "L'heure de chaque échantillon change, et toutes les fréquences du signal avec elle (filtres, spectres). Les résultats déjà calculés ne sont pas refaits.":
+        "The time of every sample changes, and all the frequencies of the signal with it (filters, spectra). Results already computed are not recomputed.",
+    "Changer la fréquence d'acquisition ?":
+        "Change the sampling rate?",
+    "Les fichiers de données ne sont pas modifiés. Annulable dans la fenêtre Synchronisation.":
+        "The data files are not modified. Can be undone in the Synchronisation window.",
+    "Pour la corriger : Outils ▸ Synchronisation ▸ Fréquence d'acquisition…":
+        "To correct it: Tools ▸ Synchronisation ▸ Sampling rate…",
     "lié à": "linked to",
     "lié": "linked",
     "mais c’est la référence (non déplacé)": "but it is the reference (not moved)",
@@ -1879,7 +1921,19 @@ EN.update({
 
 # synchronisation : aperçu de la correction, repères utilisés, groupes liés
 EN.update({
-    "Lier des sources ▾": "Link sources ▾",
+    "Lier des sources": "Link sources",
+    "Liens":
+        "Links",
+    "vidéo(s)":
+        "video(s)",
+    "non lié":
+        "not linked",
+    "Cliquez sur un bloc, puis sur un autre, pour les lier ou les délier. Les blocs reliés sont recalés ensemble ; un scorage non lié ne bouge pas.":
+        "Click a block, then another one, to link or unlink them. Joined blocks are resynchronised together; scoring that is not linked does not move.",
+    "cliquez sur le bloc à lier ou à délier (Échap : annuler)":
+        "click the block to link or unlink (Esc: cancel)",
+    "Deux pistes ne se lient pas entre elles : choisissez un signal ou une vidéo.":
+        "Two tracks cannot be linked to each other: choose a signal or a video.",
     "Groupes d'un même enregistreur (ex. IMU, EPHY, AUX) : même horloge, recalés ensemble ; leurs repères servent à un seul calcul.\nCaméra liée à un groupe ou à une autre caméra : leur position relative actuelle est gardée, elles reçoivent la même correction":
         "Groups of the same logger (e.g. IMU, EPHY, AUX): same clock, resynced together; their marks feed one single fit.\nCamera linked to a group or to another camera: their present relative position is kept, they receive the same correction",
     "Correction": "Correction",

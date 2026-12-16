@@ -133,13 +133,13 @@ def test_set_link_and_unlink(tmp_path):
     assert a.link == b.link == ""
 
 
-def test_first_group_refuses_drift(tmp_path):
+def test_first_group_accepts_drift(tmp_path):
     rec = _make(tmp_path)
     mk = _markers(rec)
-    for m in mk:                                     # B devient la référence, A (scorage) bougerait avec dérive
+    for m in mk:                                     # B devient la référence, A bouge avec dérive (le scorage lié la suit)
         m["marks"]["group:A"], m["marks"]["group:B"] = m["marks"]["group:A"], m["marks"]["group:B"]
     acts, err = T.plan(rec, mk, "group:B", [T.Move("group:A", drift=True)])
-    assert not acts and err
+    assert [a.key for a in acts] == ["group:A"] and acts[0].fit.drift and not err
 
 
 def test_undo_and_reset(tmp_path):

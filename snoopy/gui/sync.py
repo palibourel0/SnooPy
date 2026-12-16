@@ -26,11 +26,12 @@ import os
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
-                               QHeaderView, QLabel, QMenu, QPushButton, QSplitter, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame,
+                               QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QScrollArea, QSplitter,
+                               QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from ..core import timesync as TS
+from .linkmap import LinkMap
 from .i18n import tr
 from .theme import css
 
@@ -135,21 +136,23 @@ class SyncMarkers(QObject):
                 snap = TS.snap_from_json(u.get("snap", {})) if isinstance(u, dict) else None
                 if snap is not None:
                     out.append({"path": path, "label": str(u.get("label", "")), "when": str(u.get("when", "")),
-                                "snap": snap})
+                                "snap": snap, "tracks": u.get("tracks")})
             self.undo = out
         else:
             self.undo = [u for u in self.undo if u["path"] == path]
         self.changed.emit()
 
-    def push_undo(self, rec, label, snap=None):
-        """État d'avant un recalage ajouté à l'historique (par défaut : l'état actuel)."""
+    def push_undo(self, rec, label, snap=None, tracks=None):
+        """État d'avant un recalage ajouté à l'historique (par défaut : l'état actuel) ; tracks : copie
+        des pistes de scorage si elles ont été recalculées (scoring.follow.saved)."""
         from datetime import datetime
         self.undo.append({"path": rec.path, "label": label, "when": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                          "snap": snap if snap is not None else TS.snapshot(rec)})
+                          "snap": snap if snap is not None else TS.snapshot(rec), "tracks": tracks})
         del self.undo[:-UNDO_MAX]
 
     def undo_json(self):
-        return [{"label": u["label"], "when": u["when"], "snap": TS.snap_to_json(u["snap"])} for u in self.undo]
+        return [{"label": u["label"], "when": u["when"], "snap": TS.snap_to_json(u["snap"])}
+                | ({"tracks": u["tracks"]} if u.get("tracks") else {}) for u in self.undo]
 
     def to_json(self):
         return [m for m in self.markers if m.get("marks")]
@@ -182,6 +185,25 @@ def fill_link_menu(menu, rec, a, link_fn):
         act = menu.addAction(short_name(TS.source_key(rec, b)), lambda b=b, on=on: link_fn(a, b, not on))
         act.setCheckable(True)
         act.setChecked(on)
+    if rec.tracks:
+        menu.addSection(tr("Scorage qui suit cette source"))
+        key = TS.source_key(rec, a)
+        for t in rec.tracks:
+            on = t.link == key
+            act = menu.addAction(t.name, lambda t=t, on=on: link_fn(a, t, not on))
+            act.setCheckable(True)
+            act.setChecked(on)
+            if t.link and not on:
+                act.setToolTip(f"{tr('suit')} {short_name(t.link)}")
+
+
+def scoring_notes(rec, keys) -> list[str]:
+    """Ce que deviennent les pistes de scorage quand on recale les sources `keys`."""
+    out = [f"{t.name} : {tr('suit')} {short_name(t.link)}" for t in rec.tracks if t.link in keys]
+    free = [t.name for t in rec.tracks if not t.link]
+    if free and keys:
+        out.append(f"⚠ {tr('Scorage non lié, il ne bougera pas')} : {', '.join(free)}")
+    return out
 
 
 def video_point(panel, gi):
@@ -220,10 +242,11 @@ MODES = (("group", "Groupe entier"), ("file", "Fichier par fichier"))
 
 
 class SyncDialog(QDialog):
-    def __init__(self, ctx, apply_fn, parent=None, reset_fn=None, undo_fn=None, link_fn=None):
+    def __init__(self, ctx, apply_fn, parent=None, reset_fn=None, undo_fn=None, link_fn=None,
+                 rate_fn=None):
         super().__init__(parent)
         self.ctx, self.sync, self.apply_fn = ctx, ctx.sync, apply_fn
-        self.reset_fn, self.undo_fn, self.link_fn = reset_fn, undo_fn, link_fn
+        self.reset_fn, self.undo_fn, self.link_fn, self.rate_fn = reset_fn, undo_fn, link_fn, rate_fn
         self.setWindowTitle(tr("Synchronisation"))
         self._opts: dict[str, dict] = {}         # options par source (gardées tant que la fenêtre vit)
         self._actions = []
@@ -275,15 +298,20 @@ class SyncDialog(QDialog):
         self.linked.setToolTip(tr("Lier des sources : bouton ci-contre, ou clic droit sur la ligne d'un groupe ou "
                                   "d'une caméra dans le navigateur ▸ Lier à"))
         self.linked.toggled.connect(lambda *_: self._compute())
-        self.b_link = QPushButton(tr("Lier des sources ▾"))
+        self.b_link = QPushButton(tr("Lier des sources"))
         self.b_link.setToolTip(tr("Groupes d'un même enregistreur (ex. IMU, EPHY, AUX) : même horloge, "
                                   "recalés ensemble ; leurs repères servent à un seul calcul.\n"
                                   "Caméra liée à un groupe ou à une autre caméra : leur position relative "
                                   "actuelle est gardée, elles reçoivent la même correction"))
-        self.b_link.clicked.connect(self._link_menu)
+        self.b_link.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
         link_row = QHBoxLayout()
         link_row.addWidget(self.linked)
         link_row.addWidget(self.b_link)
+        self.b_rate = QPushButton(tr("Fréquence d'acquisition…"))
+        self.b_rate.setToolTip(tr("Corriger la fréquence d'acquisition écrite dans le .exp, sans repère"))
+        self.b_rate.clicked.connect(lambda: self.rate_fn and self.rate_fn())
+        self.b_rate.setVisible(self.rate_fn is not None)
+        link_row.addWidget(self.b_rate)
         link_row.addStretch()
 
         # aperçu de la correction
@@ -304,10 +332,11 @@ class SyncDialog(QDialog):
         self.graph.ci.layout.setRowStretchFactor(0, 3)
         self.graph.ci.layout.setRowStretchFactor(1, 2)
         pv_head = QHBoxLayout()
-        pv_head.addWidget(QLabel(f"<b>{tr('Aperçu de la correction')}</b> :"))
+        pv_head.addWidget(QLabel(f"{tr('Source')} :"))
         pv_head.addWidget(self.pv_src, 1)
         self.pv_info = QLabel(tr("Points pleins : repères utilisés ; creux : exclus (clic sur un point : "
                                  "l'utiliser ou l'exclure)"))
+        self.pv_info.setWordWrap(True)
         self.pv_info.setStyleSheet(css("color:#565f89;"))
         pv_box = QWidget()
         pv_lay = QVBoxLayout(pv_box)
@@ -349,9 +378,27 @@ class SyncDialog(QDialog):
         tl.addWidget(self.moves, 1)
         tl.addLayout(link_row)
         tl.addWidget(self.preview)
+        # schéma des liens
+        self.map = LinkMap()
+        self.map.linkAsked.connect(lambda a, b, on: self.link_fn and self.link_fn(a, b, on))
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.NoFrame)
+        area.setWidget(self.map)
+        map_info = QLabel()
+        map_info.setWordWrap(True)
+        map_info.setStyleSheet(css("color:#7f88b5;"))
+        self.map.message.connect(map_info.setText)
+        map_box = QWidget()
+        map_lay = QVBoxLayout(map_box)
+        map_lay.addWidget(area, 1)
+        map_lay.addWidget(map_info)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(pv_box, tr("Aperçu de la correction"))
+        self.tabs.addTab(map_box, tr("Liens"))
         split = QSplitter(Qt.Vertical)
         split.addWidget(top)
-        split.addWidget(pv_box)
+        split.addWidget(self.tabs)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         lay = QVBoxLayout(self)
@@ -374,6 +421,7 @@ class SyncDialog(QDialog):
     # --- affichage
     def _refresh(self):
         rec = self.ctx.rec
+        self.map.set_recording(rec)
         srcs = self.sync.sources()
         self._cols = srcs
         self.table.setColumnCount(1 + len(srcs))
@@ -477,7 +525,8 @@ class SyncDialog(QDialog):
                 if a.residuals:
                     txt += f"  — {tr('écart restant max')} {worst:.3f} s"
             self.moves.setItem(r, 5, QTableWidgetItem(txt))
-        lines = [a.text for a in acts if a.linked_from] + [f"⚠ {e}" for e in errs]
+        lines = [a.text for a in acts if a.linked_from] + scoring_notes(rec, [a.key for a in acts]) \
+            + [f"⚠ {e}" for e in errs]
         self.preview.setText("\n".join(lines))
         self.b_apply.setEnabled(bool(acts))
         cur = self.pv_src.currentData()
@@ -552,16 +601,9 @@ class SyncDialog(QDialog):
     def _link_text(self, src):
         rec = self.ctx.rec
         mates = [short_name(TS.source_key(rec, x)) for x in TS.linked_sources(rec, src)]
+        key = TS.source_key(rec, src) if any(src is x for x in TS.linkable(rec)) else None
+        mates += [t.name for t in rec.tracks if key and t.link == key]
         return f"  🔗 {', '.join(mates)}" if mates else ""
-
-    def _link_menu(self):
-        rec = self.ctx.rec
-        if rec is None or self.link_fn is None or len(TS.linkable(rec)) < 2:
-            return
-        m = QMenu(self)
-        for a in TS.linkable(rec):
-            fill_link_menu(m.addMenu(short_name(TS.source_key(rec, a)) + self._link_text(a)), rec, a, self.link_fn)
-        m.exec(self.b_link.mapToGlobal(self.b_link.rect().bottomLeft()))
 
     # --- actions
     def _mark_menu(self):

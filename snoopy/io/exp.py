@@ -892,6 +892,16 @@ def save_tracks(rec: Recording, folder: str | None = None) -> int:
     return n
 
 
+def save_header(rec: Recording, t) -> None:
+    """Réécrit une piste NON modifiée (son en-tête a changé)."""
+    t.recording = owner_id(rec)
+    if isinstance(t, EpochTrack) and all(os.path.isfile(f.path) for f in t.files):
+        t.write_manifest()
+    else:
+        t.save()
+    t._sig = signature(t)
+
+
 def _retire_files(t, folder):
     """Piste retirée : ses fichiers de Events/ vont dans Events/Deleted (récupérables) ;
     les fichiers situés ailleurs ne sont pas touchés."""
@@ -1072,6 +1082,7 @@ def import_track_file(rec: Recording, path: str):
     if t.origin_dt is None:
         t.origin_dt = rec.start
     t.source = t.source or os.path.abspath(path)
+    t.link = ""                                             # lien d'un autre enregistrement
     if isinstance(t, EventTrack):
         t.save_path = ""
     t.path = unique_path(os.path.join(events_dir(rec), track_basename(rec, t.name) + TRACK_EXT[t.kind]))
@@ -1314,14 +1325,18 @@ def edit_recording(rec: Recording, offset_h: float | None = None, shift_s: float
         rec.start = f(rec.start)
     if name is not None:
         rec.meta["name"] = name
+    if group_fs:
+        from ..core.timesync import set_rates               # fréquence nominale ; dérive gardée, le scorage suit
+        set_rates(rec, {g.name: fs for g, fs in zip(rec.groups, group_fs)})
     keymap = {}
+    old_names = [g.name for g in rec.groups]
     for gi, g in enumerate(rec.groups):
         old_keys = {id(c): f"{g.name}/{c.name}" for c in g.channels}
         if group_names and gi < len(group_names) and group_names[gi]:
+            for t in rec.tracks:                            # pistes liées à ce groupe
+                if getattr(t, "link", "") == f"group:{old_names[gi]}":
+                    t.link = f"group:{group_names[gi]}"
             g.name = group_names[gi]
-        if group_fs and gi < len(group_fs) and group_fs[gi] and group_fs[gi] > 0:
-            g.fs_nominal = float(group_fs[gi])              # fréquence nominale ; dérive gardée
-            g.fs = g.fs_nominal / (getattr(g, "scale", 1.0) or 1.0)
         for ci, c in enumerate(g.channels):
             if channel_names and gi < len(channel_names) and ci < len(channel_names[gi]) and channel_names[gi][ci]:
                 c.name = channel_names[gi][ci]
@@ -1362,22 +1377,20 @@ def set_time_shift(rec: Recording, target, value: float, file=None) -> float:
     """Fixe le recalage (s) d'un groupe d'acquisition ou d'une caméra (`target`), ou d'un
     seul de ses fichiers (`file` : Segment / VideoFile). Les heures d'origine (TStart,
     fichier d'horodatage) ne changent pas : le .exp garde le recalage à part, 0 = origine.
-    Les pistes de scorage suivent le groupe de référence (premier groupe d'acquisition).
+    Les pistes de scorage liées à cette source la suivent (scoring/follow.py).
     Renvoie le décalage appliqué (s). Groupe d'acquisition : rouvrir l'enregistrement
     après save_exp (les fichiers sont replacés au chargement)."""
     holder = file if file is not None else target
     delta = float(value) - float(getattr(holder, "shift", 0.0) or 0.0)
     if abs(delta) < 1e-9:
         return 0.0
-    holder.shift = float(value)
-    if isinstance(target, VideoGroup):
-        for f in (target.files if file is None else [file]):
-            f.start += delta
-        target.files.sort(key=lambda f: f.start)
-    elif rec.groups and target is rec.groups[0] and file is None:
-        for t in rec.tracks:                          # le scorage suit le signal qui a servi à le faire
-            if hasattr(t, "shift"):
-                t.shift(delta)
+    from ..scoring.follow import scoring_follows
+    with scoring_follows(rec):
+        holder.shift = float(value)
+        if isinstance(target, VideoGroup):
+            for f in (target.files if file is None else [file]):
+                f.start += delta
+            target.files.sort(key=lambda f: f.start)
     return delta
 
 
@@ -1386,9 +1399,11 @@ def calibrate_video_file(rec: Recording, cam, f, shift: float, scale: float):
     de l'horloge de la caméra). Les heures d'origine ne changent pas."""
     if scale <= 0:
         raise ValueError("étirement négatif")
-    f.start += float(shift) - f.shift
-    f.shift, f.scale = float(shift), float(scale)
-    cam.files.sort(key=lambda x: x.start)
+    from ..scoring.follow import scoring_follows
+    with scoring_follows(rec):
+        f.start += float(shift) - f.shift
+        f.shift, f.scale = float(shift), float(scale)
+        cam.files.sort(key=lambda x: x.start)
 
 
 def reset_time_shifts(rec: Recording, target) -> float:

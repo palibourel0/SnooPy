@@ -189,6 +189,7 @@ def test_time_shift_and_revert(tmp_path):
                     dur_s=600)
     ev = new_event_track(rec, "Ev", STATES)
     ev.add(100.0, 110.0, 1)
+    ev.link = f"group:{rec.groups[0].name}"
     save_exp(rec)
     g = rec.groups[0]
     s1 = g.segments[1]

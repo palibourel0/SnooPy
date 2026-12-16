@@ -309,12 +309,6 @@ def plan(rec, markers, ref: str, moves, linked: bool = True):
                 if la is not None:
                     actions.append(la)
     errors = [m for k, m in missing.items() if all(a.key != k for a in actions)] + errors
-    for a in list(actions):              # le premier groupe porte le scorage : pas de dérive
-        if a.kind == "group" and rec.groups and a.key == key_of("group", rec.groups[0].name) \
-                and ((a.fit and a.fit.scale != 1.0) or a.scale not in (None, 1.0)):
-            errors.append(f"{rec.groups[0].name} : "
-                          + _tr("groupe de référence du scorage, décalage seul (une dérive décalerait les époques)"))
-            actions = [x for x in actions if x is not a]
     return actions, errors
 
 
@@ -364,6 +358,9 @@ def _plan_one(rec, kind, src, mv, pts):
     else:
         p = [(loc.t_orig, loc.file_start, r) for _n, loc, r in pts]
     ft = fit(p, mv.drift, mv.gaps)
+    if pure and not ft.drift:            # pas assez de repères : simple décalage, recalage propre des fichiers gardé
+        pure = False
+        ft = fit([(loc.t_orig, loc.file_start, r) for _n, loc, r in pts], False, mv.gaps)
 
     def model(loc):
         o, st = (loc.pure_orig, loc.pure_start) if pure else (loc.t_orig, loc.file_start)
@@ -428,7 +425,14 @@ def _linked_action(rec, act, src, g):
 
 def apply(rec, actions):
     """Applique les recalages EN MÉMOIRE (paramètres seulement). Groupes d'acquisition et GPS :
-    enregistrer le .exp puis le rouvrir pour replacer les fichiers."""
+    enregistrer le .exp puis le rouvrir pour replacer les fichiers. Les pistes de scorage liées à
+    une source la suivent, dérive comprise (scoring/follow.py)."""
+    from ..scoring.follow import scoring_follows
+    with scoring_follows(rec):
+        _apply(rec, actions)
+
+
+def _apply(rec, actions):
     from ..io.exp import calibrate_video_file, set_time_shift
     for a in actions:
         kind, src = source(rec, a.key)
@@ -447,7 +451,7 @@ def apply(rec, actions):
             continue
         ft = a.fit
         if kind == "group":
-            set_time_shift(rec, src, ft.shift)          # le scorage suit le premier groupe
+            set_time_shift(rec, src, ft.shift)
             src.scale, src.anchor, src.scale_gaps = ft.scale, ft.anchor, ft.scale_gaps
         elif kind == "camera":
             if ft.drift:                                # chaque fichier : début et cadence
@@ -471,11 +475,21 @@ def snapshot(rec) -> dict:
         "cameras": {c.name: (c.shift, {_base(f.path): (f.shift, f.scale) for f in c.files})
                     for c in getattr(rec, "videos", [])},
         "gps": {g.name: (g.shift, g.scale, g.anchor) for g in getattr(rec, "gps", [])},
+        "rates": {g.name: getattr(g, "fs_nominal", g.fs) for g in rec.groups},
     }
 
 
-def restore(rec, snap) -> None:
+def restore(rec, snap, tracks=None) -> None:
+    """tracks : copie des pistes gardée lors du changement que l'on annule (follow.saved)."""
+    from ..scoring.follow import scoring_follows
+    with scoring_follows(rec, tracks):
+        _restore(rec, snap)
+
+
+def _restore(rec, snap):
     from ..io.exp import calibrate_video_file, set_time_shift
+    for g in rec.groups:
+        _set_fs(g, snap.get("rates", {}).get(g.name))
     for g in rec.groups:
         if g.name in snap["groups"]:
             sh, sc, an, gp, files = snap["groups"][g.name]
@@ -511,6 +525,7 @@ def snap_to_json(snap) -> dict:
         "groups": {n: [sh, sc, _dt_json(an), gp, files] for n, (sh, sc, an, gp, files) in snap["groups"].items()},
         "cameras": {n: [sh, {f: list(v) for f, v in files.items()}] for n, (sh, files) in snap["cameras"].items()},
         "gps": {n: [sh, sc, _dt_json(an)] for n, (sh, sc, an) in snap["gps"].items()},
+        "rates": dict(snap.get("rates", {})),
     }
 
 
@@ -522,6 +537,7 @@ def snap_from_json(d) -> dict | None:
             "cameras": {n: (float(sh), {f: (float(a), float(b)) for f, (a, b) in files.items()})
                         for n, (sh, files) in d.get("cameras", {}).items()},
             "gps": {n: (float(sh), float(sc), _dt_load(an)) for n, (sh, sc, an) in d.get("gps", {}).items()},
+            "rates": {n: float(v) for n, v in d.get("rates", {}).items()},
         }
     except (TypeError, ValueError, AttributeError):
         return None
@@ -537,14 +553,90 @@ def reset(rec, key) -> None:
         src.shift, src.scale, src.anchor = 0.0, 1.0, None
         src.apply_timing()
         return
-    reset_time_shifts(rec, src)
-    if kind == "group":
-        src.scale, src.anchor, src.scale_gaps = 1.0, None, True
+    from ..scoring.follow import scoring_follows
+    with scoring_follows(rec):
+        reset_time_shifts(rec, src)
+        if kind == "group":
+            src.scale, src.anchor, src.scale_gaps = 1.0, None, True
 
 
-def touches_groups(actions_or_keys) -> bool:
+# ---------------------------------------------------------------------------- fréquence d'acquisition
+def _timed(g) -> bool:
+    """Groupe à fichiers de temps : sa fréquence n'est que celle de la grille de lecture."""
+    return any(getattr(s, "time_path", "") for s in g.segments)
+
+
+def _set_fs(g, fs):
+    old = getattr(g, "fs_nominal", g.fs)
+    if not fs or fs <= 0 or fs == old:
+        return
+    for s in g.segments:
+        if getattr(s, "time_path", ""):                     # même durée, autre grille (relue à l'ouverture)
+            s.n_samples = int(round(s.n_samples * fs / old))
+    g.fs_nominal = float(fs)
+    g.fs = g.fs_nominal / (getattr(g, "scale", 1.0) or 1.0)
+
+
+def _set_rates(rec, rates, gaps):
+    for g in rec.groups:
+        fs = rates.get(g.name)
+        old = getattr(g, "fs_nominal", g.fs)
+        if not fs or fs <= 0 or fs == old:
+            continue
+        pos = sorted(_positions(rec, key_of("group", g.name)), key=lambda p: p.start)
+        if gaps and len(pos) > 1 and not _timed(g):
+            # débuts de fichiers dans le même rapport depuis le premier ; décalages (TStart gardé)
+            k = (getattr(g, "scale", 1.0) or 1.0) if getattr(g, "scale_gaps", True) else 1.0
+            for p in pos[1:]:
+                p.file.shift = (p.file.shift or 0.0) + (p.start - pos[0].start) * (old / fs - 1.0) / k
+        _set_fs(g, fs)
+
+
+def set_rates(rec, rates: dict, gaps: bool = False) -> None:
+    """Corrige EN MÉMOIRE la fréquence d'acquisition écrite dans le .exp : {nom du groupe: Hz}.
+    gaps : False = la fréquence écrite était fausse, les heures de début des fichiers sont justes ;
+    True = l'horloge de l'enregistreur dérivait, les débuts sont corrigés dans le même rapport.
+    Le scorage lié à ces groupes suit. Enregistrer le .exp puis le rouvrir."""
+    from ..scoring.follow import scoring_follows
+    with scoring_follows(rec):
+        _set_rates(rec, rates, gaps)
+
+
+@dataclass
+class RateEffect:
+    """Effet d'un changement de fréquence sur un groupe (rien n'est modifié)."""
+    old: float
+    new: float
+    end: float = 0.0              # s : déplacement de la fin du dernier fichier
+    in_file: float = 0.0          # s : déplacement de la fin du plus long fichier par rapport à son début
+    overlap: float = 0.0          # s : recouvrement de fichiers AJOUTÉ par le changement
+    timed: bool = False           # fichier de temps : seule la grille de lecture change
+
+
+def rate_effect(rec, g, fs: float, gaps: bool) -> RateEffect:
+    old = getattr(g, "fs_nominal", g.fs)
+    out = RateEffect(old, fs, timed=_timed(g))
+    pos = sorted(_positions(rec, key_of("group", g.name)), key=lambda p: p.start)
+    if out.timed or not pos:
+        return out
+    r = old / fs
+    new = [(pos[0].start + (p.start - pos[0].start) * r if gaps else p.start, (p.end - p.start) * r) for p in pos]
+
+    def over(x):
+        return sum(max(0.0, a + d - b) for (a, d), (b, _d) in zip(x, x[1:]))
+    out.end = new[-1][0] + new[-1][1] - pos[-1].end
+    out.in_file = max((p.end - p.start for p in pos), default=0.0) * (r - 1.0)
+    out.overlap = over(new) - over([(p.start, p.end - p.start) for p in pos])
+    return out
+
+
+def touches_groups(actions_or_keys, rec=None) -> bool:
+    """Ces recalages demandent de rouvrir l'enregistrement (signaux ou GPS ; avec rec : aussi une
+    caméra suivie par une piste de scorage)."""
     keys = [getattr(a, "key", a) for a in actions_or_keys]
-    return any(k.startswith(("group:", "gps:")) for k in keys)
+    if any(k.startswith(("group:", "gps:")) for k in keys):
+        return True
+    return rec is not None and any(getattr(t, "link", "") in keys for t in rec.tracks)
 
 
 # ---------------------------------------------------------------------------- liens
@@ -730,19 +822,27 @@ def move_with_linked(rec, key, change, per_file=False) -> list[str]:
     if not is_relative(source(rec, key)[1]):
         change()
         return []
+    from ..scoring.follow import scoring_follows
+    with scoring_follows(rec):
+        return _move_with_linked(rec, key, change, per_file)
+
+
+def _move_with_linked(rec, key, change, per_file):
     before = _positions(rec, key)
     change()
     after = {id(p.file): p for p in _positions(rec, key)}          # (les fichiers peuvent changer d'ordre)
     acts = _follow(rec, key, linked_keys(rec, key), before, [after[id(p.file)] for p in before], per_file)
-    first = key_of("group", rec.groups[0].name) if rec.groups else ""
-    acts = [a for a in acts if not (a.key == first and a.scale not in (None, 1.0))]   # scorage : pas de dérive
     apply(rec, acts)
     return [a.key for a in acts]
 
 
 def set_link(rec, a, b, on: bool) -> None:
     """Lie (ou délie) deux sources (groupes d'acquisition, caméras) : elles sont recalées ensemble.
-    Avec une caméra, le lien est relatif et le reste (voir en tête du module)."""
+    Avec une caméra, le lien est relatif et le reste (voir en tête du module). b : aussi une piste de
+    scorage, qui suit alors la source a (une seule à la fois ; a ne la suit pas)."""
+    if any(b is t for t in rec.tracks):
+        b.link = source_key(rec, a) if on else ""
+        return
     if on:
         tag = a.link or b.link or f"L{abs(hash((a.name, b.name))) % 100000}"
         cams = [c for c in getattr(rec, "videos", []) if c is a or c is b]
@@ -783,6 +883,6 @@ def upgrade_markers(data) -> list:
 
 __all__ = ["Action", "Fit", "Loc", "Move", "all_sources", "apply", "corrected", "correction_curve", "fit", "fit_files",
            "is_relative", "key_of", "linkable", "linked_groups", "linked_keys", "linked_sources", "locate", "mark_for",
-           "mark_in", "move_with_linked", "plan", "reset", "restore", "set_link", "snap_from_json",
+           "mark_in", "move_with_linked", "plan", "rate_effect", "reset", "restore", "set_link", "set_rates", "snap_from_json",
            "snap_to_json", "snapshot", "source", "spans",
            "upgrade_markers"]

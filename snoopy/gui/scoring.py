@@ -2230,5 +2230,6 @@ class TrackManager(QDialog):
             else:
                 c.markers = deepcopy(t.markers)
         c.dirty = True
+        c.link = t.link
         self.sc.changed.emit()
         self.fill(select=c)
