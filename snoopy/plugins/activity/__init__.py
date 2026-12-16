@@ -13,6 +13,7 @@ from ...plugin import Menu, Plugin
 
 class ActivityPlugin(Plugin):
     id = "activity"
+    category = "detection"
     name = "Activity detection"
     version = "1.0"
     author = "SnooPy"

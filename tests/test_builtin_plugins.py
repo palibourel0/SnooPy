@@ -18,7 +18,6 @@ EXPECTED = {
     "scorecompare": ([(Menu.ANALYSIS, "Comparer des scorages…", "recording")], ["compare", "dialog"]),
     "autoscore": ([(Menu.TOOLS, "Scorage automatique…", None)], ["scorer", "job", "dialog"]),
     "microarousal": ([(Menu.TOOLS, "Détection des micro-éveils…", None)], ["detect", "dialog"]),
-    "unsupervised": ([(Menu.TOOLS, "Scorage non supervisé…", "recording")], ["features", "model", "job", "dialog"]),
     "imucalib": ([(Menu.TOOLS, "Calibration IMU…", None)], ["calib", "dialog"]),
     "imu3d": ([(Menu.TOOLS, "Orientation 3D (IMU)…", "recording")], ["orientation", "state", "model", "fusion", "panel", "dialog"]),
     "videogen": ([(Menu.TOOLS, "Générer une vidéo…", "recording")], ["render", "layout", "dialog"]),
@@ -26,15 +25,13 @@ EXPECTED = {
     "activity": ([(Menu.TOOLS, "Détection de l'activité…", "recording")], ["detect", "dialog"]),
     "gps": ([], ["dialog", "panel"]),
     "phynitty": ([(Menu.FILE_IMPORT, "Importer (Phynitty : .bin + .cfg)…", None),
-                  (Menu.FILE_IMPORT, "Ajouter des fichiers .bin à un .exp…", None)],
+                  (Menu.FILE_ADD, "Ajouter des fichiers .bin à un .exp…", None)],
                  ["importer", "appendbin", "import_dialog", "append_dialog"]),
-    "boris": ([(Menu.TRACK_IMPORT, "Projet BORIS (.boris)…", "recording"),
-               (Menu.TRACK_IMPORT, "Événements BORIS (.csv)…", "recording")],
-              ["project", "project_dialog", "csvrows", "csv_dialog"]),
     "sleepworks": ([(Menu.TRACK_IMPORT, "SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt)…", "recording")],
                    ["reader", "dialog"]),
     "yousleep": ([(Menu.TRACK_IMPORT, "Hypnogramme YouSleep (.json)…", "recording")], ["reader", "dialog"]),
-    "csvsignals": ([(Menu.FILE_IMPORT, "Fichier CSV horodaté (nouveau groupe)…", "recording")], ["reader", "dialog"]),
+    "csvsignals": ([(Menu.FILE_ADD, "Fichier CSV horodaté (nouveau groupe)…", "recording"),
+                    (Menu.FILE_IMPORT, "Fichier CSV → nouvel enregistrement (.exp)…", None)], ["reader", "dialog"]),
 }
 
 
@@ -92,6 +89,15 @@ def test_menu_order(manager):
     """Ordre des entrées = ordre de BUILTIN."""
     imp = list(dict.fromkeys(a.plugin for a in manager.actions_for(Menu.TRACK_IMPORT)))
     assert imp == [p for p in BUILTIN if p in imp]
+
+
+def test_tools_by_type(manager):
+    """Menu Outils : une partie par type, aucun outil fourni dans « Autres » ni dans « Plugins »."""
+    parts, added = manager.tool_sections()
+    assert {c: [a.plugin for a in acts] for c, acts in parts.items()} == {
+        "scoring": ["autoscore"], "detection": ["artefacts", "activity", "microarousal"],
+        "sensors": ["imucalib", "imu3d"], "video": ["videogen"]}
+    assert added == []
 
 
 # fenêtres construites hors écran (sans exec) sur un enregistrement synthétique :
@@ -160,9 +166,9 @@ def test_builtin_dialogs(ctx, pid):
 
 
 KINDS = {"phynitty": ["import"], "gps": ["menu", "panel"], "videogen": ["tool"],
-         "artefacts": ["tool"], "activity": ["tool"], "autoscore": ["tool"], "microarousal": ["tool"], "unsupervised": ["tool"], "imucalib": ["tool"],
+         "artefacts": ["tool"], "activity": ["tool"], "autoscore": ["tool"], "microarousal": ["tool"], "imucalib": ["tool"],
          "imu3d": ["panel", "process", "tool"],
-         "quantif": ["analysis"], "statespectrum": ["analysis"], "scorecompare": ["analysis"], "boris": ["import"],
+         "quantif": ["analysis"], "statespectrum": ["analysis"], "scorecompare": ["analysis"],
          "sleepworks": ["import"], "yousleep": ["import"],
          "csvsignals": ["import"]}
 

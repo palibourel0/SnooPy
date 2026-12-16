@@ -14,13 +14,11 @@ BUILTIN = [                  # ordre = ordre dans les menus
     "activity",          # Outils ▸ Détection de l'activité (événements « Movement »)
     "autoscore",         # Outils ▸ Scorage automatique
     "microarousal",      # Outils ▸ Détection des micro-éveils (nécessite autoscore)
-    "unsupervised",      # Outils ▸ Scorage non supervisé (nécessite autoscore)
     "imucalib",          # Outils ▸ Calibration IMU
     "imu3d",             # Outils ▸ Orientation 3D (IMU), panneau « Orientation 3D »
     "quantif",           # Analyse ▸ Quantification des états (F6)
     "statespectrum",     # Analyse ▸ Spectres par état
     "scorecompare",      # Analyse ▸ Comparer des scorages (nécessite autoscore)
-    "boris",             # Scorage ▸ Importer ▸ Projet BORIS (.boris), Événements BORIS (.csv)
     "sleepworks",        # Scorage ▸ Importer ▸ SleepWorks / NeuroWorks
     "yousleep",          # Scorage ▸ Importer ▸ Hypnogramme YouSleep (.json)
 ]

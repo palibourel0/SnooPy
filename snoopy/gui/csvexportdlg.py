@@ -93,7 +93,7 @@ class ExportCsvDialog(QDialog):
             "Une ligne par épisode d'hypnogramme (époques consécutives de même état regroupées), par "
             "événement (STATE) et par marqueur (POINT). Colonnes des exports BORIS (Start abs / Stop abs "
             "à l'heure de l'enregistrement) : le fichier se relit par Scorage ▸ Importer ▸ Événements "
-            "BORIS (.csv). Subject = nom de la piste.") if csv_ else tr(
+            "BORIS (.csv) (plugin boris). Subject = nom de la piste.") if csv_ else tr(
             "Copie de chaque piste au format SnooPy, avec ses états et ses heures absolues : hypnogrammes "
             "(.epochs.tsv + .H, hypnodensité comprise), événements (.events.tsv), marqueurs (.markers.tsv). "
             "Se relit par Scorage ▸ Importer ▸ Pistes SnooPy, sur cet enregistrement ou un autre (placée aux "

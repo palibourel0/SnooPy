@@ -2,7 +2,7 @@
 enregistreurs Phynitty (+ leur configuration .cfg / CFG_<date>.csv), et ajout de .bin à un
 .exp existant.
 
-Niveau : création d'enregistrement (Menu.FILE_IMPORT), deux entrées.
+Niveau : création d'enregistrement (Menu.FILE_IMPORT) et ajout à un .exp (Menu.FILE_ADD).
   importer.py      : configuration, inventaire des .bin, écriture du .exp (sans interface)
   appendbin.py     : plan et écriture d'un ajout de .bin (suite d'un groupe ou nouveau groupe)
   import_dialog.py : fenêtre d'import (dossier, configuration, vidéos)
@@ -24,7 +24,7 @@ class PhynittyPlugin(Plugin):
 
     def activate(self, app):
         app.add_action(Menu.FILE_IMPORT, "Importer (Phynitty : .bin + .cfg)…", self.import_bins, shortcut="Ctrl+I")
-        app.add_action(Menu.FILE_IMPORT, "Ajouter des fichiers .bin à un .exp…", self.append)
+        app.add_action(Menu.FILE_ADD, "Ajouter des fichiers .bin à un .exp…", self.append)
 
     def import_bins(self, app):
         from .import_dialog import ImportDialog

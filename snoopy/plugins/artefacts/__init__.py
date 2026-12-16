@@ -11,6 +11,7 @@ from ...plugin import Menu, Plugin
 
 class ArtefactsPlugin(Plugin):
     id = "artefacts"
+    category = "detection"
     name = "Artefact detection"
     version = "1.0"
     author = "SnooPy"

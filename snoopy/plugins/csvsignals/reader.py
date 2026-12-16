@@ -1,8 +1,9 @@
 """Reading a time-stamped CSV / text file of signals and converting it ONCE to .bin (float32,
 interleaved) for a new acquisition group. No GUI: testable alone.
 
-Flexible format: number of header lines, delimiter, decimal mark, time column (date-time text,
-seconds from a start, or none = fixed rate), columns to import. Two time modes:
+Flexible format: number of header lines, delimiter, decimal mark, time column (date-time text, time of
+day without date, seconds from a start, or none = fixed rate), format of the time texts, columns to
+import, value replacing the empty cells. Two time modes:
   * resample: samples RESAMPLED (linear interpolation) on a regular grid at the chosen rate, so
     irregular or changing sampling steps land at their true time; the timestamps are dropped;
   * keep_times: values stored AS READ, plus a time file (float64, seconds elapsed since the
@@ -19,6 +20,7 @@ Read by blocks: files of several GB are fine. The CSV is never modified."""
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -35,7 +37,7 @@ class CsvSpec:
     header_lines: int = 1
     delimiter: str = ","
     decimal: str = "."
-    time_kind: str = "datetime"          # datetime | seconds | none
+    time_kind: str = "datetime"          # datetime | clock (time of day, no date) | seconds | none
     time_col: int = 0
     start: datetime | None = None        # seconds / none: time of t = 0 (aware)
     tz: object = None                    # tzinfo of naive date-times (None: local time of the PC)
@@ -46,6 +48,14 @@ class CsvSpec:
     blocks: bool = False                 # timestamped packets: only the packet starts are trusted
     block_window: int = 61               # packets in the moving fit of the packet starts
     block_round: str = "floor"           # packet stamps rounded to the second: floor | nearest (| exact)
+    time_format: str = ""                # "HH:mm:ss.zzz", "dd/MM/yyyy HH:mm:ss"…; "" = recognised automatically
+    date: object = None                  # clock: date of the first line (then +1 day at each midnight)
+    fill: float | None = None            # value of the empty / unreadable cells; None = no data (NaN)
+
+    @property
+    def text_time(self) -> bool:
+        """Times written as text (date-time, or time of day)."""
+        return self.time_kind in ("datetime", "clock")
 
 
 # ---------------------------------------------------------------------------- inspection
@@ -103,6 +113,127 @@ def parse_time_text(values) -> np.ndarray:
     return out
 
 
+DAY = 86_400_000_000                      # µs
+NAT = np.iinfo(np.int64).min
+_MISSING = {"", "-", "--", "na", "n/a", "nan", "null", "none"}
+_CLOCK = re.compile(r"\d{1,2}:\d{2}(:\d{2}([.,]\d+)?)?")
+_TOKENS = {"yyyy": r"(?P<Y>\d{4})", "yy": r"(?P<y>\d{2})", "MM": r"(?P<M>\d{1,2})", "dd": r"(?P<d>\d{1,2})",
+           "HH": r"(?P<H>\d{1,2})", "hh": r"(?P<H>\d{1,2})", "mm": r"(?P<m>\d{1,2})", "ss": r"(?P<s>\d{1,2})",
+           "AP": r"(?P<p>[AaPp])\.?[Mm]\.?"}
+
+
+def _is_missing(s: str) -> bool:
+    return s.strip().strip('"').strip().lower() in _MISSING
+
+
+def _clean(s) -> str:
+    return str(s).strip().strip('"').strip()
+
+
+def format_regex(fmt: str):
+    """Time format (yyyy yy MM dd HH mm ss zzz, AP for AM / PM) -> compiled expression. The
+    decimals of the seconds (".zzz") may be absent, of any length, after a point or a comma.
+    ValueError: no hours, or a date given in part."""
+    out = ""
+    for x in re.findall(r"[.,]z+|z+|yyyy|yy|MM|dd|HH|hh|mm|ss|AP|.", fmt.strip()):
+        if x[0] in ".,z" and x[-1] == "z":
+            out += r"(?:[.,](?P<f>\d+))?" if x[0] != "z" else r"(?P<f>\d+)"
+        else:
+            out += _TOKENS.get(x) or re.escape(x)
+    try:
+        rx = re.compile(out)
+    except re.error as e:                        # e.g. the same field twice
+        raise ValueError(f"time format: {e}") from None
+    g = set(rx.groupindex)
+    date = {"Y" if k == "y" else k for k in g & {"Y", "y", "M", "d"}}
+    if "H" not in g or len(date) not in (0, 3):
+        raise ValueError(f"incomplete time format: {fmt}")
+    return rx
+
+
+def format_has_date(fmt: str) -> bool:
+    return bool({"Y", "y"} & set(format_regex(fmt).groupindex))
+
+
+def parse_format(values, fmt: str) -> np.ndarray:
+    """Texts in the format `fmt` -> int64 µs (since 1970, or since midnight without date)."""
+    rx = format_regex(fmt)
+    out = np.full(len(values), NAT, np.int64)
+    days = {}
+    for i, s in enumerate(values):
+        m = rx.fullmatch(_clean(s))
+        if m is None:
+            continue
+        g = m.groupdict()
+        h, mi, se = int(g["H"]), int(g.get("m") or 0), int(g.get("s") or 0)
+        if g.get("p"):
+            h = h % 12 + (12 if g["p"] in "Pp" else 0)
+        if h > 23 or mi > 59 or se > 59:
+            continue
+        us = int(((g.get("f") or "") + "000000")[:6])
+        day = 0
+        if g.get("M"):
+            key = (g.get("Y") or "20" + g["y"], g["M"], g["d"])
+            if key not in days:
+                try:
+                    days[key] = (datetime(*map(int, key)) - datetime(1970, 1, 1)).days
+                except ValueError:
+                    days[key] = None
+            day = days[key]
+            if day is None:
+                continue
+        out[i] = day * DAY + (h * 3600 + mi * 60 + se) * 1_000_000 + us
+    return out
+
+
+def parse_clock(values) -> np.ndarray:
+    """Times of day `10:08:57.040` (also 9:08:57, 10:08, decimal comma) -> int64 µs since midnight."""
+    a = np.char.strip(np.char.strip(np.char.strip(np.asarray(values, dtype="U40")), '"'))
+    a = np.char.replace(a, ",", ".")
+    a = np.where(np.char.find(a, ":") == 1, np.char.add("0", a), a)
+    try:
+        t = np.char.add("1970-01-01T", a).astype("datetime64[us]").astype(np.int64)
+        if ((t >= 0) & (t < DAY)).all():
+            return t
+    except ValueError:
+        pass
+    return parse_format(a, "HH:mm:ss.zzz")          # some unreadable lines: one by one
+
+
+def _times(spec, texts, state=None) -> np.ndarray:
+    """Time texts of consecutive lines -> int64 µs (naive). Time of day: date of `spec` added, plus
+    one day each time the clock goes back by more than 12 h. `state` (dict): carried over from one
+    block of lines to the next."""
+    if spec.time_kind != "clock":
+        return parse_format(texts, spec.time_format) if spec.time_format else parse_time_text(texts)
+    t = parse_format(texts, spec.time_format) if spec.time_format else parse_clock(texts)
+    state = {} if state is None else state
+    ok = t != NAT
+    x = t[ok]
+    if len(x):
+        d = np.diff(np.concatenate([[state.get("last", x[0])], x]))
+        day = state.get("day", 0) + np.cumsum((d < -DAY // 2).astype(np.int64) - (d > DAY // 2))
+        state["last"], state["day"] = int(x[-1]), int(day[-1])
+        t = t.copy()
+        t[ok] = x + day * DAY + _date_us(spec)
+    return t
+
+
+def _date_us(spec) -> int:
+    d = spec.date
+    return 0 if d is None else (datetime(d.year, d.month, d.day) - datetime(1970, 1, 1)).days * DAY
+
+
+def date_in_name(path: str):
+    """Date written in the file name (2022-08-17, 2022_08_17, 20220817), or None."""
+    for m in re.finditer(r"(?<!\d)((?:19|20)\d{2})([-_.]?)(\d{2})\2(\d{2})(?!\d)", os.path.basename(path)):
+        try:
+            return datetime(int(m[1]), int(m[3]), int(m[4])).date()
+        except ValueError:
+            pass
+    return None
+
+
 def _day_first_to_iso(a):
     """`dd/mm/yyyy[ T]HH:MM:SS[.,]fff` (also with . or -) -> ISO, vectorised; month-first when a
     "day" above 12 shows it; other texts unchanged."""
@@ -147,9 +278,10 @@ def sniff(path: str, header_lines: int | None = None, n: int = 200) -> dict:
     def data_like(r):         # most fields numeric or date-like
         if len(r) < ncol:
             return False
-        ok = sum(_is_num(x, decimal) or (len(parse_time_text([x])) and parse_time_text([x])[0] > 0)
-                 for x in r)
-        return ok >= max(1, len(r) - 0)
+        empty = sum(_is_missing(x) for x in r)
+        ok = sum(not _is_missing(x) and (_is_num(x, decimal) or bool(_CLOCK.fullmatch(_clean(x)))
+                                         or parse_time_text([x])[0] > 0) for x in r)
+        return ok >= 1 and ok + empty >= len(r)
     if header_lines is None:
         header_lines = 0
         while header_lines < len(rows) and not data_like(rows[header_lines]):
@@ -164,6 +296,12 @@ def sniff(path: str, header_lines: int | None = None, n: int = 200) -> dict:
         if vals and not all(_is_num(v, decimal) for v in vals) and (parse_time_text(vals) > 0).mean() >= 0.8:
             time_col, time_kind = c, "datetime"
             break
+    if time_col is None:                         # time of day without date
+        for c in range(ncol):
+            vals = [r[c] for r in data if len(r) > c]
+            if vals and sum(bool(_CLOCK.fullmatch(_clean(v))) for v in vals) >= 0.8 * len(vals):
+                time_col, time_kind = c, "clock"
+                break
     if time_col is None:
         for c in range(ncol):
             if names[c].lower().strip() in ("t", "time", "temps", "seconds", "sec", "s", "time (s)", "timestamp"):
@@ -215,7 +353,7 @@ def _blocks(spec: CsvSpec, block: int = 400_000, columns=None, keep_rows_of=None
     rows_of = cols if keep_rows_of is None else list(keep_rows_of)
     d = spec.delimiter.encode()
     tcol = spec.time_col if spec.time_kind != "none" else None
-    row0 = 0
+    row0, clock = 0, {}
     with open(spec.path, "rb") as f:
         for _ in range(spec.header_lines):
             f.readline()
@@ -231,14 +369,16 @@ def _blocks(spec: CsvSpec, block: int = 400_000, columns=None, keep_rows_of=None
                 continue
             if tcol is None:
                 t = np.zeros(n, np.int64)
-            elif spec.time_kind == "datetime":
-                t = parse_time_text([p[tcol].decode("utf-8", "replace") for p in parts])
+            elif spec.text_time:
+                t = _times(spec, [p[tcol].decode("utf-8", "replace") for p in parts], clock)
             else:
                 s = _num([p[tcol] for p in parts], spec.decimal)
                 t = np.where(np.isfinite(s), np.round(s * 1e6), np.iinfo(np.int64).min).astype(np.int64)
             v = np.empty((n, len(cols)), np.float64)
             for j, c in enumerate(cols):
                 v[:, j] = _num([p[c] for p in parts], spec.decimal)
+            if spec.fill is not None:
+                v[~np.isfinite(v)] = spec.fill
             yield row0, t, v
             row0 += n
 
@@ -259,7 +399,9 @@ def convert(spec: CsvSpec, out_dir: str, base: str, progress=None, cancel=None) 
     step = 1e6 / fs                                  # µs
     gap = (spec.gap_s or max(1.0, 5 / fs)) * 1e6
     tz = spec.tz or datetime.now().astimezone().tzinfo
-    if spec.time_kind == "datetime":
+    if spec.time_kind == "clock" and spec.date is None:
+        raise ValueError("date needed (times without date)")
+    if spec.text_time:
         off = 0
     else:
         if spec.start is None:
@@ -268,7 +410,7 @@ def convert(spec: CsvSpec, out_dir: str, base: str, progress=None, cancel=None) 
         off = _naive_us(st.astimezone(tz).replace(tzinfo=None))     # wall clock in `tz`, like the date-times
     size = max(1, os.path.getsize(spec.path))
     bt, binfo, btpos = None, None, 0
-    if spec.blocks and spec.time_kind == "datetime":
+    if spec.blocks and spec.text_time:
         bt, binfo = block_times(spec, progress=(lambda f: progress(0.3 * f)) if progress else None, cancel=cancel)
         gap = binfo["gap_us"]
         if binfo["rate"] > 0:                       # grille à la fréquence réelle (débuts de paquets)
@@ -407,10 +549,33 @@ def _pos(spec, rows, size):
     return rows * L / size
 
 
+_midnight_count = {}
+
+
+def _midnights(spec, first, last, size) -> int:
+    """Number of midnights between the first and the last line (times of day)."""
+    key = (spec.path, size, os.path.getmtime(spec.path), spec.header_lines, spec.delimiter, spec.time_col,
+           spec.time_format)
+    if key not in _midnight_count:
+        if size <= 20e6:
+            end = first
+            for _i, t, _v in _blocks(spec, columns=[]):
+                t = t[t != NAT]
+                end = int(t[-1]) if len(t) else end
+            n = int(round((end - last) / DAY))
+        else:
+            fs = estimate_rate(spec)
+            dur = 1e6 / fs / _pos(spec, 1, size) if fs > 0 else 0.0
+            n = max(int(last < first), int(round((dur - (last - first)) / DAY)))
+        _midnight_count[key] = n
+    return _midnight_count[key]
+
+
 def time_span(spec: CsvSpec):
     """(first, last) date-time of the file (naive, as written), read from its first and last
-    lines only; (None, None) if the time column is not a date-time."""
-    if spec.time_kind != "datetime":
+    lines only; (None, None) if the time column is not a date-time. Times of day: the number of
+    midnights passed is counted (above 20 MB: deduced from the size and the usual step)."""
+    if not spec.text_time:
         return None, None
     first = None
     for _i, t, _v in _blocks(spec, 50, columns=[]):
@@ -426,10 +591,12 @@ def time_span(spec: CsvSpec):
     for ln in reversed(tail):
         p = ln.split(spec.delimiter.encode())
         if len(p) > spec.time_col:
-            v = parse_time_text([p[spec.time_col].decode("utf-8", "replace")])[0]
+            v = _times(spec, [p[spec.time_col].decode("utf-8", "replace")])[0]
             if v != np.iinfo(np.int64).min:
                 last = int(v)
                 break
+    if spec.time_kind == "clock" and first is not None and last is not None:
+        last += DAY * _midnights(spec, first, last, size)
     ep = datetime(1970, 1, 1)
     conv = (lambda us: None if us is None else ep + timedelta(microseconds=us))
     return conv(first), conv(last)
@@ -464,8 +631,8 @@ def stability(spec: CsvSpec, n_chunks: int = 7, rows: int = 20000) -> dict:
             if len(parts) < 3:
                 continue
             col = [p[spec.time_col] for p in parts]
-            if spec.time_kind == "datetime":
-                t = parse_time_text([c.decode("utf-8", "replace") for c in col])
+            if spec.text_time:
+                t = _times(spec, [c.decode("utf-8", "replace") for c in col])
             else:
                 s = _num(col, spec.decimal)
                 t = np.where(np.isfinite(s), np.round(s * 1e6), nat).astype(np.int64)

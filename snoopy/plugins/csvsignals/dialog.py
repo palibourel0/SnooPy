@@ -1,4 +1,5 @@
-"""Window: import a time-stamped CSV / text file as a NEW acquisition group of the open .exp.
+"""Window: import a time-stamped CSV / text file as a NEW acquisition group of the open .exp,
+or (new=True) as the first group of a NEW .exp, created next to the CSV by default.
 Header lines, delimiter, decimal mark, time column, columns to import, names, units, rate,
 time zone and group name are chosen here; the file is converted once (background thread) to
 float32 .bin in Bin/ of the .exp, then the recording is reopened. The CSV is never modified."""
@@ -6,24 +7,27 @@ from __future__ import annotations
 
 import os
 import threading
+import math
 from datetime import datetime, timedelta, timezone
 
-from PySide6.QtCore import QDateTime, Qt, QTimer
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QRadioButton, QDateTimeEdit, QDialog, QDialogButtonBox,
+from PySide6.QtCore import QDate, QDateTime, Qt, QTimer
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QRadioButton, QDateEdit, QDateTimeEdit, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QSpinBox,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
-from ...plugin import add_signal_group, css, exp_problems, free_group_name, tr
+from ...plugin import add_signal_group, create_recording, css, exp_problems, free_group_name, tr
 from . import reader as R
 
 DELIM_LABELS = [(",", "Virgule ( , )"), (";", "Point-virgule ( ; )"), ("\t", "Tabulation"), (" ", "Espace")]
-TIME_KINDS = [("datetime", "Date et heure (texte)"), ("seconds", "Secondes depuis un début"),
+TIME_KINDS = [("datetime", "Date et heure (texte)"), ("clock", "Heure seule, sans date (texte)"), ("seconds", "Secondes depuis un début"),
               ("none", "Aucune (fréquence fixe)")]
 
+TIME_FORMATS = ["yyyy-MM-dd HH:mm:ss.zzz", "dd/MM/yyyy HH:mm:ss.zzz", "MM/dd/yyyy HH:mm:ss.zzz", "HH:mm:ss.zzz"]
 
-def _tz_choices(rec_tz):
-    out = [(tr("Comme l'enregistrement"), rec_tz), ("UTC", timezone.utc)]
+
+def _tz_choices(rec_tz, new=False):
+    out = [(tr("Heure locale de ce poste") if new else tr("Comme l'enregistrement"), rec_tz), ("UTC", timezone.utc)]
     for h in range(-12, 15):
         if h:
             out.append((f"UTC{h:+d}", timezone(timedelta(hours=h))))
@@ -31,18 +35,21 @@ def _tz_choices(rec_tz):
 
 
 class CsvImportDialog(QDialog):
-    def __init__(self, app, path, parent=None):
+    def __init__(self, app, path, parent=None, new=False):
         super().__init__(parent)
         self.app, self.path = app, path
-        rec = app.rec
-        self.setWindowTitle(tr("Importer un fichier CSV (nouveau groupe)"))
+        self.new = new
+        self.rec = rec = None if new else app.rec           # None : crée un nouveau .exp
+        self.setWindowTitle(tr("Créer un enregistrement (.exp) à partir d'un CSV") if new else
+                            tr("Importer un fichier CSV (nouveau groupe)"))
+        self.exp = QLineEdit(_free_exp(path))
         self.info = R.sniff(path)
         self._busy = True
 
         self.raw = QPlainTextEdit()
         self.raw.setReadOnly(True)
         self.raw.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.raw.setMaximumHeight(150)
+        self.raw.setFixedHeight(78)
         self.header = QSpinBox(minimum=0, maximum=1000)
         self.header.setToolTip(tr("Lignes à sauter au début du fichier ; la dernière donne les noms des colonnes"))
         self.delim = QComboBox()
@@ -55,10 +62,28 @@ class CsvImportDialog(QDialog):
         for k, lab in TIME_KINDS:
             self.tkind.addItem(tr(lab), k)
         self.tcol = QComboBox()
+        self.tfmt = QComboBox(editable=True)
+        self.tfmt.setInsertPolicy(QComboBox.NoInsert)
+        self.tfmt.addItems([tr("automatique"), *TIME_FORMATS])
+        self.tfmt.setToolTip(tr("Comment l'heure est écrite : yyyy année, MM mois, dd jour, HH heure, mm minute, "
+                                "ss seconde, zzz décimales de seconde, AP pour AM / PM. Ex. : dd.MM.yyyy HH:mm:ss"))
+        self.date = QDateEdit(calendarPopup=True)
+        self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date.setToolTip(tr("Date de la première ligne ; le passage de minuit est reconnu"))
+        day = R.date_in_name(path)
+        self.date_src = QLabel(tr("d'après le nom du fichier") if day else
+                               tr("pas de date dans le nom du fichier : à vérifier"))
+        self.date_src.setStyleSheet(css(f"color:{'#7f88b5' if day else '#e0af68'};"))
+        day = day or (rec.start if rec is not None else datetime.now())
+        self.date.setDate(QDate(day.year, day.month, day.day))
+        self.fill = QLineEdit()
+        self.fill.setPlaceholderText(tr("aucune donnée (NaN)"))
+        self.fill.setToolTip(tr("Valeur écrite à la place des cases vides ou non numériques (« - », « NA »…) des "
+                                "voies importées ; laisser vide : pas de donnée à ces instants"))
         self.start = QDateTimeEdit(calendarPopup=True)
         self.start.setDisplayFormat("yyyy-MM-dd HH:mm:ss.zzz")
         self.tz = QComboBox()
-        for lab, z in _tz_choices(rec.start.tzinfo if rec is not None else None):
+        for lab, z in _tz_choices(rec.start.tzinfo if rec is not None else None, new):
             self.tz.addItem(lab, z)
         self.fs = QDoubleSpinBox(decimals=4, minimum=0.0001, maximum=1e6, suffix=" Hz")
         b_est = QPushButton(tr("Estimer"))
@@ -75,6 +100,7 @@ class CsvImportDialog(QDialog):
         hh = self.chans.horizontalHeader()
         hh.setSectionResizeMode(QHeaderView.Interactive)     # largeurs réglables à la souris
         hh.setStretchLastSection(True)                       # l'unité prend le reste
+        self.chans.setMinimumHeight(170)
         self.chans.setColumnWidth(0, 60)
         self.chans.setColumnWidth(1, 200)
         self.chans.setColumnWidth(2, 200)
@@ -115,12 +141,24 @@ class CsvImportDialog(QDialog):
         self.span.setWordWrap(True)
         self.span.setStyleSheet(css("color:#e0af68;"))
 
-        form = QFormLayout()
+        self.form = form = QFormLayout()
+        if new:
+            b_exp = QPushButton(tr("Parcourir…"))
+            b_exp.clicked.connect(self._browse_exp)
+            er = QHBoxLayout()
+            er.addWidget(self.exp, 1)
+            er.addWidget(b_exp)
+            form.addRow(tr("Enregistrement à créer (.exp)"), er)
         form.addRow(tr("Lignes d'en-tête"), self.header)
         form.addRow(tr("Séparateur"), self.delim)
         form.addRow(tr("Décimales"), self.decimal)
         form.addRow(tr("Temps"), self.tkind)
         form.addRow(tr("Colonne de temps"), self.tcol)
+        form.addRow(tr("Format de l'heure"), self.tfmt)
+        self.date_row = dr = QHBoxLayout()
+        dr.addWidget(self.date, 1)
+        dr.addWidget(self.date_src, 2)
+        form.addRow(tr("Date (première ligne)"), dr)
         form.addRow(tr("Début (t = 0)"), self.start)
         form.addRow(tr("Fuseau des heures du fichier"), self.tz)
         fr = QHBoxLayout()
@@ -128,13 +166,14 @@ class CsvImportDialog(QDialog):
         fr.addWidget(b_est)
         form.addRow(tr("Fréquence du groupe"), fr)
         form.addRow(tr("Nouveau fichier après un trou de"), self.gap)
+        form.addRow(tr("Valeur des cases vides"), self.fill)
         form.addRow(tr("Nom du groupe"), self.name)
         note = QLabel(tr("Converti une fois en .bin (float32) dans Bin/ du .exp ; le fichier CSV n'est pas "
                          "modifié ni lié à l'enregistrement."))
         note.setWordWrap(True)
         note.setStyleSheet(css("color:#565f89;"))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText(tr("Importer"))
+        bb.button(QDialogButtonBox.Ok).setText(tr("Créer") if new else tr("Importer"))
         bb.accepted.connect(self._run)
         bb.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
@@ -154,7 +193,7 @@ class CsvImportDialog(QDialog):
         lay.addWidget(self.span)
         lay.addWidget(note)
         lay.addWidget(bb)
-        self.resize(760, 820)
+        self.resize(760, 900)
 
         self._fill(self.info)
         self.header.valueChanged.connect(lambda v: self._resniff())
@@ -162,8 +201,18 @@ class CsvImportDialog(QDialog):
         for w in (self.decimal, self.tkind, self.tcol, self.tz):
             w.currentIndexChanged.connect(lambda *_: self._update())
         self.start.dateTimeChanged.connect(lambda *_: self._update())
+        self.date.dateChanged.connect(lambda *_: self._update())
+        self.tfmt.currentIndexChanged.connect(lambda *_: self._format_changed())
+        self.tfmt.lineEdit().editingFinished.connect(self._format_changed)
+        self._last_fmt = ""
         self._busy = False
         self._update()
+
+    def _browse_exp(self):
+        p, _f = QFileDialog.getSaveFileName(self, tr("Enregistrement à créer (.exp)"), self.exp.text(), "SnooPy (*.exp)",
+                                            options=QFileDialog.DontConfirmOverwrite)    # existant : refusé ensuite
+        if p:
+            self.exp.setText(os.path.normpath(p if p.lower().endswith(".exp") else p + ".exp"))
 
     # ------------------------------------------------------------------ remplissage
     def _fill(self, info):
@@ -188,7 +237,8 @@ class CsvImportDialog(QDialog):
             if i == info["time_col"]:
                 continue
             vals = [r[i] for r in rows if len(r) > i]
-            numeric = bool(vals) and sum(R._is_num(v, info["decimal"]) for v in vals) >= 0.8 * len(vals)
+            vals_ = [v for v in vals if not R._is_missing(v)]          # cases vides : ne comptent pas
+            numeric = bool(vals_) and sum(R._is_num(v, info["decimal"]) for v in vals_) >= 0.8 * len(vals_)
             r = self.chans.rowCount()
             self.chans.insertRow(r)
             it = QTableWidgetItem()
@@ -214,6 +264,48 @@ class CsvImportDialog(QDialog):
         self._fill(info)
         self._update()
 
+    def _format(self) -> str:
+        """Format de l'heure choisi ; "" = automatique."""
+        s = self.tfmt.currentText().strip()
+        return "" if s == tr("automatique") else s
+
+    def _format_changed(self):
+        """Un format avec / sans date change la sorte de temps ; puis fréquence réestimée."""
+        fmt = self._format()
+        if self._busy or fmt == self._last_fmt:
+            return
+        self._last_fmt = fmt
+        if fmt:
+            try:
+                kind = "datetime" if R.format_has_date(fmt) else "clock"
+            except ValueError:
+                self._update()                           # format refusé : signalé
+                return
+            self._busy = True
+            self.tkind.setCurrentIndex([k for k, _l in TIME_KINDS].index(kind))
+            self._busy = False
+        self._estimate()
+        self._update()
+
+    def _fill_value(self):
+        """Valeur des cases vides (None : NaN) ; ValueError si ce n'est pas un nombre."""
+        s = self.fill.text().strip().replace(",", ".")
+        v = float(s) if s else None
+        return v if v is not None and math.isfinite(v) else None
+
+    def _format_problem(self) -> str:
+        """Format de l'heure inutilisable : message, sinon ""."""
+        fmt, kind = self._format(), self.tkind.currentData()
+        if not fmt or kind not in ("datetime", "clock"):
+            return ""
+        try:
+            dated = R.format_has_date(fmt)
+        except ValueError:
+            return tr("format de l'heure incomplet : il faut au moins HH, et la date entière ou pas de date")
+        if dated != (kind == "datetime"):
+            return tr("le format de l'heure ne correspond pas à « Temps » (avec ou sans date)")
+        return ""
+
     def spec(self) -> R.CsvSpec:
         kind = self.tkind.currentData()
         chans = []
@@ -224,10 +316,12 @@ class CsvImportDialog(QDialog):
         tz = self.tz.currentData()
         st = self.start.dateTime().toPython().replace(tzinfo=tz or datetime.now().astimezone().tzinfo)
         return R.CsvSpec(self.path, self.header.value(), self.delim.currentData(), self.decimal.currentData(), kind,
-                         int(self.tcol.currentData() or 0), start=st if kind != "datetime" else None, tz=tz,
+                         int(self.tcol.currentData() or 0), start=st if kind in ("seconds", "none") else None, tz=tz,
                          fs=self.fs.value(), channels=chans, gap_s=self.gap.value(),
                          keep_times=self.m_keep.isChecked() and kind != "none",
-                         blocks=self.packets.isChecked() and kind == "datetime", block_round=self.pround.currentData())
+                         blocks=self.packets.isChecked() and kind in ("datetime", "clock"),
+                         block_round=self.pround.currentData(), date=self.date.date().toPython(),
+                         time_format="" if self._format_problem() else self._format())
 
     def _estimate(self):
         sp = self.spec()
@@ -245,9 +339,12 @@ class CsvImportDialog(QDialog):
             return
         kind = self.tkind.currentData()
         self.tcol.setEnabled(kind != "none")
-        self.start.setEnabled(kind != "datetime")
+        # seulement les réglages utiles à cette sorte de temps (place laissée au tableau des voies)
+        self.form.setRowVisible(self.start, kind in ("seconds", "none"))
+        self.form.setRowVisible(self.tfmt, kind in ("datetime", "clock"))
+        self.form.setRowVisible(self.date_row, kind == "clock")
         sp = self.spec()
-        rec = self.app.rec
+        rec = self.rec
         txt = ""
         try:
             a, b = R.time_span(sp)
@@ -260,11 +357,17 @@ class CsvImportDialog(QDialog):
             if rec is not None:
                 r0, r1 = rec.start, rec.start + timedelta(seconds=rec.duration)
                 if b < r0 or a > r1:
-                    txt += f"  —  ⚠ {tr('aucun recouvrement avec l’enregistrement (vérifiez le fuseau)')}"
+                    why = tr('aucun recouvrement avec l’enregistrement (vérifiez la date et le fuseau)') \
+                        if kind == "clock" else tr('aucun recouvrement avec l’enregistrement (vérifiez le fuseau)')
+                    txt += f"  —  ⚠ {why}"
                 else:
                     txt += f"  —  {tr('recouvre l’enregistrement')}"
         elif kind == "datetime":
             txt = f"⚠ {tr('la colonne de temps ne contient pas de date-heure lisible')}"
+        elif kind == "clock":
+            txt = f"⚠ {tr('la colonne de temps ne contient pas d’heure lisible')}"
+        if self._format_problem():
+            txt = f"⚠ {self._format_problem()}"
         self.span.setText(txt)
         self._show_stability(sp)
 
@@ -282,7 +385,7 @@ class CsvImportDialog(QDialog):
         if v == "unknown":
             self.stab.setText(tr("Régularité des horodatages inconnue (colonne de temps illisible)."))
             return
-        self.packets.setEnabled(sp.time_kind == "datetime")
+        self.packets.setEnabled(sp.text_time)
         if v == "packets":
             pk = st["packets"]
             txt = (f"{tr('Horodatage')} : <b style='color:#e0af68'>{tr('paquets horodatés')}</b> — "
@@ -327,24 +430,51 @@ class CsvImportDialog(QDialog):
     # ------------------------------------------------------------------ import
     def _run(self):
         sp = self.spec()
-        rec = self.app.rec
+        rec = self.rec
         name = self.name.text().strip()
         if not sp.channels:
             QMessageBox.warning(self, self.windowTitle(), tr("Choisissez au moins une voie à importer."))
             return
-        if not name or name.lower() in {g.name.lower() for g in rec.groups}:
+        if not name or name.lower() in {g.name.lower() for g in (rec.groups if rec else [])}:
             QMessageBox.warning(self, self.windowTitle(), tr("Nom de groupe vide ou déjà pris."))
             return
-        if sp.time_kind == "datetime" and (R.time_span(sp)[0] is None):
-            QMessageBox.warning(self, self.windowTitle(), tr("La colonne de temps ne contient pas de date-heure lisible."))
+        if self._format_problem():
+            QMessageBox.warning(self, self.windowTitle(), self._format_problem())
             return
-        probs = exp_problems(rec.path)
-        if probs:
-            QMessageBox.warning(self, self.windowTitle(), "\n".join(probs))
+        if sp.text_time and (R.time_span(sp)[0] is None):
+            QMessageBox.warning(self, self.windowTitle(), tr("La colonne de temps ne contient pas de date-heure lisible.")
+                                if sp.time_kind == "datetime" else tr("la colonne de temps ne contient pas d’heure lisible"))
             return
-        if not self.app.save_current():
+        try:
+            sp.fill = self._fill_value()
+        except ValueError:
+            QMessageBox.warning(self, self.windowTitle(), tr("La valeur des cases vides doit être un nombre."))
             return
-        out_dir = os.path.join(os.path.dirname(rec.path), "Bin")
+        if self.new:
+            exp = self.exp.text().strip()
+            if exp and not exp.lower().endswith(".exp"):
+                exp += ".exp"
+            if not os.path.isabs(exp) or not os.path.isdir(os.path.dirname(exp)):
+                QMessageBox.warning(self, self.windowTitle(), tr("Choisissez un fichier .exp dans un dossier existant."))
+                return
+            if os.path.exists(exp):
+                QMessageBox.warning(self, self.windowTitle(), tr("Ce fichier .exp existe déjà : choisissez un autre "
+                                                                 "nom (il n'est jamais remplacé)."))
+                return
+            if sp.tz is None:                  # heure locale À LA DATE des données (été / hiver), pas d'aujourd'hui
+                t0 = R.time_span(sp)[0] if sp.text_time else sp.start.replace(tzinfo=None)
+                sp.tz = t0.astimezone().tzinfo
+                if sp.start is not None:
+                    sp.start = t0.replace(tzinfo=sp.tz)
+        else:
+            exp = rec.path
+            probs = exp_problems(exp)
+            if probs:
+                QMessageBox.warning(self, self.windowTitle(), "\n".join(probs))
+                return
+            if not self.app.save_current():
+                return
+        out_dir = os.path.join(os.path.dirname(exp), "Bin")
         state = {"p": 0.0, "res": None, "err": None, "stop": False}
 
         def work():
@@ -366,12 +496,11 @@ class CsvImportDialog(QDialog):
             if not th.is_alive():
                 timer.stop()
                 dlg.reset()
-                self._finish(state, sp, name)
+                self._finish(state, sp, name, exp)
         timer.timeout.connect(poll)
         timer.start()
 
-    def _finish(self, state, sp, name):
-        rec = self.app.rec
+    def _finish(self, state, sp, name, exp):
         if isinstance(state["err"], InterruptedError):
             return
         if state["err"] is not None:
@@ -382,8 +511,8 @@ class CsvImportDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), tr("Aucune donnée lue."))
             return
         try:
-            _rec, _bak, _nh = add_signal_group(rec.path, name, res["fs"], res["files"],
-                                               [(n, u) for _c, n, u in sp.channels], "float32")
+            (create_recording if self.new else add_signal_group)(
+                exp, name, res["fs"], res["files"], [(n, u) for _c, n, u in sp.channels], "float32")
         except Exception as e:  # noqa: BLE001
             for f in res["files"]:
                 for p in (f[0], f[3] if len(f) > 3 else ""):
@@ -404,8 +533,17 @@ class CsvImportDialog(QDialog):
             msg += f", {res['dropped']} {tr('lignes ignorées (heure illisible ou non croissante)')}"
         self.result_msg = msg
         self.accept()
-        self.app.open_recording(rec.path, ask_save=False)
+        self.app.open_recording(exp, ask_save=self.new)    # ajout : déjà enregistré
         self.app.message(msg, 12000)
+
+
+def _free_exp(csv_path) -> str:
+    """<nom du CSV>.exp à côté du CSV, ou « nom 2.exp »… s'il existe déjà."""
+    base = os.path.splitext(os.path.abspath(csv_path))[0]
+    p, k = base + ".exp", 2
+    while os.path.exists(p):
+        p, k = f"{base} {k}.exp", k + 1
+    return p
 
 
 def _resplit(path, header_lines, delim, info):
@@ -423,10 +561,11 @@ def _resplit(path, header_lines, delim, info):
     return out
 
 
-def import_csv(app):
+def import_csv(app, new=False):
     from ...plugin import recording_dir
-    path, _f = QFileDialog.getOpenFileName(app.window, tr("Importer un fichier CSV (nouveau groupe)"),
+    path, _f = QFileDialog.getOpenFileName(app.window, tr("Créer un enregistrement (.exp) à partir d'un CSV") if new else
+                                           tr("Importer un fichier CSV (nouveau groupe)"),
                                            recording_dir(), tr("Texte / CSV (*.csv *.txt *.tsv *.dat);;Tous (*.*)"))
     if not path:
         return
-    CsvImportDialog(app, path, app.window).exec()
+    CsvImportDialog(app, path, app.window, new=new).exec()

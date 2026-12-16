@@ -8,11 +8,12 @@ import os
 from PySide6.QtCore import QByteArray, QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QComboBox, QDockWidget, QFileDialog, QLabel, QMainWindow, QMenu,
-                               QMessageBox, QProgressBar, QToolBar)
+                               QMessageBox, QProgressBar, QToolBar, QWidgetAction)
 
 from ..io import open_recording
 from . import panels
 from .context import AppContext
+from ..plugin import CATEGORIES
 from ..core.derived import DerivedFactory
 import json
 
@@ -248,7 +249,12 @@ class MainWindow(QMainWindow):
         m.addAction(self.close_act)
         m.addSeparator()
         im = m.addMenu(tr("Importer des signaux"))           # lecteurs / créateurs (plugins : Phynitty…)
-        file_plugins = self.plugins.fill_menu(im, self.Menu.FILE_IMPORT, separator=False)
+        file_plugins = []                                    # deux parties titrées : créer / ajouter
+        for where, title in ((self.Menu.FILE_IMPORT, "Créer un enregistrement (.exp)"),
+                             (self.Menu.FILE_ADD, "Ajouter des données à un enregistrement")):
+            if self.plugins.actions_for(where):
+                self._menu_title(im, title)
+                file_plugins += self.plugins.fill_menu(im, where, separator=False)
         im.aboutToShow.connect(lambda: self.plugins.refresh(file_plugins))
         m.addAction(self._act(tr("Importer des vidéos…"), self.add_videos_dialog))
         m.aboutToShow.connect(lambda: (self.close_act.setEnabled(self.ctx.rec is not None),
@@ -438,12 +444,30 @@ class MainWindow(QMainWindow):
     def _fill_tools_menu(self):
         m = self.m_tools
         m.clear()
-        self.plugins.fill_menu(m, self.Menu.TOOLS)                     # outils des plugins (ordre BUILTIN)
-        m.addSeparator()
-        a = m.addAction(tr("Synchronisation…"), self.open_sync)
-        a.setEnabled(self.ctx.rec is not None)
-        m.addSeparator()
-        m.addAction(tr("Plugins…"), self.plugin_manager)
+        parts, added = self.plugins.tool_sections()
+        for cat, title in CATEGORIES.items():                          # une partie titrée par type
+            if cat not in parts and cat != "video":
+                continue
+            self._menu_title(m, title)
+            if cat == "video":
+                a = m.addAction(tr("Synchronisation…"), self.open_sync)
+                a.setEnabled(self.ctx.rec is not None)
+            self.plugins.fill_menu(m, self.Menu.TOOLS, separator=False, actions=parts.get(cat, []))
+        self._menu_title(m, "Plugins")                                 # plugins ajoutés, puis gestion
+        self.plugins.fill_menu(m, self.Menu.TOOLS, separator=False, actions=added)
+        m.addAction(tr("Gérer les plugins…"), self.plugin_manager)
+
+    @staticmethod
+    def _menu_title(m, title):
+        """Titre d'une partie de menu (addSection : titre invisible avec le thème)."""
+        if not m.isEmpty():
+            m.addSeparator()
+        head = QWidgetAction(m)
+        lab = QLabel(tr(title))
+        lab.setStyleSheet(css("color:#7f88b5; font-weight:bold; padding:4px 12px 2px 12px;"))
+        head.setDefaultWidget(lab)
+        head.setEnabled(False)
+        m.addAction(head)
 
     def _fill_analysis_menu(self):
         m = self.m_analysis
@@ -451,7 +475,7 @@ class MainWindow(QMainWindow):
         self.plugins.fill_menu(m, self.Menu.ANALYSIS, separator=False)   # (Power spectrum : panneau, clic droit ▸ Spectral)
 
     def plugin_manager(self):
-        """Outils ▸ Plugins : liste, activation, erreurs, dossier des plugins."""
+        """Outils ▸ Gérer les plugins : liste, activation, erreurs, dossier des plugins."""
         from .pluginmanager import PluginDialog
         PluginDialog(self.plugins, self).exec()
 

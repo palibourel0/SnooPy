@@ -1,5 +1,5 @@
 """Test hors écran des plugins : charge la fenêtre principale (sans enregistrement), affiche
-l'état des plugins et le contenu des menus où ils se branchent, ouvre Outils ▸ Plugins.
+l'état des plugins et le contenu des menus où ils se branchent, ouvre Outils ▸ Gérer les plugins.
 Usage : python tools/gui_plugins.py [dossier de sortie pour la capture]
 N'écrit aucun réglage (la fenêtre n'est pas fermée par closeEvent)."""
 import os

@@ -12,6 +12,7 @@ from ...plugin import Menu, Plugin
 
 class VideoGenPlugin(Plugin):
     id = "videogen"
+    category = "video"
     name = "Video generation"
     version = "1.0"
     author = "SnooPy"

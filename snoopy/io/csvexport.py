@@ -1,6 +1,6 @@
 """Scorage ▸ Exporter : toutes les pistes (hypnogrammes, événements, marqueurs) dans un
 seul CSV, au format des exports d'événements BORIS (« aggregated events », heures
-absolues) — relisible par Scorage ▸ Importer ▸ Événements BORIS (.csv).
+absolues) — relisible par Scorage ▸ Importer ▸ Événements BORIS (.csv) (plugin externe boris).
 
 * Hypnogramme : un épisode par ligne (époques consécutives de même état regroupées),
   pas une ligne par époque. Les époques non scorées (valeur par défaut de la piste)

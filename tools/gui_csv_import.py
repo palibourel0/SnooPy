@@ -50,12 +50,30 @@ try:
     w = mw.MainWindow()
     w.resize(1400, 900)
     w.show()
-    w.open_file(exp)
-    for _ in range(20):
-        app.processEvents()
+    # no recording open: the "new recording" entry is enabled and creates the .exp
     from snoopy.plugin import PluginAPI
     from snoopy.plugins.csvsignals import CsvSignalsPlugin
     from snoopy.plugins.csvsignals.dialog import CsvImportDialog
+    ok(w.ctx.rec is None, "no recording open")
+    d0 = CsvImportDialog(PluginAPI(w.plugins, CsvSignalsPlugin()), csv, w, new=True)
+    d0.show()
+    if os.environ.get("SHOT"):
+        app.processEvents()
+        d0.grab().save(os.environ["SHOT"])
+    d0._run()
+    t0 = time.time()
+    while d0.isVisible() and time.time() - t0 < 60:
+        app.processEvents()
+        time.sleep(0.02)
+    for _ in range(20):
+        app.processEvents()
+    r0 = w.ctx.rec
+    ok(r0 is not None and os.path.basename(r0.path) == "collar.exp" and len(r0.groups) == 1,
+       f"new recording created and opened: {r0 and r0.path}, start {r0 and r0.start}, "
+       f"{r0 and [c.name for c in r0.groups[0].channels]}")
+    w.open_file(exp)
+    for _ in range(20):
+        app.processEvents()
     api = PluginAPI(w.plugins, CsvSignalsPlugin())
     api.save_current = lambda: True                           # (synthetic recording, nothing to ask)
     d = CsvImportDialog(api, csv, w)

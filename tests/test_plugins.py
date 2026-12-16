@@ -94,6 +94,7 @@ def test_discovery_and_isolation(plugdir):
         # menus
         assert "Hypnogramme YouSleep (.json)…" in [a.label for a in m.actions_for(P.Menu.TRACK_IMPORT)]
         good = [a for a in m.actions_for(P.Menu.TOOLS) if a.plugin == "good"]
+        assert good[0] in m.tool_sections()[1]                      # plugin ajouté : partie « Plugins »
         assert [a.label for a in good] == ["Outil bon"]
         api = m.api_for("good")
         assert not m._enabled(good[0], api)                     # needs="recording", rien d'ouvert

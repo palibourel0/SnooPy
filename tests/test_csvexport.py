@@ -1,11 +1,10 @@
-"""Scorage ▸ Exporter : un CSV au format BORIS, hypnogramme par épisodes, relisible
-par l'import « Événements BORIS (.csv) »."""
+"""Scorage ▸ Exporter : un CSV au format BORIS, hypnogramme par épisodes
+(relecture testée dans le plugin externe boris)."""
 import csv
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from snoopy.plugins.boris.csvrows import behaviors, import_rows, read_boris_csv
 from snoopy.io.csvexport import episodes, write_events_csv
 from snoopy.scoring.tracks import EpochTrack, EventTrack, Marker, MarkerTrack, State
 
@@ -38,7 +37,7 @@ def test_episodes_merge_epochs():
     assert episodes(h1) == [(0.0, 45.0, 1, 1.5), (45.0, 60.0, 2, 0.5)]
 
 
-def test_export_and_reimport(tmp_path):
+def test_export(tmp_path):
     h, ev, mk = _tracks()
     p = str(tmp_path / "out.csv")
     st = write_events_csv(p, _Rec(), [h, ev, mk])
@@ -53,12 +52,3 @@ def test_export_and_reimport(tmp_path):
     assert pt["Start (s)"] == pt["Stop (s)"] == "50.000" and pt["Track type"] == "markers"
     e = next(r for r in rows if r["Subject"] == "Breathing")
     assert e["Comment start"] == "deep" and e["Duration (s)"] == "4.500"
-
-    d = read_boris_csv(p)                                 # relu par l'import BORIS (.csv)
-    assert {(b[0], b[1]) for b in behaviors(d)} == {("AW", "STATE"), ("SWS", "STATE"), ("breath", "STATE"),
-                                                    ("move", "POINT")}
-    evt, mkt = EventTrack("E"), MarkerTrack("M")
-    s = import_rows(_Rec(), d, evt, mkt)
-    assert s["states"] == 5 and s["points"] == 1 and s["outside"] == 0
-    aw = next(x for x in evt.events if evt.label(x.code) == "AW")
-    assert abs(aw.start - 30.0) < 1e-6 and abs(aw.end - 120.0) < 1e-6

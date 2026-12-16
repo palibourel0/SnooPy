@@ -166,3 +166,88 @@ def test_timestamped_packets(tmp_path):
     f, s, n, tp = r["files"][0]
     tt = np.fromfile(tp, "<f8")
     assert len(tt) == n == 250 * 50 and abs(np.median(np.diff(tt)) - 1 / 24) < 1e-3
+
+
+def test_create_recording_from_csv(tmp_path):
+    import pytest
+    from snoopy.io.exp import load_exp
+    from snoopy.plugin import create_recording
+    p = tmp_path / "a.csv"
+    _write(p, gap_at=2000)
+    tz = timezone(timedelta(hours=2))
+    spec = R.CsvSpec(str(p), 1, ",", ".", "datetime", 0, tz=tz, fs=1000 / 30, channels=[(1, "x", "g")],
+                     keep_times=True)
+    r = R.convert(spec, str(tmp_path / "Bin"), "G")
+    exp = str(tmp_path / "new.exp")
+    create_recording(exp, "G", r["fs"], r["files"], [("x", "g")])
+    rec = load_exp(exp)
+    assert rec.start == T0.replace(tzinfo=tz) and rec.meta["id"]
+    g = rec.groups[0]
+    assert g.name == "G" and [(c.name, c.unit) for c in g.channels] == [("x", "g")] and len(g.segments) == 2
+    assert g.segments[0].time_path and abs(g.read_raw([0], 0, 100)[50, 0] - 1000 * np.sin(2 * np.pi * 1.5 / 7)) < 1
+    before = open(exp, "rb").read()
+    with pytest.raises(FileExistsError):                    # never replaced
+        create_recording(exp, "G", r["fs"], r["files"], [("x", "g")])
+    assert open(exp, "rb").read() == before
+
+
+def _clock_csv(path, start=datetime(2022, 8, 17, 23, 59, 50), n=1000):
+    """Eye state file: time of day only, "-" and "" in the empty cells, crosses midnight."""
+    with open(path, "w") as f:
+        f.write("Timestamp,Raw_X,Left_Eye\n")
+        for i in range(n):
+            t = start + timedelta(milliseconds=40 * i)
+            x = '""' if i == 0 else "-" if i < 500 else f"{i}"
+            f.write(f"{t:%H:%M:%S}.{t.microsecond // 1000:03d},{x},{(-1, 0, 0.5, 1)[i // 100 % 4]}\n")
+
+
+def test_time_of_day_without_date_and_empty_cells(tmp_path):
+    from datetime import date
+    p = tmp_path / "Goose1_2022-08-17_23-59-50-000.csv"
+    _clock_csv(p)
+    info = R.sniff(str(p))
+    assert info["header_lines"] == 1 and info["time_kind"] == "clock" and info["time_col"] == 0
+    assert info["names"] == ["Timestamp", "Raw_X", "Left_Eye"] and abs(info["fs"] - 25) < 1e-9
+    assert R.date_in_name(str(p)) == date(2022, 8, 17) and R.date_in_name("a_20221399.csv") is None
+    spec = R.CsvSpec(str(p), 1, ",", ".", "clock", 0, tz=timezone.utc, fs=25, date=date(2022, 8, 17),
+                     channels=[(1, "x", ""), (2, "eye", "")])
+    a, b = R.time_span(spec)
+    assert a == datetime(2022, 8, 17, 23, 59, 50) and b == a + timedelta(milliseconds=40 * 999)
+    eye = np.array([(-1, 0, 0.5, 1)[i // 100 % 4] for i in range(1000)], np.float32)
+    for fill in (None, -999.0):
+        for keep in (False, True):
+            spec.fill, spec.keep_times = fill, keep
+            r = R.convert(spec, str(tmp_path / f"B{fill}{keep}"), "G")
+            assert len(r["files"]) == 1 and r["dropped"] == 0                  # midnight is not a gap
+            assert r["files"][0][1] == a.replace(tzinfo=timezone.utc)
+            d = np.fromfile(r["files"][0][0], np.float32).reshape(-1, 2)
+            assert np.array_equal(d[:, 1], eye) and np.array_equal(d[500:, 0], np.arange(500, 1000))
+            assert np.isnan(d[:500, 0]).all() if fill is None else (d[:500, 0] == fill).all()
+
+
+def test_time_of_day_midnight_between_blocks_and_several_days(tmp_path):
+    from datetime import date
+    p = tmp_path / "days.csv"
+    with open(p, "w") as f:
+        f.write("time,v\n")
+        for i in range(3 * 1440):                          # 3 days, one line per minute
+            f.write(f"{i // 60 % 24}:{i % 60:02d}:00,{i}\n")
+    spec = R.CsvSpec(str(p), 1, ",", ".", "clock", 0, date=date(2022, 1, 31), channels=[(1, "v", "")])
+    t = np.concatenate([t for _i, t, _v in R._blocks(spec, 10)])          # blocks of 400 bytes
+    assert len(t) == 4320 and (np.diff(t) == 60_000_000).all()
+    assert R.time_span(spec)[1] == datetime(2022, 2, 2, 23, 59)
+
+
+def test_time_formats():
+    import pytest
+    us = lambda *a: R._naive_us(datetime(*a))                                # noqa: E731
+    assert R.parse_format(["03.04.2022 10:08:57,5", "x", "31.02.2022 10:00:00"], "dd.MM.yyyy HH:mm:ss.zzz").tolist() == \
+        [us(2022, 4, 3, 10, 8, 57, 500000), R.NAT, R.NAT]
+    assert R.parse_format(["04/03/22 12:08 AM"], "MM/dd/yy hh:mm AP").tolist() == [us(2022, 4, 3, 0, 8)]
+    assert R.parse_format(["100857040"], "HHmmsszzz").tolist() == [us(1970, 1, 1, 10, 8, 57, 40000)]
+    assert R.parse_clock(["9:08:57.5", "bad", '"10:08:57,040"']).tolist() == \
+        [us(1970, 1, 1, 9, 8, 57, 500000), R.NAT, us(1970, 1, 1, 10, 8, 57, 40000)]
+    assert R.format_has_date("yyyy-MM-dd HH:mm") and not R.format_has_date("HH:mm:ss")
+    for bad in ("mm:ss", "dd HH:mm", "HH:HH"):
+        with pytest.raises(ValueError):
+            R.format_regex(bad)

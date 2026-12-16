@@ -36,8 +36,9 @@ hidden = (collect_submodules("snoopy")
           + ["sklearn.utils._typedefs", "sklearn.utils._heap", "sklearn.utils._sorting",
              "sklearn.utils._vector_sentinel", "sklearn.utils._cython_blas"]
           + ["h5py.defs", "h5py.utils", "h5py.h5ac", "h5py._proxy"]
-          + collect_submodules("sklearn.mixture") + collect_submodules("sklearn.decomposition"))  # non supervisé
-try:                                        # scorage non supervisé : UMAP (sinon : ACP seule)
+          + collect_submodules("sklearn.mixture") + collect_submodules("sklearn.decomposition")  # plugins
+          + ["scipy.stats", "scipy.ndimage"])                  # externes (scorage non supervisé) : gardés
+try:                                        # plugin externe de scorage non supervisé : UMAP (sinon : ACP)
     import umap  # noqa: F401
     hidden += collect_submodules("umap", filter=_keep) + collect_submodules("pynndescent", filter=_keep)
 except ImportError:

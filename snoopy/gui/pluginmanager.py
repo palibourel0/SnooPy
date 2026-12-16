@@ -7,7 +7,7 @@ Sources, dans cet ordre :
   3. paquets installés (pip) déclarant le groupe d'entry points « snoopy.plugins ».
 
 Un plugin qui échoue (import, version d'API, activate) est isolé : ses déclarations sont
-retirées, l'erreur est affichée dans Outils ▸ Plugins, SnooPy continue.
+retirées, l'erreur est affichée dans Outils ▸ Gérer les plugins, SnooPy continue.
 """
 from __future__ import annotations
 
@@ -303,10 +303,10 @@ class PluginManager:
     def actions_for(self, menu: str) -> list[P.Action]:
         return [a for a in self.actions if a.menu == menu]
 
-    def fill_menu(self, m, menu: str, separator=True):
-        """Ajoute au menu Qt `m` les actions des plugins pour cet emplacement ; renvoie les
-        paires (QAction, Action) (voir refresh, pour un menu construit une seule fois)."""
-        acts = self.actions_for(menu)
+    def fill_menu(self, m, menu: str, separator=True, actions=None):
+        """Ajoute au menu Qt `m` les actions des plugins pour cet emplacement (ou `actions`) ;
+        renvoie les paires (QAction, Action) (voir refresh, pour un menu construit une seule fois)."""
+        acts = self.actions_for(menu) if actions is None else actions
         if acts and separator and not m.isEmpty():
             m.addSeparator()
         pairs = []
@@ -320,6 +320,17 @@ class PluginManager:
             m.setToolTipsVisible(True)
         self.refresh(pairs)
         return pairs
+
+    def tool_sections(self) -> tuple[dict, list]:
+        """Menu Outils : (outils des plugins fournis par partie {catégorie: [Action]}, dans l'ordre
+        de CATEGORIES ; outils des plugins ajoutés [Action], partie « Plugins »)."""
+        info = {i.id: i for i in self.infos if i.instance is not None}
+        parts, added = {c: [] for c in P.CATEGORIES}, []
+        for a in self.actions_for(P.Menu.TOOLS):
+            i = info[a.plugin]
+            c = getattr(i.instance, "category", "other")
+            (added if i.source != "builtin" else parts[c if c in parts else "other"]).append(a)
+        return {c: acts for c, acts in parts.items() if acts}, added
 
     def refresh(self, pairs):
         """Grise les actions dont la condition (needs) n'est pas remplie."""
@@ -422,7 +433,7 @@ def _plugin_classes(obj) -> list[type]:
 
 # ---------------------------------------------------------------------------
 class PluginDialog(QDialog):
-    """Outils ▸ Plugins : liste, activation (au prochain démarrage), erreurs, dossier."""
+    """Outils ▸ Gérer les plugins : liste, activation (au prochain démarrage), erreurs, dossier."""
     STATE = {"active": "actif", "disabled": "désactivé", "error": "erreur", "incompatible": "incompatible"}
     SOURCE = {"builtin": "fourni", "user": "utilisateur", "package": "paquet"}
     KIND = {"import": "Import", "export": "Export", "process": "Traitement de voie", "analysis": "Analyse",

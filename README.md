@@ -160,7 +160,7 @@ dist\SnooPy-0.9.8\SnooPy.exe --selftest path\to\recording.exp report.txt
 New tools, importers / exporters, channel processing and analyses are plugins. Guide:
 [docs/PLUGINS.md](docs/PLUGINS.md), template: [docs/plugin_template/](docs/plugin_template/).
 User plugins go in `%APPDATA%\SnooPy\plugins` (or a folder in `SNOOPY_PLUGIN_PATH`);
-Tools ▸ Plugins lists them.
+Tools ▸ Manage plugins lists them.
 
 ## Tests
 

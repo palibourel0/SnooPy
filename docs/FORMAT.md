@@ -238,7 +238,7 @@ overwritten by a new track (suffix `_2`, `_v2`…). A removed track goes to `Eve
 
 ## Unsupervised scoring result (`*_unsupervised.npz`)
 
-Written only on request ("Save…" button of the window), in a new file (proposed name:
+External plugin `unsupervised` (snoopy.plugin repository). Written only on request ("Save…" button of the window), in a new file (proposed name:
 `<recording>_unsupervised.npz`, suffix `_2`… if it exists). Compressed NumPy archive, without
 Python objects (`allow_pickle=False`):
 
@@ -304,6 +304,6 @@ Files without `"orientation"` (older ones) are read as before.
 * `.exp` v1 (SlipAnalysis): read, never modified; saving offers an `.exp` v3 next to it.
 * `.exp` v2: read, then migrated to v3 at the first save (copy `<name>.exp.v2.bak`); its tracks
   are rewritten into `Events/` (existing `.H` files are referenced in place).
-* BORIS imports, SlipAnalysis `.mat`, hypnograms from another `.exp`: converted into SnooPy tracks
+* BORIS imports (external plugin `boris`, snoopy.plugin repository), SlipAnalysis `.mat`, hypnograms from another `.exp`: converted into SnooPy tracks
   in `Events/`; the original files are not modified.
 * No data file (`.bin`, videos, original `.H`) is moved or copied.

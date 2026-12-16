@@ -27,6 +27,7 @@ def _label(p, labels):
 
 class Imu3dPlugin(Plugin):
     id = "imu3d"
+    category = "sensors"
     name = "IMU 3D orientation"
     version = "0.7"
     author = "SnooPy"

@@ -9,7 +9,7 @@ Qt (PySide6) is only needed for windows.
 
 - Public API: `snoopy/plugin.py` (**the only SnooPy module a plugin imports**)
 - Template plugin, to copy: `docs/plugin_template/`
-- Real examples: `snoopy/plugins/` — `yousleep` (simple import), `boris` (two imports),
+- Real examples: `snoopy/plugins/` — `yousleep` (simple import), `sleepworks` (hypnograms + events),
   `phynitty` (creating an `.exp`), `gps` (own menu + map panel), `artefacts` (tool that creates
   an event track), `quantif` and `statespectrum` (analyses), `microarousal` (tool that depends on
   another plugin: `requires`), `imu3d` (panel + multi-input channels + background computation)
@@ -20,11 +20,11 @@ Qt (PySide6) is only needed for windows.
 ## 1. Quick start
 
 1. Copy the `docs/plugin_template` folder into the user's plugin folder:
-   `%APPDATA%\SnooPy\plugins\` (on Windows; **Tools ▸ Plugins… ▸ Open the plugin folder**
+   `%APPDATA%\SnooPy\plugins\` (on Windows; **Tools ▸ Manage plugins… ▸ Open the plugin folder**
    opens it and creates it if needed).
 2. Rename it, e.g. `my_plugin`, then in `__init__.py` change `id`, `name`, `author`,
    `description`.
-3. Restart SnooPy. The plugin appears in **Tools ▸ Plugins…**, with its state (enabled /
+3. Restart SnooPy. The plugin appears in **Tools ▸ Manage plugins…**, with its state (enabled /
    disabled / error) and, on error, the full message. Its *Type* column (import, export, channel
    processing, analysis, tool, menu, panel, reader) is deduced from what `activate` registers
    (`snoopy.plugin.KINDS`): nothing to declare.
@@ -90,7 +90,7 @@ class SpindlePlugin(Plugin):
 - Actions receive `app` (see § 4): `def run(self, app)`.
 - A file may contain several `Plugin` classes; all are loaded.
 - `requires`: if a required plugin is missing, disabled or in error, this one is not activated
-  (message in Tools ▸ Plugins). It may then import the other's modules
+  (message in Tools ▸ Manage plugins). It may then import the other's modules
   (`from snoopy.plugins.autoscore import job`, or `snoopy_user_plugins.<name>` for a user plugin).
 
 ---
@@ -103,15 +103,22 @@ panel + menu; IMU calibration: tool + channel processing).
 | Level | Declaration | Where it appears | Examples |
 |---|---|---|---|
 | **Recording reader** | `app.add_reader(".ext", open, "Label")` | File ▸ Open | EDF, other acquisition formats |
-| **Creation / conversion** | `app.add_action(Menu.FILE_IMPORT, …)` | File menu | Phynitty import, conversion of old files |
-| **Track import** | `app.add_action(Menu.TRACK_IMPORT, …)` | Scoring ▸ Import | YouSleep, SleepWorks, BORIS |
+| **Creation / conversion** | `app.add_action(Menu.FILE_IMPORT, …)` | File ▸ Import signals, part "Create a recording (.exp)" | Phynitty import, CSV to new .exp |
+| **Adding data** | `app.add_action(Menu.FILE_ADD, …)` | File ▸ Import signals, part "Add data to a recording" | .bin files, CSV as a new group |
+| **Track import** | `app.add_action(Menu.TRACK_IMPORT, …)` | Scoring ▸ Import | YouSleep, SleepWorks, BORIS (external) |
 | **Track export** | `app.add_action(Menu.TRACK_EXPORT, …)` | Scoring ▸ Export | CSV, other software formats |
 | **Channel processing** | `app.add_process(op, f)` + action `Menu.SIGNALS` | Signals menu | filters, envelopes, angles |
 | **Multi-input channel** | `app.add_combine(op, f)` + `app.new_lane(spec)` | displayed channels | angles of an inertial unit (imu3d) |
 | **Analysis** | `app.add_action(Menu.ANALYSIS, …)` | Analysis menu | quantification, state spectra, SWA |
-| **Tool** | `app.add_action(Menu.TOOLS, …)` | Tools menu | detections, automatic scoring, calibration |
+| **Tool** | `app.add_action(Menu.TOOLS, …)` | Tools menu, part "Plugins" (built-in plugins: part of their `category`) | detections, automatic scoring, calibration |
 | **Panel** | `app.add_panel(Class)` | dockable window (View menu) | GPS map, video, spectrum, 3D orientation |
 | **Own menu** | `app.add_menu("Title", fill)` | main menu, before Tools | GPS (one entry per track) |
+
+### Parts of the Tools menu
+
+The tools (`Menu.TOOLS`) of the plugins you add are in the part **Plugins**, at the bottom of the
+Tools menu, above *Manage plugins…*. Those of the built-in plugins are sorted by type, with the class
+attribute `category`: `"scoring"`, `"detection"`, `"sensors"`, `"video"`, `"other"` (default).
 
 ### add_action — a menu entry
 
@@ -269,7 +276,7 @@ Everything a plugin needs is imported from `snoopy.plugin` (and nothing else fro
 | Stages | `stage_states(labels)` (hypnogram states from "W", "N2", "R"…), `STAGE_ORDER`, `STAGE_COLORS`, `UNSCORED` |
 | Time | `wall_seconds(rec, datetime)` (wall-clock time -> s from the start), `fmt_clock(rec.start, t)`, `fmt_duration(s)` |
 | Files | `open_recording(path)` (reads another .exp / .edf), `recording_dir()` (folder of the open .exp, for exports), `unique_path(path)` (never overwrite), `write_xlsx(path, sheets)`, `markdown_pdf(md, path, title)` (Markdown report -> A4 PDF, wide tables in landscape) |
-| Adding signals | `add_signal_group(exp, name, fs, files, channels, dtype)` (new acquisition group made of .bin files written by the plugin: .bak copy of the .exp, hypnograms extended), `exp_problems(exp)` (can signals be added?), `free_group_name(name, taken)` |
+| Adding signals | `add_signal_group(exp, name, fs, files, channels, dtype)` (new acquisition group made of .bin files written by the plugin: .bak copy of the .exp, hypnograms extended), `create_recording(exp, name, fs, files, channels, dtype)` (NEW .exp made of such files; an existing .exp is refused), `exp_problems(exp)` (can signals be added?), `free_group_name(name, taken)` |
 | Channels | `channel_key(channel)`, `base_channel_names(channel)`, `acquisition_range(channel)`, `parse_unit(unit)`, `filter_sos(p, fs)`, `frequency_bands()`, `new_lane(ctx, spec, after, name)` |
 | GUI | `css(style)`, `ink(colour)` (adapted to the light / dark theme), `axis_colors()` (X, Y, Z colours used everywhere in SnooPy: red, green, blue), `colormap(name)` |
 
@@ -381,10 +388,10 @@ way works.
 
 - A plugin that fails (error at import, in `activate`, API version too recent) is **isolated**:
   its declarations are removed, SnooPy starts normally, the full error is in
-  **Tools ▸ Plugins…**.
+  **Tools ▸ Manage plugins…**.
 - An error in an action shows a message with the details (traceback); SnooPy carries on.
 - `print()` shows in the console when SnooPy is run from Python (`python -m snoopy`).
-- Enabling / disabling a plugin (Tools ▸ Plugins) takes effect at the next start.
+- Enabling / disabling a plugin (Tools ▸ Manage plugins) takes effect at the next start.
 
 ---
 
@@ -393,7 +400,7 @@ way works.
 ### Where plugins live
 
 - **In SnooPy** (`snoopy/plugins/`, list `BUILTIN`, included in `SnooPy.exe`): plugins useful to
-  everyone. Some are "core" (automatic and unsupervised scoring, micro-arousals, Phynitty import,
+  everyone. Some are "core" (automatic scoring, micro-arousals, Phynitty import,
   GPS, state spectra, video generation): they reuse the internal computation chain and stay in
   SnooPy.
 - **In the plugin repository** (https://github.com/palibourel0/snoopy.plugin): plugins in
@@ -420,13 +427,13 @@ the neighbouring folder `../SnooPy` (or in the folder given by the `SNOOPY_SRC` 
 
 ### Distributing
 
-- **Tools ▸ Plugins… ▸ Install a plugin (.zip)…**: a `.zip` of a plugin (its folder or its `.py`
+- **Tools ▸ Manage plugins… ▸ Install a plugin (.zip)…**: a `.zip` of a plugin (its folder or its `.py`
   file) or the archive of a whole repository (GitHub ▸ Code ▸ Download ZIP: pick the plugin, or
   all). They are copied into `%APPDATA%\SnooPy\plugins\`; a version already installed is kept in
   `%APPDATA%\SnooPy\plugins_backup\`. Takes effect at the next start, including with `SnooPy.exe`.
 - **Updating**: install the `.zip` of the new version (the old one is set aside, no need to
   uninstall it first).
-- **Tools ▸ Plugins… ▸ Uninstall**: removes the selected plugin (installed in
+- **Tools ▸ Manage plugins… ▸ Uninstall**: removes the selected plugin (installed in
   `%APPDATA%\SnooPy\plugins\` only); it is moved to `plugins_backup\<name>_<date>_uninstalled`
   (recoverable). Takes effect at the next start. To only disable it: untick "Enabled".
 - By hand: unzip into `%APPDATA%\SnooPy\plugins\`.

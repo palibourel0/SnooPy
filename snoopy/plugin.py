@@ -31,19 +31,26 @@ API_VERSION = 1
 
 class Menu:
     """Emplacements où un plugin peut ajouter une action (voir docs/PLUGINS.md, § Niveaux)."""
-    FILE_IMPORT = "file.import"          # Fichier : créer / convertir un enregistrement
+    FILE_IMPORT = "file.import"          # Fichier ▸ Importer des signaux : CRÉER un enregistrement (.exp)
+    FILE_ADD = "file.add"                # Fichier ▸ Importer des signaux : AJOUTER des données à un .exp
     SIGNALS = "signals"                  # Signaux : traitement des voies sélectionnées
     TRACK_IMPORT = "scoring.import"      # Scorage ▸ Importer : hypnogrammes, événements
     TRACK_EXPORT = "scoring.export"      # Scorage ▸ Exporter
     ANALYSIS = "analysis"                # Analyse : quantification, spectres, statistiques
     TOOLS = "tools"                      # Outils : détection, scorage automatique, calibration…
-    ALL = (FILE_IMPORT, SIGNALS, TRACK_IMPORT, TRACK_EXPORT, ANALYSIS, TOOLS)
+    ALL = (FILE_IMPORT, FILE_ADD, SIGNALS, TRACK_IMPORT, TRACK_EXPORT, ANALYSIS, TOOLS)
 
 
-# Types de plugin (Outils ▸ Plugins, colonne Type et filtre), déduits de ce qu'il enregistre
+# Types de plugin (Outils ▸ Gérer les plugins, colonne Type et filtre), déduits de ce qu'il enregistre
 KINDS = ("import", "export", "process", "analysis", "tool", "menu", "panel", "reader")
-KIND_OF_MENU = {Menu.FILE_IMPORT: "import", Menu.TRACK_IMPORT: "import", Menu.TRACK_EXPORT: "export",
+KIND_OF_MENU = {Menu.FILE_IMPORT: "import", Menu.FILE_ADD: "import", Menu.TRACK_IMPORT: "import", Menu.TRACK_EXPORT: "export",
                 Menu.SIGNALS: "process", Menu.ANALYSIS: "analysis", Menu.TOOLS: "tool"}
+
+
+# Parties du menu Outils pour les plugins fournis (Plugin.category), dans l'ordre ; inconnue : « other »
+CATEGORIES = {"scoring": "Scorage du sommeil", "detection": "Détection d'événements",
+              "sensors": "Capteurs de mouvement (IMU)", "video": "Vidéo et synchronisation",
+              "other": "Autres"}
 
 
 # Conditions d'activation d'une action (paramètre `needs`)
@@ -65,6 +72,7 @@ class Plugin:
     description: str = ""
     api: int = 1                 # version de l'API pour laquelle le plugin est écrit
     requires: tuple = ()         # id des plugins nécessaires (sinon celui-ci n'est pas activé)
+    category: str = "other"      # plugin fourni : partie du menu Outils (CATEGORIES)
     # traductions de ses libellés : {"en": {"Mon outil…": "My tool…"}, "fr": {...}}
     translations: dict = {}
 
@@ -193,6 +201,8 @@ class PluginAPI:
             raise ValueError(f"menu inconnu : {menu!r} (voir snoopy.plugin.Menu)")
         if needs not in NEEDS:
             raise ValueError(f"needs inconnu : {needs!r} ({', '.join(map(str, NEEDS))})")
+        if menu == Menu.FILE_IMPORT and self._plugin.id == "tdr":
+            menu = Menu.FILE_ADD             # plugin externe écrit avant FILE_ADD : ajoute à un .exp
         a = Action(self._plugin.id, menu, label, callback, needs, shortcut, tooltip)
         self._reg.actions.append(a)
         self._reg.kind(KIND_OF_MENU[menu])
@@ -465,6 +475,14 @@ def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype
     return _a(exp_path, name, fs, files, channels, dtype)
 
 
+def create_recording(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32") -> str:
+    """Crée un NOUVEL enregistrement .exp avec un premier groupe fait de .bin que le plugin a écrits
+    (files, channels, dtype : comme add_signal_group). Refuse un .exp existant (FileExistsError).
+    Renvoie son chemin, à ouvrir avec app.open_recording()."""
+    from .io.expedit import create_recording as _c
+    return _c(exp_path, name, fs, files, channels, dtype)
+
+
 # ---------------------------------------------------------------- pistes de scorage
 def unique_track_name(rec, name: str) -> str:
     """`name`, ou « name 2 », « name 3 »… s'il est déjà pris par une piste de `rec`."""
@@ -574,6 +592,6 @@ def __getattr__(name):
 
 __all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "tr", "css", "ink", "axis_colors", "colormap",
            "stage_states", "wall_seconds", "fmt_clock", "fmt_duration", "parse_unit", "open_recording",
-           "recording_dir", "unique_path", "write_xlsx", "markdown_pdf", "exp_problems", "free_group_name", "add_signal_group", "unique_track_name", "new_event_track",
+           "recording_dir", "unique_path", "write_xlsx", "markdown_pdf", "exp_problems", "free_group_name", "add_signal_group", "create_recording", "unique_track_name", "new_event_track",
            "new_marker_track", "new_epoch_track", "save_tracks", "save_states_preset", "channel_key", "new_lane",
            "base_channel_names", "acquisition_range", "filter_sos", "frequency_bands", *_LAZY]

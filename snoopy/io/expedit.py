@@ -136,6 +136,34 @@ def exp_problems(exp_path: str) -> list[str]:
         del rec
 
 
+def create_recording(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32") -> str:
+    """Crée un NOUVEL enregistrement .exp avec un groupe d'acquisition fait de .bin déjà écrits
+    (files, channels, dtype : comme add_signal_group). Un .exp existant n'est jamais remplacé
+    (FileExistsError). Renvoie le chemin du .exp."""
+    from .exp import write_exp
+    path = os.path.abspath(exp_path)
+    if os.path.exists(path):
+        raise FileExistsError(f"{path} : ce fichier existe déjà")
+    if not files:
+        raise ValueError("aucun fichier de signaux")
+    write_exp(path, [_group_dict(name, fs, files, channels, dtype, os.path.dirname(path))],
+              name=os.path.splitext(os.path.basename(path))[0])
+    return path
+
+
+def _group_dict(name, fs, files, channels, dtype, exp_dir) -> dict:
+    """Description (write_exp) d'un groupe fait de .bin entrelacés, sans en-tête."""
+    from .exp import _rel, format_tstart
+    return {
+        "Name": name, "SamplingRate": fs, "AcquisitionType": dtype, "NbChan": len(channels),
+        "Files": [{"FileName": _rel(os.path.abspath(f[0]), exp_dir), "TStart": format_tstart(f[1]),
+                   "Duration": int(f[2]) / fs * 1000}
+                  | ({"TimeFile": _rel(os.path.abspath(f[3]), exp_dir)} if len(f) > 3 and f[3] else {})
+                  for f in sorted(files, key=lambda f: f[1])],
+        "Channels": [{"Name": c, "Unit": u, "Offset": 0, "Gain": 1, "AcquisitionRangeMax": 1, "AdcZero": 0}
+                     for c, u in channels]}
+
+
 def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype: str = "float32"):
     """Ajoute à un .exp un NOUVEAU groupe d'acquisition fait de fichiers .bin déjà écrits.
 
@@ -146,8 +174,7 @@ def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype
     channels : [(nom, unité)] dans l'ordre des colonnes ; dtype : « float32 », « int16 »…
     Le .exp est d'abord copié (.bak), puis réécrit ; en cas d'erreur il est remis en place.
     Renvoie (enregistrement rechargé, chemin de la copie, nb de fichiers d'hypnogramme ajoutés)."""
-    from .exp import (_rel, format_tstart, format_utc_offset, groups_from_recording, load_exp, save_exp,
-                      write_exp)
+    from .exp import format_utc_offset, groups_from_recording, load_exp, save_exp, write_exp
     path = os.path.abspath(exp_path)
     problems = exp_problems(path)
     if problems:
@@ -163,13 +190,7 @@ def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype
         if rec.meta.get("version", 1) < 3:
             save_exp(rec)                               # migration v2 -> v3 (copie .v2.bak, pistes dans Events/)
         groups = groups_from_recording(rec, exp_dir)
-        groups.append({
-            "Name": name, "SamplingRate": fs, "AcquisitionType": dtype, "NbChan": len(channels),
-            "Files": [{"FileName": _rel(f[0], exp_dir), "TStart": format_tstart(f[1]), "Duration": f[2] / fs * 1000}
-                      | ({"TimeFile": _rel(f[3], exp_dir)} if len(f) > 3 and f[3] else {})
-                      for f in sorted(files, key=lambda f: f[1])],
-            "Channels": [{"Name": c, "Unit": u, "Offset": 0, "Gain": 1, "AcquisitionRangeMax": 1, "AdcZero": 0}
-                         for c, u in channels]})
+        groups.append(_group_dict(name, fs, files, channels, dtype, exp_dir))
         write_exp(path, groups, name=rec.meta.get("name", ""), videos=rec.videos, gps=getattr(rec, "gps", []),
                   config_file=rec.meta.get("config_file", ""), utc_offset=format_utc_offset(rec.start),
                   rec_id=rec.meta.get("id", ""))

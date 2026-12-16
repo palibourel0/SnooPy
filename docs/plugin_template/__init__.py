@@ -1,7 +1,7 @@
 """Plugin modèle SnooPy — à copier pour démarrer un nouveau plugin.
 
 Copier ce dossier dans %APPDATA%\\SnooPy\\plugins\\, le renommer (ex. « mon_plugin »),
-changer `id` et `name`, puis relancer SnooPy : le plugin apparaît dans Outils ▸ Plugins.
+changer `id` et `name`, puis relancer SnooPy : le plugin apparaît dans Outils ▸ Gérer les plugins.
 
 Il montre les trois branchements les plus courants (voir docs/PLUGINS.md) :
   1. un TRAITEMENT DE VOIE   (voie dérivée calculée à la volée)  -> menu Signaux

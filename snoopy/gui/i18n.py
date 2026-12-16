@@ -586,6 +586,8 @@ EN = {
     "Défaut de l'unité": "Unit default", "Préfixe par unité": "Prefix per unit",
     "Préfixe d'affichage par défaut de chaque unité. Une voie peut avoir le sien : clic droit ▸ Unité. °C, %, ° … s'affichent sans préfixe ; une voie sans unité, le nombre seul.":
         "Default display prefix of each unit. A channel can have its own: right-click ▸ Unit. °C, %, ° … are shown without prefix; a channel without unit, the bare number.",
+    "Créer un enregistrement (.exp)": "Create a recording (.exp)",
+    "Ajouter des données à un enregistrement": "Add data to a recording",
     "Importer des signaux": "Import signals", "Importer des vidéos…": "Import videos…",
     "Panneaux": "Panels", "Couleur de la sous-grille Y": "Y sub-grid color",
     "Discrète (thème)": "Subtle (theme)", "Noire": "Black", "Blanche": "White",
@@ -1273,7 +1275,7 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Hypnogrammes : exporter aussi les époques non scorées': 'Hypnograms: also export unscored epochs',
     'lignes': 'rows',
     'Choisissez au moins une piste et un fichier.': 'Choose at least one track and a file.',
-    "Une ligne par épisode d'hypnogramme (époques consécutives de même état regroupées), par événement (STATE) et par marqueur (POINT). Colonnes des exports BORIS (Start abs / Stop abs à l'heure de l'enregistrement) : le fichier se relit par Scorage ▸ Importer ▸ Événements BORIS (.csv). Subject = nom de la piste.": 'One row per hypnogram episode (consecutive epochs with the same state merged), per event (STATE) and per marker (POINT). BORIS export columns (Start abs / Stop abs in recording time): the file can be read back with Scoring ▸ Import ▸ BORIS events (.csv). Subject = track name.',
+    "Une ligne par épisode d'hypnogramme (époques consécutives de même état regroupées), par événement (STATE) et par marqueur (POINT). Colonnes des exports BORIS (Start abs / Stop abs à l'heure de l'enregistrement) : le fichier se relit par Scorage ▸ Importer ▸ Événements BORIS (.csv) (plugin boris). Subject = nom de la piste.": 'One row per hypnogram episode (consecutive epochs with the same state merged), per event (STATE) and per marker (POINT). BORIS export columns (Start abs / Stop abs in recording time): the file can be read back with Scoring ▸ Import ▸ BORIS events (.csv) (boris plugin). Subject = track name.',
     'Hauteur des lignes…': 'Row heights…',
     'Hauteur des lignes du navigateur': 'Navigator row heights',
     'bandeau': 'band',
@@ -1650,6 +1652,9 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Normalisation': 'Normalisation',
     "Modèle": "Model",
     # gestionnaire de plugins (Outils > Plugins)
+    "Gérer les plugins…": "Manage plugins…",
+    "Scorage du sommeil": "Sleep scoring", "Détection d'événements": "Event detection",
+    "Capteurs de mouvement (IMU)": "Motion sensors (IMU)", "Vidéo et synchronisation": "Video and synchronisation",
     "Plugins": "Plugins", "Plugins…": "Plugins…", "Plugin": "Plugin", "Actif": "Enabled",
     "Version": "Version", "Identifiant": "Identifier", "Ajoute": "Adds",
     "désactivé": "disabled", "erreur": "error", "incompatible": "incompatible",

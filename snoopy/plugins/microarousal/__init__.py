@@ -12,6 +12,7 @@ from ...plugin import Menu, Plugin
 
 class MicroArousalPlugin(Plugin):
     id = "microarousal"
+    category = "detection"
     name = "Micro-arousal detection"
     version = "1.0"
     author = "SnooPy"

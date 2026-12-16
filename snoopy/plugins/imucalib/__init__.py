@@ -12,6 +12,7 @@ from ...plugin import Menu, Plugin
 
 class ImuCalibPlugin(Plugin):
     id = "imucalib"
+    category = "sensors"
     name = "IMU calibration"
     version = "1.0"
     author = "SnooPy"

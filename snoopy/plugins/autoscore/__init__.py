@@ -24,6 +24,7 @@ def has_sklearn(app, title) -> bool:
 
 class AutoScorePlugin(Plugin):
     id = "autoscore"
+    category = "scoring"
     name = "Automatic scoring"
     version = "1.0"
     author = "SnooPy"
