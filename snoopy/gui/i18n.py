@@ -1837,6 +1837,10 @@ EN.update({
         "Written rate (Hz)",
     "Nouvelle fréquence (Hz)":
         "New rate (Hz)",
+    "Appliquer la même correction aux groupes liés":
+        "Apply the same correction to the linked groups",
+    "Coché : les groupes liés viennent du même enregistreur, leur fréquence est corrigée dans le même rapport. Décoché : seule la fréquence de ce groupe était fausse.":
+        "Ticked: the linked groups come from the same logger, their rate is corrected in the same ratio. Unticked: only the rate of this group was wrong.",
     "Corriger aussi les intervalles entre fichiers":
         "Also correct the intervals between files",
     "Décoché : la fréquence écrite était fausse, mais les heures de début des fichiers sont justes. Coché : l'horloge de l'enregistreur dérivait, les débuts de fichiers sont corrigés dans le même rapport, depuis le premier.":

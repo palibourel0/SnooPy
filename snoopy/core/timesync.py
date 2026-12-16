@@ -577,18 +577,44 @@ def _set_fs(g, fs):
     g.fs = g.fs_nominal / (getattr(g, "scale", 1.0) or 1.0)
 
 
+def linked_rates(rec, rates: dict) -> dict:
+    """`rates` + les groupes liés (même horloge), dans le même rapport. Une fréquence donnée n'est jamais
+    remplacée ; groupe à fichiers de temps ou rapports contradictoires dans le lien : laissé tel quel."""
+    out = dict(rates)
+    for g in rec.groups:
+        if g.name in rates or _timed(g):
+            continue
+        r = [rates[x.name] / getattr(x, "fs_nominal", x.fs) for x in linked_groups(rec, g)
+             if x.name in rates and not _timed(x)]
+        if r and max(r) - min(r) <= 1e-9 * max(r):
+            out[g.name] = float(getattr(g, "fs_nominal", g.fs) * r[0])
+    return out
+
+
+def _pivot(rec, g, rates):
+    """Instant (s) qui ne bouge pas quand les intervalles sont corrigés : le premier début de fichier des
+    groupes liés corrigés dans le même rapport (même horloge), donc commun à eux tous."""
+    def ratio(x):
+        return rates[x.name] / getattr(x, "fs_nominal", x.fs)
+    same = [g] + [x for x in linked_groups(rec, g)
+                  if x.name in rates and not _timed(x) and abs(ratio(x) / ratio(g) - 1.0) < 1e-7]
+    return min((p.start for x in same for p in _positions(rec, key_of("group", x.name))), default=0.0)
+
+
 def _set_rates(rec, rates, gaps):
+    pivots = {g.name: _pivot(rec, g, rates) for g in rec.groups if gaps and rates.get(g.name)}
     for g in rec.groups:
         fs = rates.get(g.name)
         old = getattr(g, "fs_nominal", g.fs)
         if not fs or fs <= 0 or fs == old:
             continue
         pos = sorted(_positions(rec, key_of("group", g.name)), key=lambda p: p.start)
-        if gaps and len(pos) > 1 and not _timed(g):
+        if gaps and pos and not _timed(g):
             # débuts de fichiers dans le même rapport depuis le premier ; décalages (TStart gardé)
             k = (getattr(g, "scale", 1.0) or 1.0) if getattr(g, "scale_gaps", True) else 1.0
-            for p in pos[1:]:
-                p.file.shift = (p.file.shift or 0.0) + (p.start - pos[0].start) * (old / fs - 1.0) / k
+            for p in pos:
+                if p.start > pivots[g.name]:
+                    p.file.shift = (p.file.shift or 0.0) + (p.start - pivots[g.name]) * (old / fs - 1.0) / k
         _set_fs(g, fs)
 
 
@@ -613,14 +639,16 @@ class RateEffect:
     timed: bool = False           # fichier de temps : seule la grille de lecture change
 
 
-def rate_effect(rec, g, fs: float, gaps: bool) -> RateEffect:
+def rate_effect(rec, g, fs: float, gaps: bool, rates: dict | None = None) -> RateEffect:
+    """rates : toutes les fréquences changées ensemble (groupes liés : même instant fixe)."""
     old = getattr(g, "fs_nominal", g.fs)
     out = RateEffect(old, fs, timed=_timed(g))
     pos = sorted(_positions(rec, key_of("group", g.name)), key=lambda p: p.start)
     if out.timed or not pos:
         return out
     r = old / fs
-    new = [(pos[0].start + (p.start - pos[0].start) * r if gaps else p.start, (p.end - p.start) * r) for p in pos]
+    p0 = _pivot(rec, g, rates or {g.name: fs})
+    new = [(p0 + (p.start - p0) * r if gaps else p.start, (p.end - p.start) * r) for p in pos]
 
     def over(x):
         return sum(max(0.0, a + d - b) for (a, d), (b, _d) in zip(x, x[1:]))

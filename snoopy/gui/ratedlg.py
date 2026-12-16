@@ -52,6 +52,10 @@ class RateDialog(QDialog):
                                 "sont justes. Coché : l'horloge de l'enregistreur dérivait, les débuts de fichiers "
                                 "sont corrigés dans le même rapport, depuis le premier."))
         lay.addWidget(self.gaps)
+        self.mates = QCheckBox(tr("Appliquer la même correction aux groupes liés"))
+        self.mates.setToolTip(tr("Coché : les groupes liés viennent du même enregistreur, leur fréquence est corrigée "
+                                 "dans le même rapport. Décoché : seule la fréquence de ce groupe était fausse."))
+        lay.addWidget(self.mates)
         self.effect = QLabel()
         self.effect.setWordWrap(True)
         self.effect.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -65,6 +69,7 @@ class RateDialog(QDialog):
         lay.addWidget(bb)
         self.table.itemChanged.connect(lambda *_: self._update())
         self.gaps.toggled.connect(lambda *_: self._update())
+        self.mates.toggled.connect(lambda *_: self._update())
         self.resize(720, 460)
         self._update()
 
@@ -84,11 +89,13 @@ class RateDialog(QDialog):
         return out, bad
 
     def rates(self) -> dict:
-        return self._read()[0]
+        """Fréquences à changer, groupes liés compris si la case est cochée."""
+        out = self._read()[0]
+        return TS.linked_rates(self.rec, out) if self.mates.isChecked() else out
 
     def _effects(self):
-        rates, _bad = self._read()
-        return [(g, TS.rate_effect(self.rec, g, rates[g.name], self.gaps.isChecked()))
+        rates = self.rates()
+        return [(g, TS.rate_effect(self.rec, g, rates[g.name], self.gaps.isChecked(), rates))
                 for g in self.rec.groups if g.name in rates]
 
     def lines(self) -> list[str]:
@@ -116,6 +123,7 @@ class RateDialog(QDialog):
 
     def _update(self):
         rates, bad = self._read()
+        self.mates.setEnabled(len(TS.linked_rates(self.rec, rates)) > len(rates))
         self.gaps.setEnabled(any(len(g.segments) > 1 and not e.timed for g, e in self._effects()))
         self.effect.setText(f"⚠ {tr('Fréquence invalide')} : {', '.join(bad)}" if bad else "\n".join(self.lines()))
         self.b_ok.setEnabled(bool(rates) and not bad)
