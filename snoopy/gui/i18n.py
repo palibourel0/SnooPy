@@ -1279,7 +1279,6 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Puissance calculée par': 'Power computed with',
     'aperçu': 'preview',
     'Développement': 'Development',
-    'Outil de programmation : Claude Opus 5.5 (Anthropic).': 'Programming tool: Claude Opus 5.5 (Anthropic).',
     'Pistes': 'Tracks',
     "États de la piste": 'States of the track',
     "Types d'événements de la piste": 'Event types of track',
