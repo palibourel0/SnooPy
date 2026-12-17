@@ -33,6 +33,7 @@ EN = {
     "Enregistrer l'affichage": "Save view",
     "Quitter": "Quit",
     "Vue": "View",
+    "Groupe entier": "Whole group", "Fichier par fichier": "File by file",
     "Réglages…": "Settings…",
     "Réinitialiser la disposition": "Reset layout",
     "Glisser un fichier .exp / .edf ici, ou Ctrl+O": "Drop a .exp / .edf file here, or Ctrl+O",
@@ -440,9 +441,9 @@ EN = {
         "Existing camera (files are added to it) or name of a new camera",
     "Ajouter des fichiers…": "Add files…", "Même fréquence pour tous": "Same frame rate for all",
     "Appliquer à tous": "Apply to all", "Fichier": "File", "Début": "Start", "Début d'après": "Start from",
-    "Images/s": "Frames/s", "Durée": "Duration", "État": "Status",
-    "Début : fichier timer (_Timers.txt) s'il existe, sinon la date du nom de fichier. Avec un fichier timer, le début et la cadence sont fixés par le timer. Rien n'est copié : le .exp mémorise le chemin. Recaler ensuite : Signals > Synchronisation.":
-        "Start: timer file (_Timers.txt) if any, otherwise the date in the file name. With a timer file, start and rate are set by the timer. Nothing is copied: the .exp keeps the path. Resync afterwards: Signals > Synchronisation.",
+    "Images/s": "Frames/s", "Durée": "Duration", "Statut": "Status",
+    "Début : fichier timer (_Timers.txt) s'il existe, sinon la date du nom de fichier. Avec un fichier timer, le début et la cadence sont fixés par le timer. Rien n'est copié : le .exp mémorise le chemin. Recaler ensuite : Outils > Synchronisation.":
+        "Start: timer file (_Timers.txt) if any, otherwise the date in the file name. With a timer file, start and rate are set by the timer. Nothing is copied: the .exp keeps the path. Resync afterwards: Tools > Synchronisation.",
     "Ajouter à l'enregistrement": "Add to the recording", "Fréquence du fichier vidéo": "Video file frame rate",
     "hors de l'enregistrement": "outside the recording", "étirée": "stretched",
     "Vidéos (*.avi *.mp4 *.mkv *.mov *.m4v *.wmv *.mpg *.mpeg *.h264);;Tous (*.*)":
@@ -456,7 +457,7 @@ EN = {
     "Touche déjà utilisée par une piste armée": "Key already used by an armed track", "En cours": "Open",
     "même touche pour fermer, Échap pour annuler": "same key to close, Esc to cancel", "impossible : fichier timer (décalage seul)": "not possible: timer file (shift only)", "Synchro : marquer cette image": "Sync: mark this frame",
     "Paire": "Pair", "en retard de": "late by", "en avance de": "early by",
-    "Signals > Synchronisation… pour recaler": "Signals > Synchronisation… to resync",
+    "Outils > Synchronisation… pour recaler": "Tools > Synchronisation… to resync",
     "marquez maintenant": "now mark",
     "l'instant correspondant sur une voie (clic droit > Synchro : marquer ici)":
         "the matching instant on a channel (right-click > Sync: mark here)",
@@ -524,6 +525,7 @@ EN = {
     "Correction d'horloge : avance (+) ou recule (−) toutes les heures de l'enregistrement (données, scorage, vidéos).":
         "Clock correction: moves all recording times (data, scoring, videos) forward (+) or back (−).",
     "Nouveau début": "New start", "Inchangé": "Unchanged", "Groupes d'acquisition": "Acquisition groups",
+    "Fréquences (Hz)": "Frequency (Hz)",
     "Fréquence (Hz)": "Sampling rate (Hz)", "Type": "Type", "Fichiers": "Files", "Colonne": "Column", "Unité": "Unit",
     "Voies du groupe": "Channels of group", "Pistes de scorage": "Scoring tracks", "Configuration": "Configuration",
     "OK réécrit le .exp (un ancien .exp v1 est enregistré en v2) et rouvre l'enregistrement. Les fichiers de données ne sont jamais modifiés.":

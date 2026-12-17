@@ -20,7 +20,7 @@ from .i18n import tr
 from .theme import css
 
 VIDEO_FILTER = "Vidéos (*.avi *.mp4 *.mkv *.mov *.m4v *.wmv *.mpg *.mpeg *.h264);;Tous (*.*)"
-COLS = ("Fichier", "Début", "Début d'après", "Images/s", "Durée", "État", "Groupe vidéo")
+COLS = ("Fichier", "Début", "Début d'après", "Images/s", "Durée", "Statut", "Groupe vidéo")
 C_GROUP = 6
 
 
@@ -95,7 +95,7 @@ class AddVideosDialog(QDialog):
             self.table.setColumnWidth(c, wpx)
         hint = QLabel(tr("Début : fichier timer (_Timers.txt) s'il existe, sinon la date du nom de fichier. "
                          "Avec un fichier timer, le début et la cadence sont fixés par le timer. Rien n'est "
-                         "copié : le .exp mémorise le chemin. Recaler ensuite : Signals > Synchronisation."))
+                         "copié : le .exp mémorise le chemin. Recaler ensuite : Outils > Synchronisation."))
         hint.setWordWrap(True)
         hint.setStyleSheet(css("color:#565f89;"))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)

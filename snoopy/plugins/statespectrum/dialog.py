@@ -644,7 +644,7 @@ class StateSpectrumDialog(QDialog):
             p = self.glw.addPlot(row=i // cols, col=i % cols, title=title)
             p.showGrid(x=True, y=True, alpha=0.15)
             p.setLogMode(x=self.logx.isChecked(), y=ys == "log")
-            p.setLabel("bottom", tr("Fréquence (Hz)"))
+            p.setLabel("bottom", tr("Fréquences (Hz)"))
             unit_ch = pk if self.by.currentData() == "channel" else next(iter(self.shown_ch), res.channels[0])
             p.setLabel("left", self._ylabel(unit_ch, "psd"))
             for ch, code, col, style, _lab in series(pk):

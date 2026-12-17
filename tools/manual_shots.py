@@ -1,8 +1,8 @@
 """Screenshots of the manual (docs/manual/img/*.png), taken off-screen on a real
-recording. Nothing is saved into the data files: view not saved, dialogs captured on opening
+recording, or on a simulated one (--demo: made by tools/manual_demo.py in a temporary folder). Nothing is saved into the data files: view not saved, dialogs captured on opening
 then cancelled, file selectors short-circuited.
 
-Usage: python tools/manual_shots.py <recording.exp> [output folder] [--lang fr|en]
+Usage: python tools/manual_shots.py <recording.exp>|--demo [output folder] [--lang fr|en]
   --lang en: English interface, images in docs/manual/img_en (English manual).
 Run again after an interface change, then: python tools/build_manual.py"""
 import os
@@ -17,8 +17,21 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 sys.stdout.reconfigure(encoding="utf-8")
 
+if "--demo" in sys.argv:                    # default settings, default plugins: nothing of this computer in the images
+    import tempfile
+
+    from PySide6 import QtCore
+    _tmp = tempfile.mkdtemp()
+    os.environ["APPDATA"] = _tmp
+
+    class _Settings(QtCore.QSettings):
+        def __init__(self, *_a):
+            super().__init__(os.path.join(_tmp, "settings.ini"), QtCore.QSettings.IniFormat)
+
+    QtCore.QSettings = _Settings
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QAction  # noqa: E402
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QLineEdit, QMessageBox, QPushButton  # noqa: E402
 
 from snoopy.gui import i18n  # noqa: E402
 
@@ -30,7 +43,15 @@ FR_OF = {v: k for k, v in i18n.EN.items()} if LANG == "en" else {}
 from snoopy.gui import livedlg, theme  # noqa: E402
 from snoopy.gui.mainwindow import MainWindow  # noqa: E402
 
-exp = args[1]
+demo = None
+if "--demo" in args:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import manual_demo
+    args[args.index("--demo")] = ""
+    args = args[:1] + [""] + [a for a in args[1:] if a]
+    demo = manual_demo.make(os.path.join(_tmp, "Rat1"))
+exp = demo["exp"] if demo else args[1]
+DEMO_DIR = os.path.dirname(exp)
 out = args[2] if len(args) > 2 else os.path.join(ROOT, "docs", "manual", "img" if LANG == "fr" else "img_en")
 os.makedirs(out, exist_ok=True)
 app = QApplication([])
@@ -67,6 +88,21 @@ def pump(n=20, sleep=0.0):
 
 def save(widget, name):
     pump(30, 0.01)
+    app.sendPostedEvents(None, 52)          # DeferredDelete: widgets replaced in a table
+    pump(5)
+    if demo:                                # no path of this computer in the images
+        for lab in widget.findChildren(QLabel) + widget.findChildren(QLineEdit):
+            if DEMO_DIR in lab.text():
+                lab.setText(lab.text().replace(DEMO_DIR, "D:\\Data\\Rat1"))
+        if name in ("statespectra", "imucalib"):           # with a result
+            for bt in widget.findChildren(QPushButton):
+                if bt.text() == tr("Calculer"):
+                    bt.click()
+                    pump(400, 0.02)
+                    break
+            if name == "imucalib":                         # magnetometer: turned in many directions
+                widget.show_sensor.setCurrentIndex(widget.show_sensor.count() - 1)
+                pump(20, 0.02)
     widget.grab().save(os.path.join(out, name + ".png"))
     done.append(name)
     print("  ", name)
@@ -104,6 +140,8 @@ w.save_view = lambda: None                  # ne pas toucher à la session de l'
 w.open_file(exp)
 pump(60, 0.02)
 w._reset_layout()                           # disposition par défaut (pas celle de l'utilisateur)
+if "VideoPanel" in w.docks:
+    w.resizeDocks([w.docks["VideoPanel"]], [560], Qt.Horizontal)
 for n in ("EventListPanel", "GpsPanel"):
     if n in w.docks:
         w.docks[n].hide()
@@ -199,8 +237,7 @@ for text, name in (("Importer (Phynitty", "import_phynitty"),
                    ("Informations sur l'enregistrement", "recinfo"),
                    ("Importer des vidéos", "videos"),
                    ("Options", "options"),
-                   ("Plugins", "plugins"),
-                   ("Synchronisation", "sync"),
+                   ("Gérer les plugins", "plugins"),
                    ("Gestionnaire de groupes", "groups"),
                    ("Gestionnaire des pistes", "tracks"),
                    ("Définitions des événements", "eventdefs"),
@@ -209,11 +246,47 @@ for text, name in (("Importer (Phynitty", "import_phynitty"),
                    ("Détection d'artefacts", "artefacts"),
                    ("Scorage automatique", "autoscore"),
                    ("Détection des micro-éveils", "microarousal"),
+                   ("Détection de l'activité", "activity"),
                    ("Calibration IMU", "imucalib"),
                    ("Orientation 3D (IMU)", "imu3d"),
                    ("Comparer des scorages", "scorecompare"),
                    ("À propos", "about")):
     shot_action(text, name)
+
+print("links, synchronisation")
+from snoopy.core import timesync as TS  # noqa: E402
+
+w.open_links()
+w._link_dlg.resize(1000, 400)
+save(w._link_dlg, "links")
+w._link_dlg.close()
+if rec.videos and rec.videos[0].files:      # marks of a camera that is late and drifts (nothing is applied)
+    cam, grp = TS.key_of("camera", rec.videos[0].name), TS.key_of("group", rec.groups[0].name)
+    for f, dt in zip(rec.videos[0].files[:2], (4.8, 5.6)):
+        for a in (20, 100):
+            ctx.sync.add_at(cam, f.start + a)
+            ctx.sync.add_at(grp, f.start + a + dt + 0.04 * (a == 100))
+    w.open_sync()
+    d = w._sync_dlg
+    i = d.ref.findData(grp)
+    if i >= 0:
+        d.ref.setCurrentIndex(i)
+    d._set(cam, "drift", True)
+    d._refresh()
+    d.resize(1150, 900)
+    save(d, "sync")
+    d.close()
+    ctx.sync.clear()
+if demo:
+    from snoopy.plugin import PluginAPI  # noqa: E402
+    from snoopy.plugins.csvsignals import CsvSignalsPlugin  # noqa: E402
+    from snoopy.plugins.csvsignals.dialog import CsvImportDialog  # noqa: E402
+    from snoopy.plugins.gps.dialog import GpsImportDialog  # noqa: E402
+    d = CsvImportDialog(PluginAPI(w.plugins, CsvSignalsPlugin()), demo["csv"], w)
+    d.show()
+    save(d, "csv_import")
+    d.close()
+    shot_call(lambda: GpsImportDialog(demo["gps"], rec, w).exec(), "gps_import")
 
 print("quantification (computed)")
 try:
@@ -227,7 +300,7 @@ try:
     tabs = q.findChildren(__import__("PySide6.QtWidgets", fromlist=["QTabWidget"]).QTabWidget)
     for tw in tabs:
         for i in range(tw.count()):
-            if tw.tabText(i).replace("&", "") == tr("Hypnogrammes"):
+            if tw.tabText(i).replace("&", "") == tr("États"):
                 tw.setCurrentIndex(i)
                 save(q, "quantif_hypnos")
     q.close()

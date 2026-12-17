@@ -1,10 +1,8 @@
 # SnooPy — User manual
 
-*Version 0.9.7. This manual follows the code: it is updated with every change of
-functionality (see "Updating this manual" at the end). The screenshots are taken on a real
-recording (elephant seal, 26ses04: EEG, EMG, ECG, accelerometer, magnetometer, gyroscope,
-video) with the interface in English. The French manual (`MANUAL.md`) is the reference
-text.*
+*Version 0.10.0. The screenshots are taken on a simulated recording (rat "Rat1": EEG, EMG, ECG,
+accelerometer, magnetometer, two cameras, GPS). What changed since 0.9.8: § 15. The French manual
+(`MANUAL.md`) is the reference text.*
 
 SnooPy is used to **view**, **score** and **analyse** long recordings (several days) of
 electrophysiology and sensors (EEG, EMG, accelerometer, temperature, GPS…) together with
@@ -29,26 +27,29 @@ SnooPy.exe before rebuilding**, otherwise its files are locked and the build sto
 
 **Former name.** SnooPy used to be called PySleep. At the first start, its settings (recent
 files, layouts, workspaces, tool options) are taken over; existing files (`.pysleep`,
-`Events/`, automatic scoring models) open unchanged.
+`Events/`) still open. Automatic scoring models trained with older measures must be trained
+again (§ 10.4).
 
 ## 2. Files
 
 | File | Content | Written by |
 |---|---|---|
-| `*.bin` + `*.cfg` | raw logger data (Phynitty) | the logger — **never modified** |
+| `*.bin` (+ `.cfg`) | the signals | the logger, or SnooPy when it converts a CSV; afterwards **never modified** |
 | videos (`.avi`, `.mp4`…) + `_Timers.txt` | frames and time stamps | the camera — **never modified** |
-| `<name>.exp` | description of the recording: acquisition groups, channels, videos, time zone, resynchronisations | import, adding .bin files, Recording info, Synchronisation |
-| `<name>.exp.before_append_<date>.bak` | copy of the `.exp` made before adding `.bin` files to it | File ▸ Add .bin files to an .exp |
-| `*.pscalib` | an IMU calibration (accelerometer, magnetometer, gyroscope) and, if set, the reference position of the logger; reusable | Tools ▸ IMU calibration |
-| `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | the scoring: one track per file, with its states (`*.density.tsv`: hypnodensity of an automatic scoring) | Ctrl+S, automatic save, automatic scoring tools |
+| `<name>.exp` | description of the recording: acquisition groups, channels, videos, GPS tracks, time zone, resyncs, links between sources | imports, Recording info, Synchronisation, Links |
+| `<name>.exp.before_append_<date>.bak`, `….before_remove_<date>.bak` | copy of the `.exp` made before adding or removing signals | adding / removing signals |
+| `Events/*.epochs.tsv` | a state track: **one row per bout** (start, end, state) | Ctrl+S, automatic save, tools |
+| `Events/*.density.tsv` | the hypnodensity of a track (probability of each state) | automatic scoring |
+| `Events/*.events.tsv`, `*.markers.tsv` | an event track, a marker track | Ctrl+S, automatic save, tools |
+| `GPS/*.gps.tsv` | a GPS track (UTC times, longitude, latitude, other columns) | GPS ▸ Import GPS track |
+| `<name>.pysleep` | the analysis: order and settings of the channels, preprocessing, display groups, navigator rows, synchronisation markers and history, plugin settings | automatic |
 | `<name>_autoscored.exp` | a recording scored automatically in a new file (same data) | Tools ▸ Automatic scoring |
-| `<name>.pysleep` | the analysis: order and settings of the channels, preprocessing, display groups, navigator rows, synchronisation markers and history, plugin settings (3D orientation…) | automatic |
+| `*.pscalib` | an IMU calibration and, if set, the reference position of the logger; reusable | Tools ▸ IMU calibration |
 
-Data are **never copied or moved**: the `.exp` stores their path. Every **export**
-(state definitions, layouts, track CSV, state spectra, quantification, artefacts,
-generated videos) suggests **the folder of the open `.exp`** by default. The `Events/`
-folder and the `.pysleep` file sit next to the `.exp` and travel with it. The window
-layout and the position in the recording are specific to each computer
+The original data are **never moved or modified**: the `.exp` stores their path. The `.tsv`
+files are text (columns separated by tabs): they open in Excel, R or Python, and each one holds
+its states and its time origin. Every **export** suggests **the folder of the open `.exp`** by
+default. The window layout and the position in the recording are specific to each computer
 (`%LOCALAPPDATA%\PySleep\views`). File formats in detail: [FORMAT.md](FORMAT.md).
 
 ### Recommended folders
@@ -73,6 +74,15 @@ name) already exists next to the `.exp`, it keeps using it. If everything is in 
 `.exp`, the paths are relative: the whole folder can be moved or copied to another computer. After
 moving or renaming a signal or video folder yourself, correct its path (`FileDir`) in the `.exp`.
 
+### Old .H and _density.bin files
+
+Up to 0.9.8, states were stored in binary `.H` files (and `_density.bin` for the hypnodensity).
+An old recording opens normally; the first time the scoring is saved, the track is written in
+the new format. The `.H` files are not modified, and the old `.epochs.tsv` is kept as `.v1.bak`.
+
+**An older version of SnooPy cannot read the new files**: update all computers at the same
+time. For the old MATLAB software, the `.H` export still exists (§ 7.9).
+
 ## 3. The main window
 
 ![Main window: channels on the left, signals in the centre, video and scoring on the right, navigator at the bottom](manual/img_en/main.png)
@@ -82,7 +92,7 @@ moving or renaming a signal or video folder yourself, correct its path (`FileDir
   **Go to** field (`hh:mm[:ss]` or a date).
 - **Channels** (left): scoring tracks and list of channels.
 - **Signals** (centre): the stacked channels; above them, the **band** (one row per
-  hypnogram, event track or marker track shown as a band, in the order of the track
+  state, event or marker track shown as a band, in the order of the track
   list, **with its name on the left**, elided in the middle when too long); the current
   epoch framed in orange; the scale of each channel on the right (its limits at the exact
   edges of the lane).
@@ -101,15 +111,23 @@ is stored with the view.
 ## 4. Opening or importing a recording
 
 ### 4.1 Open
-**File ▸ Open…** (Ctrl+O): a `.exp` (v2) or a `.edf`. **File ▸ Recent** reopens the last
+**File ▸ Open…** (Ctrl+O): a `.exp` or a `.edf`. **File ▸ Recent** reopens the last
 files. When a file is reopened, SnooPy restores the view, the channel settings, the
 display groups and the scoring tracks.
 
 **File ▸ Close recording** (Ctrl+W): offers to save modified scoring, stores the view,
 then leaves an empty window (as at start).
 
+The **File ▸ Import signals** menu has two parts:
+
+| Create a recording | Add data to a recording |
+|---|---|
+| *Import (Phynitty: .bin + .cfg)…* (§ 4.2) | *Add .bin files to an .exp…* (§ 4.2) |
+| *CSV file → new recording (.exp)…* (§ 4.3) | *Time-stamped CSV file (new group)…* (§ 4.3) |
+|  | *Add TDR data…* (`tdr` plugin, § 12) |
+
 ### 4.2 Import Phynitty data (.bin + .cfg)
-**File ▸ Import signals ▸ Import (Phynitty: .bin + .cfg)…** (Ctrl+I) creates a v2 `.exp`:
+**File ▸ Import signals ▸ Import (Phynitty: .bin + .cfg)…** (Ctrl+I) creates a `.exp`:
 
 ![Phynitty import](manual/img_en/import_phynitty.png)
 
@@ -119,7 +137,7 @@ then leaves an empty window (as at start).
    suggested from the name (`cam1` → `Cam1`) and can be edited in the list; the
    *default group* is used when the name says nothing.
 3. **v2 .exp file created**: suggested at the common root of the files. Options: create an
-   empty hypnogram (epoch length), open after import.
+   empty state track (epoch length), open after import.
 
 The import **always creates a `.exp`**: it adds nothing to the open recording. The
 suggested name depends on the data (`<prefix>_<start date>.exp`): other `.bin` files give
@@ -156,26 +174,73 @@ loggers can then be corrected by **shifting** the group (navigator: unlock it, t
 its row, § 9).
 
 The `.bin` files are never copied, moved or modified. The `.exp` is rewritten after a
-copy `<name>.exp.before_append_<date>.bak`. **Hypnograms** are extended over the new
+copy `<name>.exp.before_append_<date>.bak`. **State tracks** are extended over the new
 files (unscored epochs); the scoring already done stays at the same time. The open
 recording is saved first (scoring, view), then reopened. If the new files start before
-the recording, its start is moved earlier (reported).
+the recording, its start is moved earlier (reported); events and states keep their clock time.
 
-### 4.3 Convert an old .exp (SlipAnalysis v1)
+#### Removing a file or a group
+In the **navigator**, unlock the group (right-click on its row ▸ *Unlock to resync*), then
+right-click ▸ **Remove the file** (the one under the mouse) or **Remove the group**. The `.exp`
+no longer lists them; the `.bin` files stay on disk. The scoring is saved first and keeps its
+times; a copy `<name>.exp.before_remove_<date>.bak` is kept. At least one file must remain.
+
+### 4.3 Import a CSV file (sensor, collar, eye tracking…)
+Any text file with one measurement per line can become signals:
+
+- **CSV file → new recording (.exp)…** creates a `.exp` from the CSV alone, next to it by
+  default (an existing `.exp` is never replaced);
+- **Time-stamped CSV file (new group)…** adds its columns to the open recording, as a new
+  acquisition group.
+
+![Importing a CSV file](manual/img_en/csv_import.png)
+
+The settings are **guessed** from the start of the file; check them:
+
+| Setting | Role |
+|---|---|
+| *Header lines*, *Delimiter*, *Decimal mark* | how the file is read; the last header line gives the column names |
+| *Time* | **Date and time**; **Time of day, no date**; **Seconds from a start**; **None (fixed rate)** |
+| *Time format* | automatic, chosen or typed: `dd.MM.yyyy HH:mm:ss.zzz`, AP for AM / PM |
+| *Date (first line)* | for a time without date: taken from the file name if it is there, otherwise to check; midnight crossings are recognised |
+| *Time zone of the file's times* | that of the recording, UTC or an offset |
+| *Group sampling rate* | *Estimate* computes it from the timestamps |
+| *New file after a gap of* | a longer interruption starts a new `.bin` |
+| *Value of the empty cells* | empty = no data (NaN); a number = this value in place of "-", "NA"… |
+| *Channels to import* | columns to keep, their name and unit |
+
+The window shows whether the data **overlap the recording**, and whether the timestamps are
+**stable**, of variable rate or irregular, with an advice. Then choose the time base:
+
+- **Resample on a regular grid**: enough when the clock is regular;
+- **Keep the original instants**: the values are unchanged and a time file is written next to
+  them; for a variable or irregular rate.
+
+Tick **Timestamped packets** for a logger that writes the right time only at the start of each
+packet of samples (often to the second): the samples are spread evenly between the packet
+starts, and the real rate is computed over the whole file.
+
+The CSV is **converted once** to `.bin` in `Signals/`; it is neither modified nor linked to the
+recording. A clock offset with the other sources is corrected afterwards: § 9.
+
+### 4.4 Convert an old .exp (SlipAnalysis v1)
 When an old `.exp` is opened (*File ▸ Open…*), SnooPy offers to convert it to the SnooPy
-format. Conversion window: choose what to keep (videos, hypnogram, state list) and
+format. Conversion window: choose what to keep (videos, state track, state list) and
 the name of the new `.exp`, suggested **in the same folder** as the old one
-(`<name>_v2.exp`; a file named only `.exp` takes the name of its folder). The old file is
-not modified.
+(`<name>_v2.exp`; a file named only `.exp` takes the name of its folder). The old `.H` files
+are read and the track is written as `.epochs.tsv`. The old `.exp` and its `.H` files are not
+modified.
 
-### 4.4 Recording info
+### 4.5 Recording info
 **File ▸ Recording info…** (Ctrl+Shift+I): what the `.exp` describes, and what can be
-corrected: time zone / clock, name, names and sampling rates of the groups, names and
-units of the channels. Only the `.exp` is rewritten.
+corrected: name, time zone, clock shift, names of the groups, names and units of the channels.
+Only the `.exp` is rewritten. The *Time base* column tells whether a group has a fixed rate or a
+time file (§ 4.3). The **sampling rate** is only shown: it is corrected in *Tools ▸
+Synchronisation… ▸ Sampling rate…* (§ 9.4).
 
 ![Recording info](manual/img_en/recinfo.png)
 
-### 4.5 Adding or removing videos
+### 4.6 Adding or removing videos
 **File ▸ Import videos…**:
 
 ![Video manager](manual/img_en/videos.png)
@@ -189,11 +254,26 @@ units of the channels. Only the `.exp` is rewritten.
 - **Remove**: removes the selected videos from the recording (the files stay on disk).
 - Nothing is copied. To resynchronise afterwards: see § 9.
 
-### 4.6 GPS
-**GPS ▸ Import GPS track (CSV)…**: choice of the columns (time, latitude, longitude…) and
-of the time zone. Each track then has its submenu: *File time reference…* (UTC offset) and
-*Remove…*. The **GPS** panel shows the position at the cursor time. In the
-**navigator**, one row "⌖ name" per track shows where the file has positions (the bar is
+### 4.7 GPS
+**GPS ▸ Import GPS track…**: choose a CSV, then its columns (date / time, longitude, latitude)
+and the time reference (*Same as the recording* or *UTC + offset*). Times ending with `Z` or
+`+01:00` are recognised as absolute.
+
+![Importing a GPS track](manual/img_en/gps_import.png)
+
+- The CSV is **converted** to a `.gps.tsv` in the `GPS/` folder: UTC times, positions and all the
+  other columns (altitude, speed…). The CSV is neither modified nor read again. A `.gps.tsv` made
+  for another recording is imported directly.
+- Date and time must be in **a single column**, year first (`2024-10-07 15:13:31`). `dd/mm/yyyy`
+  dates and GPX files are not read.
+- An old `.exp` that still lists a GPS CSV: SnooPy reports it on opening; import the CSV again.
+
+Each track has its submenu: *File time reference…* (correct the time zone), *Sync: mark at
+cursor* (§ 9) and *Remove…* (the file stays on disk). The **GPS** panel shows the track and the
+position at the cursor: *Show all*, *Window* (zoom on the displayed part), *Follow* (position in
+the centre), *States* (track coloured by the state track), and the base map (satellite or plan;
+the displayed area is then requested from the map server over the Internet). In the
+**navigator**, one row "⌖ name" per track shows where there are positions (the bar is
 interrupted after 2 min without a position).
 
 ## 5. Navigating
@@ -229,9 +309,9 @@ Prefix per unit* (µV, mV…); a channel can have its own (right-click ▸ *Disp
 
 ### 5.2 The navigator
 
-![Navigator: hypnogram, data files](manual/img_en/panel_navigator.png)
+![Navigator: state tracks, data files](manual/img_en/panel_navigator.png)
 
-The navigator shows the whole recording: at the top each hypnogram (colour band and
+The navigator shows the whole recording: at the top each state track (colour band and
 steps; a **hypnodensity** as stacked probabilities), then the event tracks, the data
 files of each acquisition group (gaps are visible), one row per camera and one row per
 GPS track.
@@ -243,17 +323,21 @@ GPS track.
 - **Height**: drag the edge of the panel; the rows stretch (minimum: the natural height
   of the content).
 - **Height of each row**: right-click ▸ *Row heights…*: one height
-  in px per row (band and steps of each hypnogram, each event / marker track, data files,
+  in px per row (band and steps of each state track, each event / marker track, data files,
   videos), applied live; *Default heights* goes back to 16 px per track. Useful for a
   track whose states overlap (one state per height slice). Stored with the view
   (`.pysleep`).
+- **Order of the rows**: drag the **name** of a row (left column) up or down. Every row moves:
+  tracks, overviews, files, cameras, GPS. Right-click ▸ *Default line order* to go back.
+- **Right-click on the row of a group or a camera**: unlock to resync with the mouse,
+  *Synchronisation…*, *Links between sources…*, *Link to*, remove a file (§ 4.2, § 9).
 - **Right-click ▸ Add row…**: add an overview row (time-frequency of a whole channel, or a
   channel as a curve / as a colour code: temperature, light…); on an overview row:
   *Edit…*, *Move up*, *Move down*, *Remove row*.
 - **Right-click ▸ Show in navigator**: which tracks appear (one box per track: for example
-  the automatic hypnogram, its hypnodensity, or both) and which rows (hypnogram colours and
+  the automatic hypnogram, its hypnodensity, or both) and which rows (state colours and
   steps, files, videos, GPS, Y sub-grid).
-- Unscored parts of the hypnogram are empty: this is normal until that part is scored.
+- Unscored parts of a state track are empty: this is normal until that part is scored.
 
 ## 6. Channels and their display
 
@@ -264,6 +348,8 @@ GPS track.
 - **Check box**: show / hide the channel. *Filter…* field: by name; *All* / *None*.
 - **Drag and drop**: order of the channels (also in the names on the left of the
   traces).
+- **Right-click on a scoring track**: *Display on the signals* (shading, band, or both),
+  *Height in the strip*, properties.
 - **Click**: select; **Ctrl + click**: multiple selection (the combination menu opens when
   Ctrl is released); **Ctrl + A** / **Esc**: all / none.
 - **Double-click** or **F2**: rename; **right-click**: channel menu.
@@ -278,7 +364,8 @@ on a channel (in the traces or the Channels panel) opens their menu:
   (overlaid channel);
 - **Display**: *Range* (display range, original range, auto range), mode (line or
   intensity map; stacked areas for a channel with several traces), **Unit**, **Channel
-  height** (×0.5 to ×6), *Overlay on one axis* (≥ 2 channels), **Colour**;
+  height** (×0.5 to ×6), *Overlay on one axis* (≥ 2 channels), **Colour**.
+  Overlaid X, Y, Z axes always have the same colours: X red, Y green, Z blue;
 - **Display group** (§ 6.3);
 - **Preprocessing chain…**, **Combine** (≥ 2 channels), **Angles / activity (X, Y, Z)**
   (3 channels), **Spectral**, **Rate** (below).
@@ -390,14 +477,21 @@ Scoring is organised in **tracks**, each in its own file in the `Events/` folder
 
 | Type | Content | Example |
 |---|---|---|
-| **Epochs** (hypnogram) | one state per epoch (30 s…) | AW, QW, LV-SWS, HV-SWS, REM |
+| **States** (by epochs) | one state per epoch (30 s…) | hypnogram (AW, QW, SWS, REM), behaviour coded by epochs |
 | **Events** | start–end intervals, optionally on a channel, with comment | movement, artefact, dive |
 | **Markers** | instants | stimulus, landmark |
+
+A **state track** is what the menus used to call a "hypnogram": the word changed because SnooPy
+is also used to score behaviour. The tools specific to sleep (automatic scoring, micro-arousals)
+keep the word hypnogram.
+
+Scoring keeps its **clock time**: adding data that start earlier does not move it. For a track to
+follow a source that is resynced, it must be **linked** to it (§ 9.1).
 
 Each track has its **state list** (code, name, **key**, colour, description, category).
 The **Scoring** panel shows the states of the active track and their percentage:
 
-![Scoring panel: hypnogram states, keys and percentages](manual/img_en/panel_scoring.png)
+![Scoring panel: states of the track, keys and percentages](manual/img_en/panel_scoring.png)
 
 *+ state* / *− state* edit the list; the ▾ menu of the track gives access to its settings.
 The **padlock** of a track (Channels panel) protects it: neither keys nor mouse modify it
@@ -405,14 +499,14 @@ while it is closed (useful for a finished or automatic scoring). The **eye box**
 hides the track in the signals.
 
 ### 7.2 Active tracks
-- **Only one active hypnogram** at a time: the one scored by the keys, whose current epoch
+- **Only one active state track** at a time: the one scored by the keys, whose current epoch
   is framed in orange.
 - In addition, **armed event / marker tracks**: their keys create events at the same
   time.
 - Choose: **Scoring ▸ Active tracks (keyboard)**, or the boxes at the top of the Channels
   panel.
 
-### 7.3 Scoring a hypnogram
+### 7.3 Scoring a state track
 - **Key of a state**: scores the epoch under the cursor, then moves to the next one (the
   cursor is placed in the middle of the epoch). Holding the key scores the following
   epochs continuously.
@@ -424,10 +518,10 @@ hides the track in the signals.
 - **Alt + E**: one-epoch window.
 - You can score **during playback** (Space): the key scores the current epoch.
 - **Ctrl + Z**: undo; **Ctrl + S**: save (see also the automatic save, § 7.10).
-- **Several hypnograms** shown as bands are stacked (one row each, with its name on the
+- **Several state tracks** shown as bands are stacked (one row each, with its name on the
   left): compare, for example, manual and automatic scoring.
 
-**Scoring ▸ Hypnogram editing…**: batch edits of a hypnogram, over the *Whole recording* or
+**Scoring ▸ State track editing…**: batch edits of a track, over the *Whole recording* or
 the *Displayed view*: **Reassign / merge** states (several states into one), **Fill gaps**
 (the stretches of a state, usually unscored, up to a maximum duration take a chosen state),
 **Close episodes** (two episodes of a state separated by at most a gap are joined), **Short
@@ -476,57 +570,54 @@ changed in the data already scored. Nothing is applied before *OK* / *Apply*.
 **Track definition ≠ preset.** The states of a track are saved **in its file** (local to
 the recording). A **preset** is a state list put in the SnooPy library to create other
 tracks on other recordings: it is saved **on purpose** (*Save…* in this window, or the box
-"Also save these states as a definition" when importing). Importing a hypnogram no
+"Also save these states as a definition" when importing). Importing a track no
 longer fills the library. Presets can be exported (`.psstates`) to take them to another
 computer.
 
 ### 7.8 Importing scoring
-**Scoring ▸ Import**:
-- **Hypnogram (.exp)…**: hypnograms of another `.exp` (SlipAnalysis). Option: also save its
-  states as a reusable definition (unchecked by default).
+**Scoring ▸ Import**: a scoring from another software is **converted** to a SnooPy track (`.tsv`
+in `Events/`); the original file is neither modified nor read again.
+
+- **State track (.exp)…**: `.H` hypnograms of an old `.exp` (SlipAnalysis). Option: also save its
+  states as a reusable definition (unticked by default). For a SnooPy `.exp`, use *SnooPy
+  tracks* and choose its files in `Events/`.
 - **Events (.mat)…**: SlipAnalysis events.
 - **YouSleep hypnogram (.json)…**: U-Sleep / YouSleep hypnogram, new track.
-- **SleepWorks / NeuroWorks (hypnogram .csv, events .txt)…**: files paired by their
-  prefix; several days gathered in one hypnogram track and one event track.
-- **SnooPy tracks (hypnograms, events, markers)…**: exported tracks (§ 7.9) or tracks
-  of another recording (`.epochs.tsv`, `.events.tsv`, `.markers.tsv`), placed at the same
-  date and time. A hypnogram becomes a new track of this recording (on its grid,
-  hypnodensity included); the original files are not modified.
+- **SleepWorks / NeuroWorks (hypnogram .csv, events .txt)…**: files paired by their prefix;
+  several days gathered in one state track and one event track.
+- **SnooPy tracks (states, events, markers)…**: exported tracks (§ 7.9) or tracks of another
+  recording (`.epochs.tsv`, `.events.tsv`, `.markers.tsv`), placed at the same date and time. A
+  state track becomes a new track of this recording (on its grid, hypnodensity included).
+
+**With the `boris` plugin** (to install, § 12; shipped with SnooPy up to 0.9.8):
+
 - **BORIS project (.boris)…**: ethogram → states; "State" behaviours → events, "Point" →
-  markers; "time offset" read in the chosen time zone, offset per observation.
-  Observations outside the recording are reported.
-- **BORIS events (.csv)…**: BORIS "aggregated events" export with absolute times; into a
-  new or existing track. **Several files at once** (Ctrl / Shift + click in the file
-  dialog, e.g. one observation per file): they go into **the same tracks**. The states
-  are the union of the behaviours of all files (a behaviour present in a single file also
-  gets its definition; key and description taken from the file that gives them); the
-  *Files* column tells in how many files each appears. A row identical in two files is
-  imported only once; an unreadable file is reported and skipped.
+  markers; "time offset" read in the chosen time zone, offset per observation. Observations
+  outside the recording are reported.
+- **BORIS events (.csv)…**: BORIS "aggregated events" export with absolute times; into a new or
+  existing track. **Several files at once** (Ctrl / Shift + click in the file selector) go into
+  **the same tracks**: the states are the union of the behaviours of all files, and the *Files*
+  column tells in how many files each one appears. A row identical in two files is imported only
+  once; an unreadable file is reported and skipped.
 
 ### 7.9 Exporting scoring
-**Scoring ▸ Export ▸ Export tracks…**: choice of the tracks, then of the **format**:
+**Scoring ▸ Export ▸ Export tracks…**: tick the tracks, then choose the **format**:
 
-**SnooPy tracks** (default): a copy of each checked track, with its states and absolute
-times, in a folder (`Export` next to the `.exp` by default): hypnograms (`.epochs.tsv` +
-`.H`, hypnodensity included), events (`.events.tsv`), markers (`.markers.tsv`). A `.H` is
-named `<track name>_<time of its first epoch>.H`, in the format of the `.bin` files
-(`2026-01-31_14-23-26-544`). Nothing is overwritten. They are read back by *Import ▸ SnooPy tracks*, on this recording or
-another one.
+| Format | Content |
+|---|---|
+| **SnooPy tracks** (default) | one file per track: states (`.epochs.tsv` and `.density.tsv`), events, markers, with their definitions and absolute times; read back with *Import ▸ SnooPy tracks*, here or in another recording |
+| **BORIS CSV** | all tracks in one table, with the columns of the BORIS exports |
+| **CSV, one row per epoch** | state tracks: start, duration, time, code and state of each epoch, unscored ones included; the length of the rows can be chosen (majority state) |
+| **SlipAnalysis (.H)** | state tracks, for the old MATLAB software: one `.H` per `.bin` of the first group, one value per second |
 
-**BORIS CSV**: all checked tracks in **a single CSV file**, with the columns of BORIS
-event exports (*Behavior*, *Behavior type*, *Start (s)*, *Stop (s)*, *Start abs*, *Stop
-abs*…):
+The suggested folder is `Export`, next to the `.exp`. Nothing is overwritten (for the BORIS CSV,
+SnooPy asks before replacing a file).
 
-- **hypnograms**: one row per **episode** (consecutive epochs of the same state grouped),
-  not one row per epoch; *Epochs* column = number of epochs (a fraction if the hypnogram
-  is at one second and changes state within an epoch). Unscored epochs are omitted,
-  unless the box is checked;
-- **events**: one `STATE` row (start, end, comment, channel);
-- **markers**: one `POINT` row (start = stop).
-
-*Subject* = track name, *Observation id* = recording name, *Track type* = hypnogram /
-events / markers. Absolute times are those of the recording: the file can be read back
-with *Import ▸ BORIS events (.csv)*, and opens in Excel or R.
+The **BORIS CSV** has one row per **bout** of the state tracks (consecutive epochs of the same
+state grouped; *Epochs* = number of epochs; unscored ones left out, unless the box is ticked), one
+`STATE` row per event and one `POINT` row per marker. *Subject* = track name, *Observation id* =
+recording name, absolute times in *Start abs* / *Stop abs*. It opens in Excel or R and is read
+back with the `boris` plugin.
 
 ### 7.10 Saving
 **Ctrl + S** (*Scoring ▸ Save scoring*) writes the modified tracks to `Events/`. SnooPy
@@ -534,7 +625,7 @@ asks on closing whether unsaved scoring remains.
 
 **Automatic save** (on by default, *File ▸ Options ▸ Scoring*): the scoring is saved a few
 seconds after the last change (10 s by default) and, during continuous scoring, at least
-every minute. An old `.exp` (v1) is not saved automatically: convert it (§ 4.3).
+every minute. An old `.exp` (v1) is not saved automatically: convert it (§ 4.4).
 
 ## 8. Playback and video
 
@@ -562,41 +653,100 @@ On the image: **wheel** = zoom around the mouse, **drag** = move the zoomed imag
 settings are stored per camera in the `.pysleep` (restored when reopened) and in the
 layouts (*File ▸ Layout*).
 
-## 9. Synchronising sources (signals, videos, GPS)
+## 9. Synchronising and linking the sources
 
-When a source is shifted relative to the others (late video, logger whose clock drifts,
-GPS track…), it is **resynced** from **markers**: the same event seen in several sources
-(a shock visible on the accelerometer and in the video, for example).
+A **source** is an acquisition group, a camera or a GPS track. Two windows of the **Tools** menu
+work together:
 
-1. **Mark the same event in every source** where it is visible:
-   - channel: right-click on the channel ▸ *Sync: mark here* (marks the acquisition group
-     of the channel);
+- **Synchronisation…** corrects the time of a shifted source (late video, drifting clock);
+- **Links between sources…** tells what must **move with** it: other sources and scoring.
+
+Set the links **before** resyncing. Resyncs and links are written in the `.exp` (the link of a
+track, in its file); the original times always stay there and the data files do not change.
+
+### 9.1 Linking sources and scoring
+**Tools ▸ Links between sources…** (also by right-click in the navigator, and from a button of
+the Synchronisation window). The window can stay open while working.
+
+![Links between sources](manual/img_en/links.png)
+
+Three columns of blocks: **signals**, **videos and GPS**, **scoring**. A line joins two linked
+blocks; each linked set has its colour. Scoring linked to nothing is in dashed orange.
+
+- **Link or unlink**: click a block, then another. *Esc* cancels.
+- **Several scoring tracks**: click each one, then the source to follow. Or *Choose tracks*: all,
+  not linked, states, events, markers, or those already following a source.
+- **Link all the scoring**: all the tracks (or only the chosen ones) follow the given source, or
+  none. If some already follow another source, SnooPy asks whether to keep their links.
+
+The navigator menu *Link to (resynced together)* does the same for one source.
+
+### 9.2 What a link does
+
+| Link | Effect when a source is resynced |
+|---|---|
+| **group ↔ group** | same logger, hence **same clock**: both get exactly the same resync. For the IMU, EPHY and AUX groups of one device |
+| **camera or GPS ↔ another source** | the **present relative position is kept**: both get the same correction at the same instant, even if they were already shifted from each other |
+| **scoring track → source** | the track **follows** its source, drift included |
+| no link | the source or the track **does not move** |
+
+- A source can be linked to several others: they form a set. A scoring track follows **only one
+  source** at a time.
+- **Nothing is linked automatically**, except the channels computed from a video (`videosignals`
+  plugin), linked to their camera.
+- Link a track to the source **on which it was scored**: behaviours seen on the video follow the
+  camera; a hypnogram follows the EEG group.
+- An event track follows exactly. A state track is read again on its epoch grid: a change of
+  state may thus shift by a fraction of an epoch; a copy is kept in `Events/Before_resync`.
+
+**Example.** The video is 5 s late. The "Behaviour" track was scored on the video, the hypnogram
+on the EEG. Link "Behaviour" to the camera and the hypnogram to the EEG group, then resync the
+camera: "Behaviour" moves with it, the hypnogram does not move.
+
+### 9.3 Resyncing from markers
+A **sync marker** is the same event seen in several sources (a shock visible on the
+accelerometer and in the video, for example).
+
+1. **Mark the event in each source**:
+   - channel: right-click ▸ *Sync: mark here* (marks its acquisition group);
    - video: right-click in the image ▸ *Sync: mark this frame*;
    - GPS: *GPS* menu ▸ track ▸ *Sync: mark at cursor*;
-   - any source: *Mark at cursor* button of the window.
+   - any source: *Mark at cursor* in the window.
 
-   A source already marked in the current marker starts the next marker (or *New marker*
-   button). Several markers far apart in time allow a drift to be corrected.
-2. **Tools ▸ Synchronisation…** (also by right-click in the navigator): the table of markers
-   (one column per source; double-click on a mark: go to it), then:
-   - **Reference (does not move)**: the source used as the clock;
-   - for every other source: *Resync* (checked or not), **Mode** *Whole group* or *File by
-     file*, **Drift** (offset + drift, clock too fast or too slow: 2 or more markers far
-     apart), **Gaps between files** (with the drift on the whole group: the gaps are
-     corrected too); the *Result* column gives the offset, the drift and the remaining
-     deviation at the markers;
-   - **Also resync linked groups (same logger)**: groups of the same logger, linked by
-     right-click on their row in the navigator ▸ *Link to (resynced together)*, move
-     together.
-3. **Resync** applies. **Undo the last resync** (history of 30 resyncs, kept from one
-   session to the next) and **Back to original ▾** (one source or all) repair a mistake.
+   A source already marked in the current marker starts the next one (or the *New marker*
+   button). Several distant markers allow a drift to be corrected.
+2. **Tools ▸ Synchronisation…**: in the table of markers, double-click a mark to go there.
+   Choose the **Reference (does not move)**, then, for each other source:
+   - *Resync*: ticked or not; **Mode**: *Whole group* or *File by file*;
+   - **Drift**: offset + drift (2 distant markers or more); **Gaps between files**: correct
+     them too (clock running on between the files);
+   - **Also resync linked sources**.
+3. **Check the preview** before applying: the plot shows the correction over the whole source and
+   the gap remaining at each marker. Clicking a point, or unticking its marker, excludes it from
+   the computation. The text also lists the scoring that follows, and warns if a track is not
+   linked.
+4. **Resync** applies. **Undo the last resync** (history of 30, kept from one session to the
+   next) and **Back to original ▾** (one source or all) repair a mistake.
 
 ![Synchronisation](manual/img_en/sync.png)
 
-The **first** acquisition group carries the scoring: it only gets an offset, never a drift
-(it would shift the epochs). Resyncs are written to the `.exp`; the original times always
-stay there, and the data files do not change. Markers are kept in the `.pysleep` and hidden
-when the window is closed.
+Linked groups of one logger are fitted **together**, with the markers of each. The markers are
+kept in the `.pysleep` and hidden when the window is closed.
+
+**With the mouse**: in the navigator, right-click the row ▸ *Unlock to resync*, then drag the
+row; everything that follows it moves on screen too. *Shift the group…* lets you type a value in
+seconds.
+
+### 9.4 Correcting the sampling rate
+**Tools ▸ Synchronisation… ▸ Sampling rate…**: only if the rate written in the `.exp` is
+**wrong** and the true one is known. For a drifting clock, use the markers. The window shows the
+effect and the risks (overlapping files) before changing. Two options, unticked by default:
+
+- *Also correct the intervals between files*: if the start times of the files are wrong too;
+- *Apply the same correction to the linked groups*: same logger, same ratio.
+
+The scoring linked to the group follows. The data files are not modified, and the correction is
+undone in the Synchronisation window.
 
 ## 10. Analysing
 
@@ -611,13 +761,13 @@ when the window is closed.
 - **Time**: lights on (ZT0) / off, bins, limited period.
 - **Episodes and latencies**: minimum episode duration, short episodes, latency from…
 - Tabs: *Parameters* (one point per subject), *Episode duration*, *Dynamics*, *Circadian*
-  (24 h profile + cosinor), *Transitions*, *Hypnograms*, *Table*.
+  (24 h profile + cosinor), *Transitions*, *States*, *Table*.
 - **Export**: "tidy" CSV tables (and wide table, JSON settings) for R / Python / SPSS.
 
-![Hypnograms tab](manual/img_en/quantif_hypnos.png)
+![States tab](manual/img_en/quantif_hypnos.png)
 
 ### 10.2 State spectra
-**Analysis ▸ State spectra…**: mean (or median) power spectrum per state of the hypnogram,
+**Analysis ▸ State spectra…**: mean (or median) power spectrum per state of a state track,
 for each chosen channel (raw, preprocessed, differential…).
 
 ![State spectra](manual/img_en/statespectra.png)
@@ -635,7 +785,7 @@ for each chosen channel (raw, preprocessed, differential…).
 ### 10.3 Artefact detection
 **Tools ▸ Artefact detection…**: 5-s windows rejected on movement (VeDBA of the
 accelerometer), EEG amplitude and correlation between EEG channels, with the same
-thresholds for the whole recording. No hypnogram needed. The result is an event track (one
+thresholds for the whole recording. No scoring needed. The result is an event track (one
 state per rejection reason, on the channel concerned), usable to exclude these windows
 from the spectra; option: CSV with the time of each window.
 
@@ -684,6 +834,9 @@ animals **second by second**.
     the species). The recording's start time must be known;
   - *the first N scored hours*;
   - *everything scored*.
+
+  **Training days** (e.g. `2` or `1, 3-4`; empty = all): day 1 = the date the recording starts,
+  day 2 = the next day… A slot crossing midnight counts for the day it starts.
 
   The scored hours not used for training measure the agreement. *Save model…*
   (`.psmodel`) / *Use a saved model*: score new animals without retraining. Every trained
@@ -928,11 +1081,27 @@ epochs with the convention above (0.809 with the plain majority vote).
 the other or both (eye box of the Channels panel; navigator boxes). *Options ▸ Scoring ▸
 Show hypnodensity*: untick to see the hypnodensity track in plain colours.
 
-### 10.5 Micro-arousal and micro-movement detection
+### 10.5 Detecting activity and micro-arousals
+
+#### Activity (movements)
+**Tools ▸ Activity detection…**: each movement becomes a *Movement* event of a new track
+("Activity" by default), in wake as in sleep, without scoring.
+
+![Activity detection](manual/img_en/activity.png)
+
+- **Movement measure**: VeDBA of the accelerometer (§ 6.2), EMG (10 Hz high-pass, RMS), or both;
+  0.1 s step. Choose the X, Y, Z and EMG channels.
+- **Threshold**: *Fixed threshold* (default: VeDBA 0.05 g) or *Learnt threshold (noise floor +
+  sensitivity)*. Several values create one track each.
+- **Durations**: movements less than 0.3 s apart are merged; minimum duration 1 s. Lower it to
+  keep very brief movements (micro-movements, twitches).
+- *Measure and show the distribution* shows the measure, the threshold and the share of time
+  moving, before *Create the tracks*.
+
+#### Micro-arousals
 **Tools ▸ Micro-arousal detection…**: looks in sleep for **micro-arousals** (brief cortical
-arousals) and **micro-movements** (brief muscle activity or movement), **independently of
-each other**, as **events**, continuously. It is a tool separate from scoring: the hypnogram keeps the main
-states, micro-arousals are counted as events.
+arousals, with or without movement), as **events**, continuously. The hypnogram keeps the main
+states. Micro-movements are no longer searched here: use the activity detection.
 
 ![Micro-arousal detection](manual/img_en/microarousal.png)
 
@@ -946,19 +1115,16 @@ states, micro-arousals are counted as events.
     QW) and *Active wake (motor signature)* (e.g. AW): the states used as examples of
     wake;
   - *Also require an EMG or movement increase during*: see below (paradoxical sleep);
-  - **durations** (choices of definition, not thresholds on a signal): **minimum
-    micro-arousal duration** (1 s), **minimum micro-movement duration** (0.5 s: movements
-    are often briefer), maximum (15 s: beyond, it is a wake episode), merging of two events
-    closer than 0.5 s, **minimum stable sleep before a micro-arousal** (0 s; 10 s = human
-    AASM criterion);
-  - *Also detect micro-movements*.
+  - **durations** (choices of definition, not thresholds on a signal): minimum (1 s), maximum
+    (15 s: beyond, it is a wake episode), merging of two events closer than 0.5 s, **minimum
+    stable sleep before** (0 s; 10 s = human AASM criterion).
 - **Report**: per sleep state, hours, number of micro-arousals per hour, fraction with
-  movement, median duration, micro-movements per hour.
+  movement, median duration.
 
 **How it works**
 
-1. **Continuous measures, every 0.25 s** (signals resampled to 128 Hz), on a 1-s Hann
-   window centred on the step:
+1. **Continuous measures, every 0.25 s** (signals resampled to 128 Hz), on a centred 1-s Hann
+   window:
    - **EEG** (mean of the chosen channels, log power): delta 1–4 Hz, theta 6–9 Hz, sigma
      10–15 Hz (spindles), beta 16–30 Hz, gamma 30–45 Hz, total power, detailed spectrum in
      2-Hz bands from 1 to 45 Hz, 1/f slope (20–45 Hz);
@@ -968,46 +1134,29 @@ states, micro-arousals are counted as events.
 
    Each measure is used in three ways: **normalised** over the recording (median /
    interquartile range), **smoothed over 1 s**, and **relative to the surrounding sleep**
-   (minus the median of the sleep seconds within ±30 s): what matters is the *change*
-   from the sleep of that moment.
-2. **Learning on the recording itself**, from its hypnogram: only **safe** instants are
-   used as examples, in the core of episodes of at least 20 s and more than 3 s from a
-   transition (episode edges and short episodes are ambiguous). Each animal thus has its
-   own reference: no threshold common to all.
-3. **Cortical signature**: **one random forest per sleep state**, learning *wake versus
-   this state* with the **EEG measures only** (150 trees, at most 60,000 instants per
-   class, balanced classes). For SWS it opposes wake and slow-wave sleep; for PS, wake and
-   paradoxical sleep. Every 0.25 s it gives the probability that the EEG is that of wake.
-4. **Motor signature**: another random forest learns *active wake versus sleep* with the
-   **EMG and movement measures only**. It gives the probability that the motor activity is
-   that of active wake.
-5. **Where to search**: in sleep (checked states), and also in **short wake episodes** (at
-   most the maximum duration) surrounded by sleep: a brief arousal scored by hand is a
-   candidate. Each one is attached to the sleep state preceding it.
-6. **Micro-arousal**: a period where the cortical wake probability (smoothed over 0.5 s)
-   exceeds 0.5, i.e. where the EEG looks more like wake than like the sleep of that moment.
-   Periods closer than the merging duration are joined; the duration is kept between the
-   minimum and the maximum; **rejected** if it touches (within 1 s) a wake episode (it is
-   then the start or end of a real wake episode) or the edge of the recording; with a
-   *minimum stable sleep before*, rejected if sleep was not continuous (and without
-   another micro-arousal) during that time.
-   - **With movement**: if the motor signature also exceeds 0.5 during the event, noted
-     in the comment (*with movement*).
-   - Comment `p=`: the highest cortical wake probability of the event.
-7. **Micro-movement**: a sleep period where the **motor signature** exceeds 0.5,
-   **independently of the EEG**: a movement during a micro-arousal also gives a
-   micro-movement (so you see whether the movement precedes, accompanies or follows the
-   cortical arousal). Its own minimum duration (0.5 s by default), same maximum duration
-   and merging as micro-arousals. Without accelerometer, only the EMG is used; without EMG
-   or accelerometer, there are no micro-movements. Long enough paradoxical sleep
-   **twitches** may appear as micro-movements in PS.
+   (minus the median of the sleep seconds within ±30 s).
+2. **Learning on the recording itself**, from its hypnogram: only **safe** instants are used as
+   examples, in the core of episodes of at least 20 s and more than 3 s from a transition. Each
+   animal thus has its own reference: no common threshold.
+3. **Cortical signature**: **one random forest per sleep state** learns *wake versus this state*
+   with the **EEG measures only** (150 trees, at most 60,000 instants per class, balanced
+   classes). Every 0.25 s it gives the probability that the EEG is that of wake.
+4. **Motor signature**: another forest learns *active wake versus sleep* with the **EMG and
+   movement only**. It is used for the *with movement* comment and for the movement requirement
+   below.
+5. **Where to search**: in sleep (ticked states), and in **short wake episodes** (at most the
+   maximum duration) surrounded by sleep. Each candidate is attached to the sleep state before
+   it.
+6. **Micro-arousal**: a stretch where the cortical wake probability (smoothed over 0.5 s)
+   exceeds 0.5. Close stretches are merged; the duration is kept between the minimum and the
+   maximum; **rejected** if it touches (within 1 s) a wake episode or the edge of the recording;
+   with a *minimum stable sleep before*, rejected if sleep was not continuous during that time.
+   Comment `p=`: the highest probability of the event.
 
-**The case of paradoxical sleep.** The EEG of PS (regular theta, little delta) resembles
-that of wake. The *wake versus PS* classifier relies on what distinguishes them in this
-animal (regularity and amplitude of theta, delta, high frequencies), but it makes more
-mistakes than in SWS: more micro-arousals are found in PS. To accept in PS only arousals
-accompanied by an increase of muscle tone, check PS in **Also require an EMG or movement
-increase during** (criterion inspired by the human AASM rule for REM; there is no
+**The case of paradoxical sleep.** The EEG of PS (regular theta, little delta) resembles that of
+wake: the classifier makes more mistakes than in SWS and finds more micro-arousals. To accept in
+PS only arousals accompanied by an increase of muscle tone, tick PS in **Also require an EMG or
+movement increase during** (criterion inspired by the human AASM rule for REM; there is no
 equivalent rodent standard).
 
 **Limits.** Manual scoring in 5-s epochs contains no arousal shorter than 5 s: the
@@ -1016,12 +1165,12 @@ false detections cannot be measured without micro-arousals annotated to the seco
 on screen; for a validation, mark a few dozen micro-arousals by hand and compare the two
 event tracks.
 
-**Result**: an event track (*Micro-arousals*) with two independent types (they may
-overlap): **Micro-arousal** and **Micro-movement**.
+**Result**: an event track *Micro-arousals*, with a single type: **Micro-arousal**.
 
 ### 10.6 IMU calibration
 **Tools ▸ IMU calibration…**: calibration of the accelerometer, magnetometer and
-gyroscope (taken from the AccMagnCalibration tool of SlipAnalysis).
+gyroscope (taken from the AccMagnCalibration tool of SlipAnalysis). The window stays open next to
+the main window, which can still be used.
 
 ![IMU calibration](manual/img_en/imucalib.png)
 
@@ -1046,21 +1195,31 @@ gyroscope (taken from the AccMagnCalibration tool of SlipAnalysis).
    sphere (too few orientations, or disturbed sensor: magnetic ground or object for the
    magnetometer) is reported by name; the **other sensors are calibrated anyway**.
    Magnetometer disturbed part of the time: calibrate it on a clean period (*from* … *to*).
-4. **Reference position** (logger orientation, optional): the **time** (*Cursor* button:
-   that of the open recording) when the logger is in the wanted position, and the **mode**:
+4. **Reference position** (logger orientation, optional): the **time** (*Cursor* button,
+   or *Follow the cursor* box) when the logger is in the wanted position, and the **mode**:
    *Level (heading kept)* — gravity at the reference becomes the Z axis — or *All to zero
    (heading included)* — in addition, the heading of X becomes 0 (calibrated magnetometer
    needed). **Set reference position** computes the correction (shown as roll / pitch /
-   yaw); it is removed if the calibration is recomputed.
+   yaw); it is removed if the calibration is recomputed. This is the **only** place where it is
+   set: the 3D orientation (§ 10.9) uses it.
+
+**Plot these data with the calibration** passes the data chosen in 1 and 2 through the current
+calibration **without recomputing it**: raw in grey, calibrated in colour, with the deviation from
+the sphere. Useful to check a calibration loaded on another recording. In 3D, the thin axes and
+the white arrow show the reference frame and the vertical (or magnetic north); *In the reference
+frame* turns the points into it.
 
 **Save calibration…** / **Load calibration…**: `.pscalib` file, reusable on other
 recordings; the reference position is saved in it too: every recording made with the same
 logger gets the same correction without setting it again. **Apply to open recording**
 creates calibrated channels "… cal" (derived channels: the data files are not modified),
 expressed in the reference frame if there is one. When the window is reopened, the
-calibration already applied (and its reference) is reloaded.
+calibration already applied (and its reference) is reloaded and the data are plotted with it.
 
-### 10.7 Unsupervised scoring
+### 10.7 Unsupervised scoring (plugin to install)
+**External plugin.** This tool is a prototype: since 0.10.0 it is no longer shipped with SnooPy.
+Install the `unsupervised` plugin (§ 12) to get its entry in *Tools*.
+
 **Tools ▸ Unsupervised scoring…**: discovers the states **without manual scoring or
 thresholds**, from all useful channels (several EEG, EMG, accelerometer, pulse,
 temperature, position…). Works for rodents as well as humans or other species: no named
@@ -1230,17 +1389,14 @@ Same computation from the command line: `tools/scoring_report.py`.
    With the gyroscope, the orientation is **fused** (Mahony filter; *Filter*: fast /
    balanced / smooth): correct even during fast movements. It is computed **once** over the
    whole recording, in the background (progress in the panel), and cached on the PC.
-2. **Reference position**: put the cursor on a moment when the logger is in the wanted
-   position (animal still, flat…); *Level* (the true heading is kept) or *All to zero* (the
-   reference heading becomes 0). Angles are then counted from it.
-3. **Angle channels**, per family (tick freely):
+2. **Angle channels**, per family (tick freely):
 
    | Family | Channels |
    |---|---|
    | Euler angles (Z-Y-X) | Roll, Pitch, heading |
    | Tilt | *Tilt from vertical* (deviation from the vertical, 0–180°, without the problem of Euler angles near ±90°), *Tilt direction* (where the logger leans: 0° = +X down, 90° = +Y down) |
    | Axis elevation | angle of X, Y and Z with the horizontal (+ = up) |
-   | Quaternion / rotation | quaternion w, x, y, z (body → world East, North, Up; unitless, for export), *Rotation from reference* (*All to zero* reference) |
+   | Quaternion / rotation | quaternion w, x, y, z (body → world East, North, Up; unitless, for export), *Rotation from reference* (if the IMU calibration has an *All to zero* reference) |
 
    **Signs**: *Biologging* (pitch + = nose up, roll + = right side down; default) or
    *SnooPy* (pitch + = X down, as right-click ▸ *Angles / activity (X, Y, Z)*); only pitch changes, and its
@@ -1250,20 +1406,29 @@ Same computation from the command line: `tools/scoring_report.py`.
    drifts)* (no north, drifts slowly); with the accelerometer only, no heading or quaternion
    (greyed boxes, the reason is shown on hover).
 
-The **panel** shows the logger (box, or a **3D model** STL / OBJ: right-click ▸ *3D model* ▸
-*Import a model…*, aligned on its axes on import — the longest forward, the shortest up —,
-*Orient…*, *Colour…*), its X (red), Y (green), Z (blue) axes, north (N) and east (E) on the
-ground, and the angles at the cursor. Right-click ▸ *Set the position at the cursor as
-reference*, *Settings…*. The model file is never modified; settings and reference are kept
-in the `.pysleep`.
+**Reference position** (mounting of the logger on the animal): it is set **only once**, in the IMU
+calibration (§ 10.6, box 4), and the "… cal" channels take it into account. There is none in this
+window any more.
+
+The **panel** shows the logger, its X (red), Y (green), Z (blue) axes, north (N) and east (E) on
+the ground, and the angles at the cursor. Right-click ▸ **3D model**:
+
+- *Displayed model*: the box, a **built-in** model (*Rat skull*, *Human head*, already oriented),
+  or *Import a model (STL, OBJ)…*, aligned on its axes on import (the longest forward, the
+  shortest up);
+- *Model orientation*: *Orient…*, quarter turns, *Align on its axes*; only the drawing turns, not
+  the measured angles;
+- *Appearance*: *Colour…*.
+
+The model file is never modified; the settings are kept in the `.pysleep`.
 
 ## 11. Generating a video
 **Tools ▸ Generate video…** (equivalent of SlipAnalysis VideoGeneration):
 
-- **Source**: the bouts of the states of a hypnogram or of the types of an event track
+- **Source**: the bouts of the states of a track or of the types of an event track
   (minimum duration), or a whole range start → end.
 - **Image content**: cameras, channels (with the display ranges and filters) and the
-  duration of their window, clock, hypnogram band, markers (vertical lines), overlaid
+  duration of their window, clock, state band, markers (vertical lines), overlaid
   events.
 - **Output**: landscape / portrait / custom, one file per bout or a single file
   (*AllBouts*), sound of the first camera, folder, prefix, format, frames per second.
@@ -1284,39 +1449,56 @@ Settings (filter and state presets, colours, units) are specific to each compute
 them along, export / import the presets (`.psfilters`, `.psstates`) or a layout
 (`.pslayout`).
 
+### The Tools menu
+The tools are sorted by type:
+
+| Part | Tools |
+|---|---|
+| Sleep scoring | Automatic scoring (§ 10.4) |
+| Event detection | artefacts (§ 10.3), activity and micro-arousals (§ 10.5) |
+| Motion sensors (IMU) | IMU calibration (§ 10.6), 3D orientation (§ 10.9) |
+| Video and synchronisation | Synchronisation and Links between sources (§ 9), Generate video (§ 11) |
+| Plugins | the tools of the plugins you added, and *Manage plugins…* |
+
+![Tools menu](manual/img_en/menu_outils.png)
+
 ### Plugins
-Imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), tools (automatic scoring,
-unsupervised scoring, micro-arousals, artefacts, IMU calibration, 3D orientation, video
-generation) and analyses (states quantification, state spectra, scoring comparison) are
-**plugins**: modules that add their entries to the
-*File*, *Signals*, *Scoring ▸ Import / Export*, *Analysis* and *Tools* menus, or a panel.
-**Tools ▸ Plugins…** lists them with their **type** (*Import*, *Export*, *Channel
-processing*, *Analysis*, *Tool*, *Menu*, *Panel*, *Reader*: from what the plugin adds), their
-version, their source (*built-in*, *user*, *package*) and their status. The list can be
-filtered by type (*Type* list) or by a word (*Search* field, in the name, the identifier or
-the description); the description of the selected plugin gives the entries it
-adds. Unticking a plugin disables it (its menus disappear); this takes effect at the
-**next start**. A plugin in error is reported there without preventing SnooPy from
+Almost all imports, tools and analyses are **plugins**: modules that add their entries to the
+menus, or a panel. Most of them are shipped with SnooPy.
+
+**Tools ▸ Manage plugins…** lists them with their type, version, source (*built-in*, *user*,
+*package*) and status; the list can be filtered by type or by a word. Unticking a plugin disables
+it at the **next start**. A plugin in error is reported there without preventing SnooPy from
 starting.
 
 ![Plugins](manual/img_en/plugins.png)
 
-**Adding a plugin**: **Install a plugin (.zip)…** (a plugin archive, or the archive of a
-GitHub repository holding several); or copy its folder (or its `.py` file) into the user
-plugin folder, `%APPDATA%\SnooPy\plugins` (*Open the plugin folder* button). Then restart.
-A version already installed is kept in `plugins_backup`. **Uninstall** (installed plugins
-only, not those shipped with SnooPy) moves it to `plugins_backup\<name>_<date>_uninstalled`
-(recoverable); takes effect at the next start.
+**Plugins to install.** These are published separately
+(https://github.com/palibourel0/snoopy.plugin):
 
-Additional plugins (depth / temperature import from a TDR…) are published separately:
-https://github.com/palibourel0/snoopy.plugin. Writing a plugin: guide `docs/PLUGINS.md` and
-template `docs/plugin_template/`.
+| Plugin | What it adds |
+|---|---|
+| `boris` | Scoring ▸ Import ▸ BORIS project and events (§ 7.8). **Shipped with SnooPy up to 0.9.8** |
+| `unsupervised` | Tools ▸ Unsupervised scoring (§ 10.7, prototype). **Shipped with SnooPy up to 0.9.8** |
+| `videosignals` | Tools ▸ Movement in the video: movement measured in zones drawn on the image of a camera, added as new channels linked to this camera |
+| `tdr` | File ▸ Import signals ▸ Add TDR data (depth, temperature) |
+
+The **3D orientation** went the other way: it has been shipped with SnooPy since 0.9.7; uninstall
+an old copy installed by hand.
+
+**Installing**: on the GitHub page, *Code ▸ Download ZIP*, then *Tools ▸ Manage plugins… ▸ Install
+a plugin (.zip)…*; choose the plugin wanted, or all of them, and restart. The archive of a single
+plugin works too. To update a plugin, install its new archive: the old version is kept in
+`plugins_backup`. **Uninstall** (installed plugins only) also moves the plugin there. The user's
+plugins are in `%APPDATA%\SnooPy\plugins`.
+
+Writing a plugin: guide `docs/PLUGINS.md` and template `docs/plugin_template/`.
 
 ## 13. Common problems
 
 | Problem | Solution |
 |---|---|
-| The top hypnogram is empty in places | part not scored yet (or empty track) |
+| A state track is empty in places | part not scored yet (or empty track) |
 | A video does not appear at the right time | § 9 Synchronisation; check the time zone (*Recording info*) |
 | BORIS events fall outside the recording | time zone of the "time offset" or *Offset* when importing; afterwards: *Track manager ▸ Shift times…* |
 | Imported states appear in every session | only check "Also save as definition" for a list to reuse; delete a preset in *Event definitions* |
@@ -1327,8 +1509,13 @@ template `docs/plugin_template/`.
 | Many micro-arousals in paradoxical sleep | check PS in *Also require an EMG or movement increase during* |
 | Automatic scoring / micro-arousals unavailable | the environment must contain scikit-learn (`conda env update -f environment.yml`) |
 | IMU calibration: "Fit impossible: the values do not form a sphere" | too few orientations, or disturbed sensor (magnetometer near magnetic ground or object): choose a clean period (*from* … *to*), or a calibration file; the other sensors are calibrated anyway |
-| An installed plugin and a built-in plugin have the same identifier (error "identifier already used by another plugin") | *Tools ▸ Plugins…* ▸ *Uninstall* the installed copy (e.g. the old *3D orientation (IMU)*, built in since 0.9.7) |
-| A menu entry (import, tool, analysis) has disappeared | plugin disabled or in error: *Tools ▸ Plugins…*, tick it again (next start) or read its error |
+| An installed plugin and a built-in plugin have the same identifier (error "identifier already used by another plugin") | *Tools ▸ Manage plugins…* ▸ *Uninstall* the installed copy (e.g. the old *3D orientation (IMU)*, built in since 0.9.7) |
+| The BORIS imports or the unsupervised scoring have disappeared | they are now plugins to install (§ 12) |
+| After a resync, events no longer match the video or the signal | the track was not linked to that source: undo the resync, link it (§ 9.1), resync |
+| A GPS track has disappeared from an old recording | import its CSV again (§ 4.7) |
+| GPS track or CSV: "no overlap" | time zone of the file's times, or date (§ 4.3, § 4.7) |
+| Another computer does not show a recent scoring | its SnooPy is older than 0.10.0: update it (§ 2) |
+| A menu entry (import, tool, analysis) has disappeared | plugin disabled or in error: *Tools ▸ Manage plugins…*, tick it again (next start) or read its error |
 
 ## 14. Keyboard shortcuts (summary)
 
@@ -1357,6 +1544,22 @@ template `docs/plugin_template/`.
 | Ctrl+E · Ctrl+T · F6 | event list · tracks · quantification |
 | Ctrl+A · Esc · F2 | select all · deselect · rename |
 
+## 15. What changed in 0.10.0
+
+- **State tracks as text** (`.epochs.tsv`, `.density.tsv`) instead of the binary `.H`;
+  "hypnogram" becomes "state track" in the menus (§ 2, § 7). Update all computers together.
+- **Links between sources**: a window of its own in *Tools*. Scoring follows only the source it is
+  linked to; cameras and GPS tracks can be linked (§ 9).
+- **Synchronisation**: the sampling rate is corrected here, and the first group accepts a drift
+  (§ 9).
+- **CSV import**: new `.exp` from a CSV, time without date, time format, value of the empty cells
+  (§ 4.3).
+- **GPS**: CSV converted to `.gps.tsv` in `GPS/`; old tracks must be imported again (§ 4.7).
+- **Recommended folders**: converted signals go into `Signals/` (§ 2).
+- **Plugins**: `boris` and `unsupervised` must be installed; *Tools* menu sorted by type (§ 12).
+- **3D orientation**: built-in rat skull and human head (§ 10.9). **Artefacts**: criteria to tick,
+  choice of the initial filter (§ 10.3).
+
 ---
 
 ## Updating this manual
@@ -1366,7 +1569,8 @@ template `docs/plugin_template/`.
 
 1. Update both files together with the code (same commit).
 2. If the interface changed, take the screenshots again:
-   `python tools/manual_shots.py <recording.exp>` (French, `docs/manual/img`) and
-   `python tools/manual_shots.py <recording.exp> --lang en` (English,
-   `docs/manual/img_en`); nothing is written to the data.
+   `python tools/manual_shots.py --demo` (French, `docs/manual/img`) and
+   `python tools/manual_shots.py --demo --lang en` (English, `docs/manual/img_en`). The
+   recording is simulated (`tools/manual_demo.py`); a real `.exp` in place of `--demo` works
+   too, and nothing is written to its data.
 3. Regenerate the PDFs: `python tools/build_manual.py` (both languages).

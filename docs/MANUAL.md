@@ -1,9 +1,8 @@
 # SnooPy — Manuel d'utilisation
 
-*Version 0.9.7. Ce manuel suit le code : il est mis à jour à chaque changement de
-fonctionnalité (voir « Mettre à jour ce manuel » à la fin). Les captures d'écran sont
-prises sur un vrai enregistrement (éléphant de mer, 26ses04 : EEG, EMG, ECG, accéléromètre,
-magnétomètre, gyroscope, vidéo).*
+*Version 0.10.0. Les captures d'écran sont prises sur un enregistrement simulé (rat « Rat1 » :
+EEG, EMG, ECG, accéléromètre, magnétomètre, deux caméras, GPS). Ce qui a changé depuis la
+0.9.8 : § 15.*
 
 SnooPy sert à **visualiser**, **scorer** et **analyser** des enregistrements longs
 (plusieurs jours) d'électrophysiologie et de capteurs (EEG, EMG, accéléromètre,
@@ -31,29 +30,31 @@ construction s'arrête.
 
 **Ancien nom.** SnooPy s'appelait PySleep. Au premier démarrage, ses réglages (fichiers
 récents, layouts, espaces de travail, options des outils) sont repris ; les fichiers
-existants (`.pysleep`, `Events/`, modèles de scorage automatique) s'ouvrent sans
-changement.
+existants (`.pysleep`, `Events/`) s'ouvrent toujours. Les modèles de scorage automatique
+appris avec d'anciennes mesures sont, eux, à réapprendre (§ 10.4).
 
 ## 2. Les fichiers
 
 | Fichier | Contenu | Qui l'écrit |
 |---|---|---|
-| `*.bin` + `*.cfg` | données brutes du logger (Phynitty) | l'enregistreur — **jamais modifiés** |
+| `*.bin` (+ `.cfg`) | les signaux | l'enregistreur, ou SnooPy quand il convertit un CSV ; ensuite **jamais modifiés** |
 | vidéos (`.avi`, `.mp4`…) + `_Timers.txt` | images et horodatage | la caméra — **jamais modifiées** |
-| `<nom>.exp` | description de l'enregistrement : groupes d'acquisition, voies, vidéos, fuseau horaire, recalages | import, ajout de .bin, Informations, Synchronisation |
-| `<nom>.exp.before_append_<date>.bak` | copie du `.exp` faite avant d'y ajouter des `.bin` | Fichier ▸ Importer des signaux ▸ Ajouter des fichiers .bin à un .exp |
-| `*.pscalib` | une calibration IMU (accéléromètre, magnétomètre, gyroscope) et, si elle est définie, la position de référence du logger ; réutilisable | Outils ▸ Calibration IMU |
-| `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | le scorage : une piste par fichier, avec ses états (`*.density.tsv` : hypnodensité d'un scorage automatique) | Ctrl+S, sauvegarde automatique, outils de scorage automatique |
+| `<nom>.exp` | description de l'enregistrement : groupes d'acquisition, voies, vidéos, traces GPS, fuseau horaire, recalages, liens entre sources | imports, Informations, Synchronisation, Liens |
+| `<nom>.exp.before_append_<date>.bak`, `….before_remove_<date>.bak` | copie du `.exp` faite avant d'y ajouter ou d'en retirer des signaux | ajout / retrait de signaux |
+| `Events/*.epochs.tsv` | une piste d'états : **une ligne par épisode** (début, fin, état) | Ctrl+S, sauvegarde automatique, outils |
+| `Events/*.density.tsv` | l'hypnodensité d'une piste (probabilité de chaque état) | scorage automatique |
+| `Events/*.events.tsv`, `*.markers.tsv` | une piste d'événements, de marqueurs | Ctrl+S, sauvegarde automatique, outils |
+| `GPS/*.gps.tsv` | une trace GPS (heures UTC, longitude, latitude, autres colonnes) | GPS ▸ Importer une trace GPS |
+| `<nom>.pysleep` | l'analyse : ordre et réglages des voies, prétraitements, groupes d'affichage, lignes du navigateur, repères et historique de synchronisation, réglages des plugins | automatique |
 | `<nom>_autoscored.exp` | un enregistrement scoré automatiquement dans un nouveau fichier (mêmes données) | Outils ▸ Scorage automatique |
-| `<nom>.pysleep` | l'analyse : ordre et réglages des voies, prétraitements, groupes d'affichage, lignes du navigateur, repères et historique de synchronisation, réglages des plugins (orientation 3D…) | automatique |
+| `*.pscalib` | une calibration IMU et, si elle est définie, la position de référence du logger ; réutilisable | Outils ▸ Calibration IMU |
 
-Les données ne sont **jamais copiées ni déplacées** : le `.exp` mémorise leur chemin.
-Tout **export** (définitions d'états, layouts, CSV des pistes, spectres par état,
-quantification, artefacts, vidéos générées) propose par défaut **le dossier du `.exp`
-ouvert**.
-Le dossier `Events/` et le `.pysleep` sont à côté du `.exp` et voyagent avec lui. La
-disposition des fenêtres et la position dans l'enregistrement sont propres à chaque PC
-(`%LOCALAPPDATA%\PySleep\views`). Détail des formats : [FORMAT.md](FORMAT.md).
+Les données d'origine ne sont **jamais déplacées ni modifiées** : le `.exp` mémorise leur
+chemin. Les fichiers `.tsv` sont du texte (colonnes séparées par des tabulations) : ils
+s'ouvrent dans Excel, R ou Python, et chacun contient ses états et son heure d'origine. Tout
+**export** propose par défaut **le dossier du `.exp` ouvert**. La disposition des fenêtres et
+la position dans l'enregistrement sont propres à chaque PC (`%LOCALAPPDATA%\PySleep\views`).
+Détail des formats : [FORMAT.md](FORMAT.md).
 
 ### Organisation conseillée des dossiers
 
@@ -78,6 +79,16 @@ continue à l'utiliser. Si tout est dans le dossier du `.exp`, les chemins sont 
 déplacer ou copier le dossier entier sur un autre PC. Après avoir déplacé ou renommé soi-même un
 dossier de signaux ou de vidéos, il faut corriger son chemin (`FileDir`) dans le `.exp`.
 
+### Anciens fichiers .H et _density.bin
+
+Jusqu'à la 0.9.8, les états étaient dans des fichiers binaires `.H` (et `_density.bin` pour
+l'hypnodensité). Un ancien enregistrement s'ouvre normalement ; au premier enregistrement du
+scorage, la piste est écrite dans le nouveau format. Les `.H` ne sont pas modifiés, et
+l'ancien `.epochs.tsv` est gardé en `.v1.bak`.
+
+**Une version plus ancienne de SnooPy ne sait pas lire les nouveaux fichiers** : mettre à jour
+tous les PC en même temps. Pour l'ancien logiciel MATLAB, l'export `.H` existe toujours (§ 7.9).
+
 ## 3. La fenêtre principale
 
 ![Fenêtre principale : voies à gauche, signaux au centre, vidéo et scorage à droite, navigateur en bas](manual/img/main.png)
@@ -87,7 +98,7 @@ dossier de signaux ou de vidéos, il faut corriger son chemin (`FileDir`) dans l
   (amplitude), **Clip**, mode d'heure, champ **Aller à…** (`hh:mm[:ss]` ou date).
 - **Voies** (*Channels*, à gauche) : pistes de scorage et liste des voies.
 - **Signaux** (au centre) : les voies empilées ; au-dessus, le **bandeau** (une ligne par
-  hypnogramme, piste d'événements ou de marqueurs affichée en bandeau, dans l'ordre de la
+  piste d'états, d'événements ou de marqueurs affichée en bandeau, dans l'ordre de la
   liste des pistes, **son nom à gauche**, coupé au milieu s'il est trop long) ; l'époque
   courante encadrée en orange, l'échelle de chaque voie à droite (ses limites aux bords
   exacts de la bande).
@@ -106,15 +117,23 @@ bas, détaché). La disposition est mémorisée avec la vue.
 ## 4. Ouvrir ou importer un enregistrement
 
 ### 4.1 Ouvrir
-**Fichier ▸ Ouvrir…** (Ctrl+O) : un `.exp` (v2) ou un `.edf`. **Fichier ▸ Récents**
+**Fichier ▸ Ouvrir…** (Ctrl+O) : un `.exp` ou un `.edf`. **Fichier ▸ Récents**
 rouvre les derniers fichiers. À la réouverture, SnooPy retrouve la vue, les réglages des
 voies, les groupes d'affichage et les pistes de scorage.
 
 **Fichier ▸ Fermer l'enregistrement** (Ctrl+W) : propose d'enregistrer le scorage
 modifié, mémorise la vue, puis laisse une fenêtre vide (comme au démarrage).
 
+Le menu **Fichier ▸ Importer des signaux** a deux parties :
+
+| Créer un enregistrement | Ajouter des données à un enregistrement |
+|---|---|
+| *Importer (Phynitty : .bin + .cfg)…* (§ 4.2) | *Ajouter des fichiers .bin à un .exp…* (§ 4.2) |
+| *Fichier CSV → nouvel enregistrement (.exp)…* (§ 4.3) | *Fichier CSV horodaté (nouveau groupe)…* (§ 4.3) |
+|  | *Ajouter des données TDR…* (plugin `tdr`, § 12) |
+
 ### 4.2 Importer des données Phynitty (.bin + .cfg)
-**Fichier ▸ Importer des signaux ▸ Importer (Phynitty : .bin + .cfg)…** (Ctrl+I) crée un `.exp` v2 :
+**Fichier ▸ Importer des signaux ▸ Importer (Phynitty : .bin + .cfg)…** (Ctrl+I) crée un `.exp` :
 
 ![Import Phynitty](manual/img/import_phynitty.png)
 
@@ -124,8 +143,8 @@ modifié, mémorise la vue, puis laisse une fenêtre vide (comme au démarrage).
 2. **Vidéos (optionnel)** : *Ajouter…* les fichiers. La colonne **Groupe vidéo** (une
    caméra) est proposée d'après le nom (`cam1` → `Cam1`) et se modifie dans la liste ;
    *Groupe par défaut* sert quand le nom ne dit rien.
-3. **Fichier .exp v2 créé** : proposé à la racine commune des fichiers. Option : créer un
-   hypnogramme vide (durée d'époque), ouvrir après l'import.
+3. **Fichier .exp v2 créé** : proposé à la racine commune des fichiers. Option : créer une
+   piste d'états vide (durée d'époque), ouvrir après l'import.
 
 L'import **crée toujours un `.exp`** : il n'ajoute rien à l'enregistrement ouvert. Le nom
 proposé dépend des données (`<préfixe>_<date de début>.exp`) : d'autres `.bin` donnent un
@@ -163,26 +182,77 @@ les deux enregistreurs se corrige ensuite par le **recalage** du groupe (navigat
 déverrouiller puis glisser sa ligne, § 9).
 
 Les `.bin` ne sont ni copiés, ni déplacés, ni modifiés. Le `.exp` est réécrit après une
-copie `<nom>.exp.before_append_<date>.bak`. Les **hypnogrammes** sont prolongés sur les
+copie `<nom>.exp.before_append_<date>.bak`. Les **pistes d'états** sont prolongées sur les
 nouveaux fichiers (époques non scorées) ; le scorage déjà fait reste à la même heure.
 L'enregistrement ouvert est d'abord enregistré (scorage, vue), puis rouvert. Si les
-nouveaux fichiers commencent avant l'enregistrement, son début est avancé (signalé).
+nouveaux fichiers commencent avant l'enregistrement, son début est avancé (signalé) ; les
+événements et les états gardent leur heure d'horloge.
 
-### 4.3 Convertir un ancien .exp (SlipAnalysis v1)
+#### Retirer un fichier ou un groupe
+Dans le **navigateur**, déverrouiller le groupe (clic droit sur sa ligne ▸ *Déverrouiller pour
+recaler*), puis clic droit ▸ **Retirer le fichier** (celui sous la souris) ou **Retirer le
+groupe**. Le `.exp` ne les liste plus ; les `.bin` restent sur le disque. Le scorage est
+d'abord enregistré et garde ses heures ; une copie `<nom>.exp.before_remove_<date>.bak` est
+gardée. Il doit rester au moins un fichier.
+
+### 4.3 Importer un fichier CSV (capteur, collier, oculométrie…)
+Tout fichier texte avec une mesure par ligne peut devenir des signaux :
+
+- **Fichier CSV → nouvel enregistrement (.exp)…** crée un `.exp` à partir du seul CSV, à côté
+  de lui par défaut (un `.exp` existant n'est jamais remplacé) ;
+- **Fichier CSV horodaté (nouveau groupe)…** ajoute ses colonnes à l'enregistrement ouvert,
+  comme un nouveau groupe d'acquisition.
+
+![Import d'un fichier CSV](manual/img/csv_import.png)
+
+Les réglages sont **devinés** d'après le début du fichier ; les vérifier :
+
+| Réglage | Rôle |
+|---|---|
+| *Lignes d'en-tête*, *Séparateur*, *Décimales* | lecture du fichier ; la dernière ligne d'en-tête donne les noms des colonnes |
+| *Temps* | **Date et heure** ; **Heure seule, sans date** ; **Secondes depuis un début** ; **Aucune (fréquence fixe)** |
+| *Format de l'heure* | automatique, choisi ou tapé : `dd.MM.yyyy HH:mm:ss.zzz`, AP pour AM / PM |
+| *Date (première ligne)* | pour une heure sans date : prise dans le nom du fichier si elle y est, sinon à vérifier ; le passage de minuit est reconnu |
+| *Fuseau des heures du fichier* | celui de l'enregistrement, UTC ou un décalage |
+| *Fréquence du groupe* | *Estimer* la calcule d'après les horodatages |
+| *Nouveau fichier après un trou de* | une interruption plus longue commence un nouveau `.bin` |
+| *Valeur des cases vides* | vide = pas de donnée (NaN) ; un nombre = cette valeur à la place de « - », « NA »… |
+| *Voies à importer* | colonnes à garder, leur nom et leur unité |
+
+La fenêtre montre si les données **recouvrent l'enregistrement**, et si l'horodatage est
+**stable**, à fréquence variable ou irrégulier, avec un conseil. Choisir ensuite la base de
+temps :
+
+- **Rééchantillonner sur une grille régulière** : suffit quand l'horloge est régulière ;
+- **Garder les instants d'origine** : les valeurs ne sont pas modifiées et un fichier de temps
+  est écrit à côté ; pour une fréquence variable ou irrégulière.
+
+Cocher **Paquets horodatés** pour un enregistreur qui n'écrit l'heure juste qu'au début de
+chaque paquet d'échantillons (souvent à la seconde) : les échantillons sont répartis
+régulièrement entre les débuts de paquets, et la fréquence réelle est calculée sur tout le
+fichier.
+
+Le CSV est **converti une fois** en `.bin` dans `Signals/` ; il n'est ni modifié ni lié à
+l'enregistrement. Un décalage d'horloge avec les autres sources se corrige ensuite : § 9.
+
+### 4.4 Convertir un ancien .exp (SlipAnalysis v1)
 À l'ouverture d'un ancien `.exp` (*Fichier ▸ Ouvrir…*), SnooPy propose de le convertir
-au format SnooPy. Fenêtre de conversion : choisir ce que l'on reprend (vidéos,
-hypnogramme, liste d'états) et le nom du nouveau `.exp`, proposé **dans le même dossier**
+au format SnooPy. Fenêtre de conversion : choisir ce que l'on reprend (vidéos, piste
+d'états, liste d'états) et le nom du nouveau `.exp`, proposé **dans le même dossier**
 que l'ancien (`<nom>_v2.exp` ; un fichier nommé seulement `.exp` prend le nom de son
-dossier). L'ancien fichier n'est pas modifié.
+dossier). Les anciens `.H` sont lus et la piste est écrite en `.epochs.tsv`. L'ancien `.exp`
+et ses `.H` ne sont pas modifiés.
 
-### 4.4 Informations sur l'enregistrement
+### 4.5 Informations sur l'enregistrement
 **Fichier ▸ Informations sur l'enregistrement…** (Ctrl+Maj+I) : ce que décrit le `.exp`,
-et ce qu'on peut y corriger : fuseau horaire / horloge, nom, noms et fréquences des
-groupes, noms et unités des voies. Seul le `.exp` est réécrit.
+et ce qu'on peut y corriger : nom, fuseau horaire, décalage d'horloge, noms des groupes, noms
+et unités des voies. Seul le `.exp` est réécrit. La colonne *Base de temps* dit si un groupe a
+une fréquence fixe ou un fichier de temps (§ 4.3). La **fréquence** est seulement affichée :
+elle se corrige dans *Outils ▸ Synchronisation… ▸ Fréquence d'acquisition…* (§ 9.4).
 
 ![Informations sur l'enregistrement](manual/img/recinfo.png)
 
-### 4.5 Ajouter ou retirer des vidéos
+### 4.6 Ajouter ou retirer des vidéos
 **Fichier ▸ Importer des vidéos…** :
 
 ![Gestionnaire de vidéos](manual/img/videos.png)
@@ -198,12 +268,28 @@ groupes, noms et unités des voies. Seul le `.exp` est réécrit.
   sur le disque).
 - Rien n'est copié. Recaler ensuite : voir § 9.
 
-### 4.6 GPS
-**GPS ▸ Importer une trace GPS (CSV)…** : choix des colonnes (temps, latitude,
-longitude…) et du fuseau horaire. Chaque trace a ensuite son sous-menu : *Référence
-horaire du fichier…* (décalage UTC) et *Retirer…*. Le panneau **GPS** affiche la position
-à l'instant du curseur. Dans le **navigateur**, une ligne « ⌖ nom » par trace montre où
-le fichier a des positions (la barre s'interrompt après 2 min sans position).
+### 4.7 GPS
+**GPS ▸ Importer une trace GPS…** : choisir un CSV, puis ses colonnes (date / heure, longitude,
+latitude) et l'heure de référence (*Comme l'enregistrement* ou *UTC + décalage*). Des heures
+qui finissent par `Z` ou `+01:00` sont reconnues comme absolues.
+
+![Import d'une trace GPS](manual/img/gps_import.png)
+
+- Le CSV est **converti** en `.gps.tsv` dans le dossier `GPS/` : heures UTC, positions, et
+  toutes les autres colonnes (altitude, vitesse…). Le CSV n'est ni modifié ni relu ensuite. Un
+  `.gps.tsv` fait pour un autre enregistrement s'importe directement.
+- La date et l'heure doivent être dans **une seule colonne**, année en premier
+  (`2024-10-07 15:13:31`). Les dates `jj/mm/aaaa` et les fichiers GPX ne sont pas lus.
+- Un ancien `.exp` qui liste encore un CSV de GPS : SnooPy le signale à l'ouverture ;
+  réimporter le CSV.
+
+Chaque trace a son sous-menu : *Heure du fichier…* (corriger le fuseau), *Synchro : marquer au
+curseur* (§ 9) et *Retirer…* (le fichier reste sur le disque). Le panneau **GPS** montre la
+trace et la position au curseur : *Tout voir*, *Fenêtre* (zoom sur la portion affichée),
+*Suivre* (position au centre), *États* (trace colorée par la piste d'états), et le fond de
+carte (satellite ou plan ; la zone affichée est alors demandée par Internet au serveur de
+cartes). Dans le **navigateur**, une ligne « ⌖ nom » par trace montre où il y a des positions
+(la barre s'interrompt après 2 min sans position).
 
 ## 5. Naviguer
 
@@ -239,9 +325,9 @@ peut avoir le sien (clic droit ▸ *Affichage ▸ Unité*).
 
 ### 5.2 Le navigateur
 
-![Navigateur : hypnogramme, fichiers de données, vidéos](manual/img/panel_navigator.png)
+![Navigateur : pistes d'états, fichiers de données, vidéos](manual/img/panel_navigator.png)
 
-Le navigateur montre tout l'enregistrement : en haut chaque hypnogramme (bandeau de
+Le navigateur montre tout l'enregistrement : en haut chaque piste d'états (bandeau de
 couleur et marches ; une **hypnodensité** en probabilités empilées), puis les pistes
 d'événements, les fichiers de données de chaque groupe d'acquisition (les trous sont
 visibles), une ligne par caméra et une ligne par trace GPS.
@@ -254,17 +340,22 @@ visibles), une ligne par caméra et une ligne par trace GPS.
 - **Hauteur** : tirer le bord du panneau ; les lignes s'étirent (minimum : la hauteur
   naturelle du contenu).
 - **Hauteur de chaque ligne** : clic droit ▸ *Hauteur des lignes…* :
-  une hauteur en px par ligne (bandeau et marches de chaque hypnogramme, chaque piste
+  une hauteur en px par ligne (bandeau et marches de chaque piste d'états, chaque piste
   d'événements / marqueurs, fichiers de données, vidéos), appliquée en direct ;
   *Hauteurs par défaut* revient à 16 px par piste. Utile pour une piste dont les états
   se chevauchent (un état par tranche de hauteur). Mémorisé avec la vue (`.pysleep`).
+- **Ordre des lignes** : glisser le **nom** d'une ligne (colonne de gauche) vers le haut ou le
+  bas. Toutes les lignes se déplacent : pistes, aperçus, fichiers, caméras, GPS. Clic droit ▸
+  *Ordre des lignes par défaut* pour revenir en arrière.
+- **Clic droit sur la ligne d'un groupe ou d'une caméra** : déverrouiller pour recaler à la
+  souris, *Synchronisation…*, *Liens entre sources…*, *Lier à*, retirer un fichier (§ 4.2, § 9).
 - **Clic droit ▸ Ajouter une ligne…** : ajouter une ligne d'aperçu (temps-fréquence de
   toute une voie, ou une voie en courbe / en code couleur : température, lumière…) ; sur
   une ligne d'aperçu : *Modifier…*, *Monter*, *Descendre*, *Supprimer la ligne*.
 - **Clic droit ▸ Afficher dans le navigateur** : quelles pistes y figurent (une case par
   piste : par exemple l'hypnogramme automatique, son hypnodensité, ou les deux) et quelles
-  lignes (couleurs et marches des hypnogrammes, fichiers, vidéos, GPS, sous-grille Y).
-- Les zones non scorées de l'hypnogramme sont vides : c'est normal tant qu'on n'a pas
+  lignes (couleurs et marches des états, fichiers, vidéos, GPS, sous-grille Y).
+- Les zones non scorées d'une piste d'états sont vides : c'est normal tant qu'on n'a pas
   scoré cette partie.
 
 ## 6. Les voies et leur affichage
@@ -276,6 +367,8 @@ visibles), une ligne par caméra et une ligne par trace GPS.
 - **Case à cocher** : afficher / masquer la voie. Champ *Filtrer…* : par nom ;
   *Tout* / *Aucune*.
 - **Glisser-déposer** : ordre des voies (aussi dans les noms à gauche des tracés).
+- **Clic droit sur une piste de scorage** : *Affichage sur les signaux* (ombrage, bandeau, ou
+  les deux), *Hauteur dans le bandeau*, propriétés.
 - **Clic** : sélectionner ; **Ctrl + clic** : sélection multiple (le menu de combinaison
   s'ouvre au relâchement de Ctrl) ; **Ctrl + A** / **Échap** : tout / rien.
 - **Double-clic** ou **F2** : renommer ; **clic droit** : menu de la voie.
@@ -290,7 +383,8 @@ sur une voie (dans les tracés ou le panneau Voies) ouvre leur menu :
   traces* (voie superposée) ;
 - **Affichage** : *Plage* (plage d'affichage, plage d'origine, échelle automatique), mode
   (tracé ou carte d'intensité ; aires empilées pour une voie à plusieurs tracés), **Unité**,
-  **Hauteur de la voie** (×0,5 à ×6), *Superposer sur un même axe* (≥ 2 voies), **Couleur** ;
+  **Hauteur de la voie** (×0,5 à ×6), *Superposer sur un même axe* (≥ 2 voies), **Couleur**.
+  Des axes X, Y, Z superposés ont toujours les mêmes couleurs : X rouge, Y vert, Z bleu ;
 - **Groupe d'affichage** (§ 6.3) ;
 - **Chaîne de prétraitement…**, **Combiner** (≥ 2 voies), **Angles / activité (X, Y, Z)**
   (3 voies), **Spectral**, **Taux** (ci-dessous).
@@ -411,15 +505,23 @@ Le scorage est rangé en **pistes**, chacune dans son fichier du dossier `Events
 
 | Type | Contenu | Exemple |
 |---|---|---|
-| **Époques** (hypnogramme) | un état par époque (30 s…) | AW, QW, LV-SWS, HV-SWS, REM |
+| **États** (par époques) | un état par époque (30 s…) | hypnogramme (AW, QW, SWS, REM), comportement codé par époques |
 | **Événements** | intervalles début–fin, éventuellement sur une voie, avec commentaire | mouvement, artefact, plongée |
 | **Marqueurs** | instants | stimulus, repère |
+
+Une **piste d'états** est ce qui s'appelait « hypnogramme » dans les menus : le mot a changé
+parce que SnooPy sert aussi à scorer des comportements. Les outils propres au sommeil (scorage
+automatique, micro-éveils) gardent le mot hypnogramme.
+
+Le scorage garde son **heure d'horloge** : ajouter des données qui commencent plus tôt ne le
+déplace pas. Pour qu'une piste suive une source que l'on recale, il faut la **lier** à elle
+(§ 9.1).
 
 Chaque piste a sa **liste d'états** (code, nom, **touche**, couleur, description,
 catégorie). Le panneau **Scorage** montre les états de la piste active et leur
 pourcentage :
 
-![Panneau Scorage : états de l'hypnogramme, touches et pourcentages](manual/img/panel_scoring.png)
+![Panneau Scorage : états de la piste, touches et pourcentages](manual/img/panel_scoring.png)
 
 *+ état* / *− état* modifient la liste ; le menu ▾ de la piste donne accès à ses
 réglages. Le **cadenas** d'une piste (panneau Voies) la protège : ni touche, ni souris
@@ -427,14 +529,14 @@ ne la modifient tant qu'il est fermé (utile pour un scorage terminé ou automat
 La **case œil** affiche ou masque la piste dans les signaux.
 
 ### 7.2 Pistes actives
-- **Un seul hypnogramme actif** à la fois : celui que les touches scorent, dont l'époque
+- **Une seule piste d'états active** à la fois : celle que les touches scorent, dont l'époque
   courante est encadrée en orange.
 - En plus, des **pistes d'événements / marqueurs armées** : leurs touches créent des
   événements en même temps.
 - Choisir : **Scorage ▸ Pistes actives (clavier)**, ou les cases en haut du panneau
   Voies.
 
-### 7.3 Scorer un hypnogramme
+### 7.3 Scorer une piste d'états
 - **Touche d'un état** : score l'époque sous le curseur, puis avance à la suivante (le
   curseur se place au milieu de l'époque). Maintenir la touche score les époques
   suivantes en continu.
@@ -447,11 +549,11 @@ La **case œil** affiche ou masque la piste dans les signaux.
 - On peut scorer **pendant la lecture** (Espace) : la touche score l'époque en cours.
 - **Ctrl + Z** : annuler ; **Ctrl + S** : enregistrer (voir aussi la sauvegarde
   automatique, § 7.10).
-- **Plusieurs hypnogrammes** affichés en bandeau sont empilés (une ligne chacun, avec
+- **Plusieurs pistes d'états** affichées en bandeau sont empilées (une ligne chacune, avec
   son nom à gauche) : on compare par exemple le scorage manuel et le scorage
   automatique.
 
-**Scorage ▸ Édition des hypnogrammes…** : retouches en série d'un hypnogramme, sur *Tout
+**Scorage ▸ Édition des pistes d'états…** : retouches en série d'une piste, sur *Tout
 l'enregistrement* ou la *Vue affichée* : **Réassigner / fusionner** des états (plusieurs
 états vers un même état), **Boucher les trous** (les plages d'un état, en général non
 scoré, jusqu'à une durée maximale, prennent un état choisi), **Épisodes proches** (deux
@@ -508,61 +610,56 @@ Un code modifié l'est aussi dans les données déjà scorées. Rien n'est appli
 fichier** (local à l'enregistrement). Un **préréglage** est une liste d'états mise dans
 la bibliothèque de SnooPy pour créer d'autres pistes sur d'autres enregistrements :
 on l'enregistre **volontairement** (*Enregistrer…* dans cette fenêtre, ou la case
-« Enregistrer aussi ces états comme définition » à l'import). Importer un hypnogramme ne
+« Enregistrer aussi ces états comme définition » à l'import). Importer une piste ne
 remplit plus la bibliothèque. Préréglages exportables (`.psstates`) pour les
 transporter sur un autre PC.
 
 ### 7.8 Importer du scorage
-**Scorage ▸ Importer** :
-- **Hypnogramme (.exp)…** : hypnogrammes d'un autre `.exp` (SlipAnalysis). Option :
-  enregistrer aussi ses états comme définition réutilisable (non cochée par défaut).
+**Scorage ▸ Importer** : un scorage venu d'un autre logiciel est **converti** en piste SnooPy
+(`.tsv` dans `Events/`) ; le fichier d'origine n'est ni modifié ni relu ensuite.
+
+- **Piste d'états (.exp)…** : hypnogrammes `.H` d'un ancien `.exp` (SlipAnalysis). Option :
+  enregistrer aussi ses états comme définition réutilisable (non cochée par défaut). Pour un
+  `.exp` de SnooPy, utiliser *Pistes SnooPy* et choisir ses fichiers dans `Events/`.
 - **Événements (.mat)…** : événements SlipAnalysis.
 - **Hypnogramme YouSleep (.json)…** : hypnogramme U-Sleep / YouSleep, nouvelle piste.
 - **SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt)…** : fichiers appariés par
-  leur préfixe ; plusieurs jours réunis dans une piste d'hypnogramme et une piste
-  d'événements.
-- **Pistes SnooPy (hypnogrammes, événements, marqueurs)…** : pistes exportées
-  (§ 7.9) ou d'un autre enregistrement (`.epochs.tsv`, `.events.tsv`, `.markers.tsv`),
-  placées aux mêmes date et heure. Un hypnogramme devient une nouvelle piste de cet
-  enregistrement (sur sa grille, hypnodensité comprise) ; les fichiers d'origine ne sont
-  pas modifiés.
+  leur préfixe ; plusieurs jours réunis dans une piste d'états et une piste d'événements.
+- **Pistes SnooPy (états, événements, marqueurs)…** : pistes exportées (§ 7.9) ou d'un autre
+  enregistrement (`.epochs.tsv`, `.events.tsv`, `.markers.tsv`), placées aux mêmes date et
+  heure. Une piste d'états devient une nouvelle piste de cet enregistrement (sur sa grille,
+  hypnodensité comprise).
+
+**Avec le plugin `boris`** (à installer, § 12 ; fourni avec SnooPy jusqu'à la 0.9.8) :
+
 - **Projet BORIS (.boris)…** : éthogramme → états ; comportements « State » →
   événements, « Point » → marqueurs ; « time offset » lu dans le fuseau choisi, décalage
   par observation. Les observations hors de l'enregistrement sont signalées.
 - **Événements BORIS (.csv)…** : export « aggregated events » de BORIS avec heures
   absolues ; vers une piste nouvelle ou existante. **Plusieurs fichiers d'un coup**
-  (Ctrl / Maj + clic dans le sélecteur, ex. une observation par fichier) : ils vont dans
-  **les mêmes pistes**. Les états sont l'union des comportements de tous les fichiers
-  (un comportement présent dans un seul fichier a aussi sa définition ; touche et
-  description prises dans le fichier qui les donne) ; la colonne *Fichiers* indique dans
-  combien de fichiers chacun apparaît. Une ligne identique dans deux fichiers n'est
-  importée qu'une fois ; un fichier illisible est signalé et ignoré.
+  (Ctrl / Maj + clic dans le sélecteur) vont dans **les mêmes pistes** : les états sont
+  l'union des comportements de tous les fichiers, et la colonne *Fichiers* indique dans combien
+  de fichiers chacun apparaît. Une ligne identique dans deux fichiers n'est importée qu'une
+  fois ; un fichier illisible est signalé et ignoré.
 
 ### 7.9 Exporter le scorage
-**Scorage ▸ Exporter ▸ Exporter les pistes…** (*Scoring ▸ Export ▸ Export tracks…*) : choix des
-pistes, puis du **format** :
+**Scorage ▸ Exporter ▸ Exporter les pistes…** : cocher les pistes, puis choisir le **format** :
 
-**Pistes SnooPy** (par défaut) : une copie de chaque piste cochée, avec ses états et ses
-heures absolues, dans un dossier (`Export` à côté du `.exp` par défaut) : hypnogrammes
-(`.epochs.tsv` + `.H`, hypnodensité comprise), événements (`.events.tsv`), marqueurs
-(`.markers.tsv`). Un `.H` est nommé `<nom de la piste>_<heure de sa première époque>.H`,
-au format des `.bin` (`2026-01-31_14-23-26-544`). Rien n'est écrasé. Elles se relisent par *Importer ▸ Pistes SnooPy*,
-sur cet enregistrement ou un autre.
+| Format | Contenu |
+|---|---|
+| **Pistes SnooPy** (défaut) | un fichier par piste : états (`.epochs.tsv` et `.density.tsv`), événements, marqueurs, avec leurs définitions et leurs heures absolues ; se relit par *Importer ▸ Pistes SnooPy*, ici ou dans un autre enregistrement |
+| **CSV BORIS** | toutes les pistes dans un seul tableau, aux colonnes des exports BORIS |
+| **CSV, une ligne par époque** | pistes d'états : début, durée, heure, code et état de chaque époque, non scorées comprises ; la durée des lignes se choisit (état majoritaire) |
+| **SlipAnalysis (.H)** | pistes d'états, pour l'ancien logiciel MATLAB : un `.H` par `.bin` du premier groupe, une valeur par seconde |
 
-**CSV BORIS** : toutes les pistes cochées dans **un seul fichier CSV**, avec les colonnes
-des exports d'événements BORIS (*Behavior*, *Behavior type*, *Start (s)*, *Stop (s)*,
-*Start abs*, *Stop abs*…) :
+Le dossier proposé est `Export`, à côté du `.exp`. Rien n'est écrasé (pour le CSV BORIS, SnooPy
+demande avant de remplacer un fichier).
 
-- **hypnogrammes** : une ligne par **épisode** (époques consécutives de même état
-  regroupées), pas une ligne par époque ; colonne *Epochs* = nombre d'époques (une
-  fraction si l'hypnogramme est à la seconde et change d'état en cours d'époque). Les
-  époques non scorées sont omises, sauf si la case est cochée ;
-- **événements** : une ligne `STATE` (début, fin, commentaire, voie) ;
-- **marqueurs** : une ligne `POINT` (début = fin).
-
-*Subject* = nom de la piste, *Observation id* = nom de l'enregistrement, *Track type* =
-hypnogram / events / markers. Les heures absolues sont celles de l'enregistrement : le
-fichier se relit par *Importer ▸ Événements BORIS (.csv)*, et s'ouvre dans Excel ou R.
+Le **CSV BORIS** contient une ligne par **épisode** des pistes d'états (époques consécutives de
+même état regroupées ; *Epochs* = nombre d'époques ; non scorées omises, sauf si la case est
+cochée), une ligne `STATE` par événement et une ligne `POINT` par marqueur. *Subject* = nom de
+la piste, *Observation id* = nom de l'enregistrement, heures absolues dans *Start abs* / *Stop
+abs*. Il s'ouvre dans Excel ou R et se relit avec le plugin `boris`.
 
 ### 7.10 Enregistrer
 **Ctrl + S** (*Scorage ▸ Enregistrer le scorage*) écrit les pistes modifiées dans
@@ -571,7 +668,7 @@ fichier se relit par *Importer ▸ Événements BORIS (.csv)*, et s'ouvre dans E
 **Sauvegarde automatique** (activée par défaut, *Fichier ▸ Options ▸ Scorage*) : le
 scorage est enregistré quelques secondes après la dernière modification (10 s par
 défaut) et, en scorage continu, au moins toutes les minutes. Un ancien `.exp` (v1) n'est
-pas enregistré automatiquement : le convertir (§ 4.3).
+pas enregistré automatiquement : le convertir (§ 4.4).
 
 ## 8. Lecture et vidéo
 
@@ -600,44 +697,108 @@ zoomée, **double-clic** = image entière ; clic droit ▸ *Réinitialiser l'ima
 *Masquer cette caméra*. Ces réglages sont mémorisés par caméra dans le `.pysleep`
 (retrouvés à la réouverture) et dans les layouts (*Fichier ▸ Layout*).
 
-## 9. Synchroniser les sources (signaux, vidéos, GPS)
+## 9. Synchroniser et lier les sources
 
-Quand une source est décalée par rapport aux autres (vidéo en retard, logger dont l'horloge
-dérive, trace GPS…), on la **recale** d'après des **repères** : un même événement vu dans
-plusieurs sources (un choc visible sur l'accéléromètre et dans la vidéo, par exemple).
+Une **source** est un groupe d'acquisition, une caméra ou une trace GPS. Deux fenêtres du menu
+**Outils** travaillent ensemble :
 
-1. **Marquer le même événement dans chaque source** où il est visible :
-   - voie : clic droit sur la voie ▸ *Synchro : marquer ici* (marque le groupe d'acquisition
-     de la voie) ;
+- **Synchronisation…** corrige l'heure d'une source décalée (vidéo en retard, horloge qui
+  dérive) ;
+- **Liens entre sources…** dit ce qui doit **bouger avec** elle : autres sources et scorage.
+
+Définir les liens **avant** de recaler. Les recalages et les liens sont écrits dans le `.exp`
+(le lien d'une piste, dans son fichier) ; les heures d'origine y restent toujours et les
+fichiers de données ne changent pas.
+
+### 9.1 Lier les sources et le scorage
+**Outils ▸ Liens entre sources…** (aussi par clic droit dans le navigateur, et par un bouton de
+la fenêtre Synchronisation). La fenêtre peut rester ouverte pendant le travail.
+
+![Liens entre sources](manual/img/links.png)
+
+Trois colonnes de blocs : **signaux**, **vidéos et GPS**, **scorage**. Un trait relie deux
+blocs liés ; chaque ensemble lié a sa couleur. Le scorage qui n'est lié à rien est en orange
+pointillé.
+
+- **Lier ou délier** : cliquer sur un bloc, puis sur un autre. *Échap* annule.
+- **Plusieurs pistes de scorage** : cliquer sur chacune, puis sur la source à suivre. Ou
+  *Choisir des pistes* : toutes, non liées, états, événements, marqueurs, ou celles qui suivent
+  déjà une source.
+- **Lier tout le scorage** : toutes les pistes (ou seulement les pistes choisies) suivent la
+  source indiquée, ou aucune. Si certaines suivent déjà une autre source, SnooPy demande s'il
+  faut garder leurs liens.
+
+Le menu *Lier à (recalés ensemble)* du navigateur fait la même chose pour une source.
+
+### 9.2 Ce que fait un lien
+
+| Lien | Effet quand une source est recalée |
+|---|---|
+| **groupe ↔ groupe** | même enregistreur, donc **même horloge** : les deux ont exactement le même recalage. À utiliser pour IMU, EPHY et AUX d'un même boîtier |
+| **caméra ou GPS ↔ une autre source** | la **position relative actuelle est gardée** : les deux reçoivent la même correction au même instant, même si elles étaient déjà décalées l'une de l'autre |
+| **piste de scorage → source** | la piste **suit** sa source, dérive comprise |
+| aucun lien | la source ou la piste **ne bouge pas** |
+
+- Une source peut être liée à plusieurs autres : elles forment un ensemble. Une piste de
+  scorage ne suit **qu'une source** à la fois.
+- **Rien n'est lié automatiquement**, sauf les voies calculées à partir d'une vidéo (plugin
+  `videosignals`), liées à leur caméra.
+- Lier une piste à la source **sur laquelle elle a été scorée** : des comportements vus sur la
+  vidéo suivent la caméra ; un hypnogramme suit le groupe de l'EEG.
+- Une piste d'événements suit exactement. Une piste d'états est relue sur sa grille d'époques :
+  un changement d'état peut donc se décaler d'une fraction d'époque ; une copie est gardée dans
+  `Events/Before_resync`.
+
+**Exemple.** La vidéo a 5 s de retard. La piste « Comportement » a été scorée sur la vidéo,
+l'hypnogramme sur l'EEG. Lier « Comportement » à la caméra et l'hypnogramme au groupe EEG, puis
+recaler la caméra : « Comportement » se déplace avec elle, l'hypnogramme ne bouge pas.
+
+### 9.3 Recaler d'après des repères
+Un **repère** est un même événement vu dans plusieurs sources (un choc visible sur
+l'accéléromètre et dans la vidéo, par exemple).
+
+1. **Marquer l'événement dans chaque source** :
+   - voie : clic droit ▸ *Synchro : marquer ici* (marque son groupe d'acquisition) ;
    - vidéo : clic droit dans l'image ▸ *Synchro : marquer cette image* ;
    - GPS : menu *GPS* ▸ trace ▸ *Synchro : marquer au curseur* ;
-   - toute source : bouton *Marquer au curseur* de la fenêtre.
+   - toute source : *Marquer au curseur* dans la fenêtre.
 
    Une source déjà marquée dans le repère en cours commence le repère suivant (ou bouton
-   *Nouveau repère*). Plusieurs repères éloignés dans le temps permettent de corriger une
-   dérive.
-2. **Outils ▸ Synchronisation…** (*Tools ▸ Synchronisation…*, aussi par clic droit dans le
-   navigateur) : le tableau des repères (une colonne par source ; double-clic sur une
-   marque : y aller), puis :
-   - **Référence (ne bouge pas)** : la source qui sert d'horloge ;
-   - pour chaque autre source : *Recaler* (coché ou non), **Mode** *Groupe entier* ou
-     *Fichier par fichier*, **Dérive** (décalage + dérive, horloge trop rapide ou trop
-     lente : 2 repères éloignés ou plus), **Intervalles entre fichiers** (avec la dérive sur
-     le groupe entier : les intervalles sont corrigés aussi) ; la colonne *Résultat* donne
-     le décalage, la dérive et l'écart restant aux repères ;
-   - **Recaler aussi les groupes liés** : des groupes du même enregistreur, liés par clic
-     droit sur leur ligne dans le navigateur ▸ *Lier à (recalés ensemble)*, bougent
-     ensemble.
-3. **Recaler** applique. **Annuler le dernier recalage** (historique de 30 recalages,
-   gardé d'une session à l'autre) et **Revenir à l'origine ▾** (une source ou toutes)
-   réparent une erreur.
+   *Nouveau repère*). Plusieurs repères éloignés permettent de corriger une dérive.
+2. **Outils ▸ Synchronisation…** : dans le tableau des repères, double-clic sur une marque pour
+   y aller. Choisir la **Référence (ne bouge pas)**, puis, pour chaque autre source :
+   - *Recaler* : coché ou non ; **Mode** : *Groupe entier* ou *Fichier par fichier* ;
+   - **Dérive** : décalage + dérive (2 repères éloignés ou plus) ; **Intervalles entre
+     fichiers** : les corriger aussi (horloge qui continue entre les fichiers) ;
+   - **Recaler aussi les sources liées**.
+3. **Vérifier l'aperçu** avant d'appliquer : le graphique montre la correction sur toute la
+   durée de la source et l'écart restant à chaque repère. Cliquer sur un point, ou décocher son
+   repère, l'exclut du calcul. Le texte liste aussi le scorage qui suit, et avertit si une piste
+   n'est pas liée.
+4. **Recaler** applique. **Annuler le dernier recalage** (historique de 30, gardé d'une session
+   à l'autre) et **Revenir à l'origine ▾** (une source ou toutes) réparent une erreur.
 
 ![Synchronisation](manual/img/sync.png)
 
-Le **premier groupe** d'acquisition porte le scorage : il ne reçoit qu'un décalage, jamais
-de dérive (elle décalerait les époques). Les recalages sont écrits dans le `.exp` ; les
-heures d'origine y restent toujours, et les fichiers de données ne changent pas. Les
-repères sont gardés dans le `.pysleep` et masqués quand la fenêtre est fermée.
+Les groupes liés d'un même enregistreur sont ajustés **ensemble**, avec les repères de chacun.
+Les repères sont gardés dans le `.pysleep` et masqués quand la fenêtre est fermée.
+
+**À la souris** : dans le navigateur, clic droit sur la ligne ▸ *Déverrouiller pour recaler*,
+puis glisser la ligne ; tout ce qui la suit se déplace aussi à l'écran. *Recalage du groupe…*
+permet de taper une valeur en secondes.
+
+### 9.4 Corriger la fréquence d'acquisition
+**Outils ▸ Synchronisation… ▸ Fréquence d'acquisition…** : seulement si la fréquence écrite dans
+le `.exp` est **fausse** et que la vraie est connue. Pour une horloge qui dérive, utiliser les
+repères. La fenêtre montre l'effet et les risques (fichiers qui se chevauchent) avant de
+changer. Deux options, décochées par défaut :
+
+- *Corriger aussi les intervalles entre fichiers* : si les heures de début des fichiers sont
+  fausses aussi ;
+- *Appliquer la même correction aux groupes liés* : même enregistreur, même rapport.
+
+Le scorage lié au groupe suit. Les fichiers de données ne sont pas modifiés, et la correction
+s'annule dans la fenêtre Synchronisation.
 
 ## 10. Analyser
 
@@ -653,15 +814,15 @@ repères sont gardés dans le `.pysleep` et masqués quand la fenêtre est ferm�
 - **Épisodes et latences** : durée minimale d'un épisode, épisodes courts, latence
   depuis…
 - Onglets : *Paramètres* (un point par sujet), *Durée des épisodes*, *Dynamique*,
-  *Circadien* (profil 24 h + cosinor), *Transitions*, *Hypnogrammes*, *Tableau*.
+  *Circadien* (profil 24 h + cosinor), *Transitions*, *États*, *Tableau*.
 - **Export** : tables CSV « tidy » (et table large, réglages JSON) pour R / Python /
   SPSS.
 
-![Onglet Hypnogrammes](manual/img/quantif_hypnos.png)
+![Onglet États](manual/img/quantif_hypnos.png)
 
 ### 10.2 Spectres par état
-**Analyse ▸ Spectres par état…** : power spectrum moyen (ou médian) par état de
-l'hypnogramme, pour chaque voie choisie (brute, prétraitée, différentielle…).
+**Analyse ▸ Spectres par état…** : power spectrum moyen (ou médian) par état d'une
+piste d'états, pour chaque voie choisie (brute, prétraitée, différentielle…).
 
 ![Spectres par état](manual/img/statespectra.png)
 
@@ -681,7 +842,7 @@ l'hypnogramme, pour chaque voie choisie (brute, prétraitée, différentielle…
 ### 10.3 Détection d'artefacts
 **Outils ▸ Détection d'artefacts…** : fenêtres de 5 s rejetées sur le mouvement (VeDBA de
 l'accéléromètre), l'amplitude EEG et la corrélation entre voies EEG, avec les mêmes
-seuils pour tout l'enregistrement. Pas besoin d'hypnogramme. Le résultat est une piste
+seuils pour tout l'enregistrement. Pas besoin de scorage. Le résultat est une piste
 d'événements (un état par raison de rejet, sur la voie concernée), utilisable pour
 exclure ces fenêtres des spectres ; option : CSV avec l'heure de chaque fenêtre.
 
@@ -732,6 +893,10 @@ score d'autres animaux **à la seconde**.
     connue ;
   - *les N premières heures scorées* ;
   - *tout le scoré*.
+
+  **Jours appris** (ex. `2` ou `1, 3-4` ; vide = tous) : jour 1 = la date où commence
+  l'enregistrement, jour 2 = le lendemain… Une plage qui passe minuit compte pour le jour où
+  elle commence.
 
   Les heures scorées non apprises servent à mesurer la concordance. *Enregistrer le
   modèle…* (`.psmodel`) / *Utiliser un modèle enregistré* : scorer de nouveaux animaux sans
@@ -986,11 +1151,29 @@ progressives). On affiche l'une, l'autre ou les deux (case œil du panneau Voies
 navigateur). *Options ▸ Scorage ▸ Afficher l'hypnodensité* : décocher pour voir la piste
 d'hypnodensité en couleurs simples.
 
-### 10.5 Détection des micro-éveils et des micromouvements
-**Outils ▸ Détection des micro-éveils…** : cherche dans le sommeil les **micro-éveils**
-(éveil cortical bref) et les **micromouvements** (activité musculaire ou mouvement bref),
-**indépendamment les uns des autres**, sous forme d'**événements**, en continu. C'est un outil séparé du scorage : l'hypnogramme
-garde les grands états, les micro-éveils se comptent comme des événements.
+### 10.5 Détection de l'activité et des micro-éveils
+
+#### Activité (mouvements)
+**Outils ▸ Détection de l'activité…** : chaque mouvement devient un événement *Movement* d'une
+nouvelle piste (« Activity » par défaut), pendant la veille comme pendant le sommeil, sans
+scorage.
+
+![Détection de l'activité](manual/img/activity.png)
+
+- **Mesure du mouvement** : VeDBA de l'accéléromètre (§ 6.2), EMG (passe-haut 10 Hz, valeur
+  efficace), ou les deux ; pas de 0,1 s. Choisir les voies X, Y, Z et EMG.
+- **Seuil** : *Seuil fixé* (défaut : VeDBA 0,05 g) ou *Seuil appris (bruit de fond +
+  sensibilité)*. Plusieurs valeurs créent une piste chacune.
+- **Durées** : mouvements séparés de moins de 0,3 s réunis ; durée minimale 1 s. La baisser pour
+  garder les mouvements très brefs (micromouvements, twitches).
+- *Mesurer et afficher la distribution* montre la mesure, le seuil et la part du temps en
+  mouvement, avant de *Créer les pistes*.
+
+#### Micro-éveils
+**Outils ▸ Détection des micro-éveils…** : cherche dans le sommeil les **micro-éveils** (éveil
+cortical bref, avec ou sans mouvement), sous forme d'**événements**, en continu. L'hypnogramme
+garde les grands états. Les micromouvements ne sont plus cherchés ici : utiliser la détection
+de l'activité.
 
 ![Détection des micro-éveils](manual/img/microarousal.png)
 
@@ -1005,14 +1188,11 @@ garde les grands états, les micro-éveils se comptent comme des événements.
     (ex. AW) : les états qui servent d'exemples d'éveil ;
   - *Exiger aussi une hausse de l'EMG ou du mouvement pendant* : voir plus bas (sommeil
     paradoxal) ;
-  - **durées** (ce sont des choix de définition, pas des seuils sur un signal) :
-    **minimale d'un micro-éveil** (1 s), **minimale d'un micromouvement** (0,5 s : les
-    mouvements sont souvent plus brefs), maximale (15 s : au-delà, c'est un épisode
-    d'éveil), fusion de deux événements séparés de moins de 0,5 s, **sommeil stable
-    minimal avant un micro-éveil** (0 s ; 10 s = critère AASM humain) ;
-  - *Détecter aussi les micromouvements*.
+  - **durées** (des choix de définition, pas des seuils sur un signal) : minimale (1 s),
+    maximale (15 s : au-delà, c'est un épisode d'éveil), fusion de deux événements séparés de
+    moins de 0,5 s, **sommeil stable minimal avant** (0 s ; 10 s = critère AASM humain).
 - **Rapport** : par état de sommeil, heures, nombre de micro-éveils par heure, part avec
-  mouvement, durée médiane, micromouvements par heure.
+  mouvement, durée médiane.
 
 **Comment ça marche**
 
@@ -1027,48 +1207,32 @@ garde les grands états, les micro-éveils se comptent comme des événements.
 
    Chaque mesure est utilisée de trois façons : **normalisée** sur l'enregistrement
    (médiane / écart interquartile), **lissée sur 1 s**, et **rapportée au sommeil
-   environnant** (moins la médiane des secondes de sommeil des ±30 s) : c'est la
-   *variation* par rapport au sommeil de ce moment qui compte.
+   environnant** (moins la médiane des secondes de sommeil des ±30 s).
 2. **Apprentissage sur l'enregistrement lui-même**, d'après son hypnogramme : seuls les
    instants **sûrs** servent d'exemples, au cœur des épisodes d'au moins 20 s et à plus
-   de 3 s d'une transition (les bords d'épisodes et les épisodes courts sont ambigus).
-   Chaque animal a ainsi sa propre référence : pas de seuil commun à tous.
-3. **Signature corticale** : **une forêt aléatoire par état de sommeil**, qui apprend
-   *éveil contre cet état* avec les mesures **EEG seulement** (150 arbres, au plus 60 000
-   instants par classe, classes équilibrées). Pour le SWS, elle oppose l'éveil au
-   sommeil lent ; pour le PS, l'éveil au sommeil paradoxal. Elle donne, tous les
-   0,25 s, la probabilité que l'EEG soit celui de l'éveil.
-4. **Signature motrice** : une autre forêt aléatoire apprend *éveil actif contre
-   sommeil* avec les mesures **EMG et mouvement seulement**. Elle donne la probabilité
-   que l'activité motrice soit celle de l'éveil actif.
-5. **Où chercher** : dans le sommeil (états cochés), et aussi dans les **épisodes d'éveil
-   courts** (au plus la durée maximale) entourés de sommeil : un éveil bref scoré à la
-   main est un candidat. Chacun est rattaché à l'état de sommeil qui le précède.
-6. **Micro-éveil** : un passage où la probabilité d'éveil cortical (lissée sur 0,5 s)
-   dépasse 0,5, c'est-à-dire où l'EEG ressemble plus à l'éveil qu'au sommeil de ce
-   moment. Passages séparés de moins de la durée de fusion : réunis ; durée gardée
-   entre le minimum et le maximum ; **rejeté** s'il touche (à 1 s près) un épisode
-   d'éveil (c'est alors le début ou la fin d'un vrai éveil) ou le bord de
-   l'enregistrement ; avec un *sommeil stable minimal avant*, rejeté si le sommeil n'a
-   pas été continu (et sans autre micro-éveil) pendant ce temps.
-   - **Avec mouvement** : si la signature motrice dépasse aussi 0,5 pendant
-     l'événement, noté en commentaire (*with movement*).
-   - Commentaire `p=` : la probabilité d'éveil cortical la plus haute de l'événement.
-7. **Micromouvement** : un passage du sommeil où la **signature motrice** dépasse 0,5,
-   **indépendamment de l'EEG** : un mouvement pendant un micro-éveil donne aussi un
-   micromouvement (on voit ainsi si le mouvement précède, accompagne ou suit l'éveil
-   cortical). Durée minimale propre (0,5 s par défaut), même durée maximale et même
-   fusion que les micro-éveils. Sans accéléromètre, seul l'EMG est utilisé ; sans EMG ni
-   accéléromètre, il n'y a pas de micromouvements. Les **twitches** du sommeil
-   paradoxal assez longs peuvent apparaître comme micromouvements en PS.
+   de 3 s d'une transition. Chaque animal a ainsi sa propre référence : pas de seuil commun.
+3. **Signature corticale** : **une forêt aléatoire par état de sommeil** apprend *éveil contre
+   cet état* avec les mesures **EEG seulement** (150 arbres, au plus 60 000 instants par
+   classe, classes équilibrées). Elle donne, tous les 0,25 s, la probabilité que l'EEG soit
+   celui de l'éveil.
+4. **Signature motrice** : une autre forêt apprend *éveil actif contre sommeil* avec l'**EMG et
+   le mouvement seulement**. Elle sert au commentaire *with movement* et à l'exigence de
+   mouvement ci-dessous.
+5. **Où chercher** : dans le sommeil (états cochés), et dans les **épisodes d'éveil courts** (au
+   plus la durée maximale) entourés de sommeil. Chaque candidat est rattaché à l'état de sommeil
+   qui le précède.
+6. **Micro-éveil** : un passage où la probabilité d'éveil cortical (lissée sur 0,5 s) dépasse
+   0,5. Passages proches réunis ; durée gardée entre le minimum et le maximum ; **rejeté** s'il
+   touche (à 1 s près) un épisode d'éveil ou le bord de l'enregistrement ; avec un *sommeil
+   stable minimal avant*, rejeté si le sommeil n'a pas été continu pendant ce temps.
+   Commentaire `p=` : la probabilité la plus haute de l'événement.
 
 **Le cas du sommeil paradoxal.** L'EEG du PS (thêta régulier, peu de delta) ressemble à
-celui de l'éveil. Le classifieur *éveil contre PS* s'appuie sur ce qui les distingue chez
-cet animal (régularité et amplitude du thêta, delta, hautes fréquences), mais il se
-trompe plus souvent qu'en SWS : on trouve davantage de micro-éveils en PS. Pour
-n'accepter en PS que les éveils accompagnés d'une hausse du tonus musculaire, cocher PS
-dans **Exiger aussi une hausse de l'EMG ou du mouvement pendant** (critère inspiré de la
-règle AASM humaine pour le REM ; il n'existe pas de standard équivalent chez le rongeur).
+celui de l'éveil : le classifieur se trompe plus souvent qu'en SWS et trouve davantage de
+micro-éveils. Pour n'accepter en PS que les éveils accompagnés d'une hausse du tonus
+musculaire, cocher PS dans **Exiger aussi une hausse de l'EMG ou du mouvement pendant**
+(critère inspiré de la règle AASM humaine pour le REM ; il n'existe pas de standard équivalent
+chez le rongeur).
 
 **Limites.** Le scorage manuel par époques de 5 s ne contient pas d'éveils de moins de
 5 s : la détection retrouve 86 à 95 % des éveils brefs scorés à la main dans le sommeil,
@@ -1076,12 +1240,12 @@ mais le nombre de fausses détections ne peut pas être mesuré sans micro-évei
 la seconde. Vérifier à l'écran ; pour une validation, marquer quelques dizaines de
 micro-éveils à la main et comparer les deux pistes d'événements.
 
-**Résultat** : une piste d'événements (*Micro-arousals*) avec deux types indépendants
-(ils peuvent se chevaucher) : **Micro-arousal** et **Micro-movement**.
+**Résultat** : une piste d'événements *Micro-arousals*, avec un seul type : **Micro-arousal**.
 
 ### 10.6 Calibration IMU
 **Outils ▸ Calibration IMU…** : calibration de l'accéléromètre, du magnétomètre et du
-gyroscope (reprise de l'outil AccMagnCalibration de SlipAnalysis).
+gyroscope (reprise de l'outil AccMagnCalibration de SlipAnalysis). La fenêtre reste ouverte à
+côté de la fenêtre principale, que l'on peut continuer à utiliser.
 
 ![Calibration IMU](manual/img/imucalib.png)
 
@@ -1108,11 +1272,18 @@ gyroscope (reprise de l'outil AccMagnCalibration de SlipAnalysis).
    capteurs sont calibrés quand même**. Magnétomètre perturbé une partie du temps : le
    calibrer sur une période propre (*de* … *à*).
 4. **Position de référence** (orientation du logger, facultatif) : l'**instant** (bouton
-   *Curseur* : celui de l'enregistrement ouvert) où le logger est dans la position voulue,
+   *Curseur*, ou case *Suivre le curseur*) où le logger est dans la position voulue,
    et le **mode** : *À plat (cap conservé)* — la pesanteur de la référence devient l'axe Z —
    ou *Tout à zéro (cap compris)* — en plus, le cap de X devient 0 (magnétomètre calibré
    nécessaire). **Définir la position de référence** calcule la correction (affichée en
-   roll / pitch / yaw) ; elle est retirée si la calibration est recalculée.
+   roll / pitch / yaw) ; elle est retirée si la calibration est recalculée. C'est le **seul**
+   endroit où elle se définit : l'orientation 3D (§ 10.9) la reprend.
+
+**Tracer ces données avec la calibration** passe les données choisies en 1 et 2 dans la
+calibration actuelle **sans la recalculer** : brut en gris, calibré en couleur, avec l'écart à la
+sphère. Utile pour vérifier une calibration chargée sur un autre enregistrement. En 3D, les axes
+fins et la flèche blanche montrent le repère de référence et la verticale (ou le nord
+magnétique) ; *Dans le repère de référence* y tourne les points.
 
 **Enregistrer la calibration…** / **Charger une calibration…** : fichier `.pscalib`,
 réutilisable sur d'autres enregistrements ; la position de référence y est enregistrée
@@ -1120,9 +1291,12 @@ aussi : tous les enregistrements faits avec le même logger reçoivent la même 
 sans la refaire. **Appliquer à l'enregistrement ouvert** crée des voies calibrées « … cal »
 (voies dérivées : les fichiers de données ne sont pas modifiés), exprimées dans le repère de
 référence s'il y en a un. À la réouverture de la fenêtre, la calibration déjà appliquée (et
-sa référence) est rechargée.
+sa référence) est rechargée et les données sont tracées avec elle.
 
-### 10.7 Scorage non supervisé
+### 10.7 Scorage non supervisé (plugin à installer)
+**Plugin externe.** Cet outil est un prototype : depuis la 0.10.0 il n'est plus fourni avec
+SnooPy. Installer le plugin `unsupervised` (§ 12) pour avoir son entrée dans *Outils*.
+
 **Outils ▸ Scorage non supervisé…** : découvre les états **sans scorage manuel ni seuil**, à
 partir de toutes les voies utiles (plusieurs EEG, EMG, accéléromètre, pouls,
 température, position…). Fonctionne chez le rongeur comme chez l'humain ou d'autres
@@ -1299,18 +1473,14 @@ curseur (panneau **Orientation 3D**), et voies d'angles calculées avec les autr
    / équilibré / lisse) : juste même pendant les mouvements rapides. Elle est calculée
    **une fois** sur tout l'enregistrement, en tâche de fond (progression dans le panneau),
    et gardée en cache sur le PC.
-2. **Position de référence** : placer le curseur sur un moment où le logger est dans la
-   position voulue (animal immobile, à plat…) ; *Mise à plat* (le cap réel est gardé) ou
-   *Tout à zéro* (le cap de la référence devient 0). Les angles sont ensuite comptés depuis
-   elle.
-3. **Voies d'angles**, par famille (à cocher librement) :
+2. **Voies d'angles**, par famille (à cocher librement) :
 
    | Famille | Voies |
    |---|---|
    | Angles d'Euler (Z-Y-X) | Roll, Pitch, cap |
    | Inclinaison | *Tilt from vertical* (écart à la verticale, 0–180°, sans le problème des angles d'Euler vers ±90°), *Tilt direction* (vers où le logger penche : 0° = +X vers le bas, 90° = +Y vers le bas) |
    | Élévation des axes | angle de X, Y et Z avec l'horizontale (+ = vers le haut) |
-   | Quaternion / rotation | quaternion w, x, y, z (corps → monde Est, Nord, Haut ; sans unité, pour l'export), *Rotation from reference* (référence *Tout à zéro*) |
+   | Quaternion / rotation | quaternion w, x, y, z (corps → monde Est, Nord, Haut ; sans unité, pour l'export), *Rotation from reference* (si la calibration IMU a une référence *Tout à zéro*) |
 
    **Signes** : *Biologging* (pitch + = nez vers le haut, roll + = côté droit vers le bas ;
    défaut) ou *SnooPy* (pitch + = X vers le bas, comme clic droit ▸ *Angles / activité (X, Y, Z)*) ; seul le
@@ -1320,20 +1490,29 @@ curseur (panneau **Orientation 3D**), et voies d'angles calculées avec les autr
    (gyroscope, drifts)* (pas de nord, dérive lentement) ; avec l'accéléromètre seul, pas de
    cap ni de quaternion (cases grisées, la raison s'affiche au survol).
 
-Le **panneau** montre le logger (boîtier, ou un **modèle 3D** STL / OBJ : clic droit ▸
-*Modèle 3D* ▸ *Importer un modèle…*, aligné sur ses axes à l'import — le plus long vers
-l'avant, le plus court vers le haut —, *Orienter…*, *Couleur…*), ses axes X (rouge), Y
-(vert), Z (bleu), le nord (N) et l'est (E) au sol, et les angles au curseur. Clic droit ▸
-*Définir la position au curseur comme référence*, *Réglages…*. Le fichier du modèle n'est
-jamais modifié ; réglages et référence sont gardés dans le `.pysleep`.
+**Position de référence** (montage du logger sur l'animal) : elle se définit **une seule fois**,
+dans la calibration IMU (§ 10.6, cadre 4), et les voies « … cal » en tiennent compte. Il n'y en a
+plus dans cette fenêtre.
+
+Le **panneau** montre le logger, ses axes X (rouge), Y (vert), Z (bleu), le nord (N) et l'est
+(E) au sol, et les angles au curseur. Clic droit ▸ **Modèle 3D** :
+
+- *Modèle affiché* : le boîtier, un modèle **fourni** (*Crâne de rat*, *Tête humaine*, déjà
+  orientés), ou *Importer un modèle (STL, OBJ)…*, aligné sur ses axes à l'import (le plus long
+  vers l'avant, le plus court vers le haut) ;
+- *Orientation du modèle* : *Orienter…*, quarts de tour, *Aligner sur ses axes* ; seul le dessin
+  tourne, pas les angles mesurés ;
+- *Apparence* : *Couleur…*.
+
+Le fichier du modèle n'est jamais modifié ; les réglages sont gardés dans le `.pysleep`.
 
 ## 11. Générer une vidéo
 **Outils ▸ Générer une vidéo…** (équivalent de VideoGeneration de SlipAnalysis) :
 
-- **Source** : les morceaux (*bouts*) des états d'un hypnogramme ou des types d'une piste
+- **Source** : les morceaux (*bouts*) des états d'une piste ou des types d'une piste
   d'événements (durée minimale), ou toute une plage début → fin.
 - **Contenu de l'image** : caméras, voies (avec les échelles et filtres de l'affichage)
-  et durée de leur fenêtre, horloge, bandeau d'hypnogramme, marqueurs (traits
+  et durée de leur fenêtre, horloge, bandeau d'états, marqueurs (traits
   verticaux), événements superposés.
 - **Sortie** : paysage / portrait / personnalisé, un fichier par morceau ou un seul
   fichier (*AllBouts*), son de la 1re caméra, dossier, préfixe, format, images/s.
@@ -1354,40 +1533,57 @@ Les réglages (préréglages de filtres et d'états, couleurs, unités) sont pro
 PC ; pour les transporter, exporter / importer les préréglages (`.psfilters`, `.psstates`)
 ou un layout (`.pslayout`).
 
+### Le menu Outils
+Les outils sont rangés par type :
+
+| Partie | Outils |
+|---|---|
+| Scorage du sommeil | Scorage automatique (§ 10.4) |
+| Détection d'événements | artefacts (§ 10.3), activité et micro-éveils (§ 10.5) |
+| Capteurs de mouvement (IMU) | Calibration IMU (§ 10.6), Orientation 3D (§ 10.9) |
+| Vidéo et synchronisation | Synchronisation et Liens entre sources (§ 9), Générer une vidéo (§ 11) |
+| Plugins | les outils des plugins que vous avez ajoutés, et *Gérer les plugins…* |
+
+![Menu Outils](manual/img/menu_outils.png)
+
 ### Plugins
-Les imports (Phynitty, GPS, BORIS, SleepWorks, YouSleep), les outils (scorage automatique,
-scorage non supervisé, micro-éveils, artefacts, calibration IMU, orientation 3D, génération de
-vidéo) et les analyses (quantification, spectres par état, comparaison de scorages) sont des
-**plugins** : des modules qui ajoutent leurs
-entrées aux menus *Fichier*, *Signaux*, *Scorage ▸ Importer / Exporter*, *Analyse* et
-*Outils*, ou un panneau. **Outils ▸ Plugins…** (Tools ▸ Plugins…) les liste avec leur
-**type** (*Import*, *Export*, *Traitement de voie*, *Analyse*, *Outil*, *Menu*, *Panneau*,
-*Lecteur* : d'après ce que le plugin ajoute), leur version, leur origine (*fourni*,
-*utilisateur*, *paquet*) et leur état. La liste se filtre par type (menu *Type*) ou par
-un mot (champ *Rechercher*, dans le nom, l'identifiant ou la description) ; la description
-du plugin sélectionné indique les entrées qu'il ajoute. Décocher un plugin le désactive
-(ses menus disparaissent) ; l'effet est appliqué au **prochain démarrage**. Un plugin en
-erreur est signalé ici sans empêcher SnooPy de démarrer.
+Presque tous les imports, outils et analyses sont des **plugins** : des modules qui ajoutent
+leurs entrées aux menus, ou un panneau. La plupart sont fournis avec SnooPy.
+
+**Outils ▸ Gérer les plugins…** les liste avec leur type, leur version, leur origine (*fourni*,
+*utilisateur*, *paquet*) et leur état ; la liste se filtre par type ou par mot. Décocher un
+plugin le désactive au **prochain démarrage**. Un plugin en erreur est signalé ici sans empêcher
+SnooPy de démarrer.
 
 ![Plugins](manual/img/plugins.png)
 
-**Ajouter un plugin** : **Installer un plugin (.zip)…** (une archive de plugin, ou l'archive
-d'un dépôt GitHub qui en contient plusieurs) ; ou copier son dossier (ou son fichier `.py`)
-dans le dossier des plugins de l'utilisateur, `%APPDATA%\SnooPy\plugins` (bouton *Ouvrir le
-dossier des plugins*). Puis redémarrer. Une version déjà installée est gardée dans
-`plugins_backup`. **Désinstaller** (plugins installés seulement, pas ceux fournis avec
-SnooPy) le déplace dans `plugins_backup\<nom>_<date>_uninstalled` (récupérable) ; effet au
-prochain démarrage.
+**Plugins à installer.** Ceux-ci sont publiés à part
+(https://github.com/palibourel0/snoopy.plugin) :
 
-Des plugins supplémentaires (import de profondeur / température d'un TDR…) sont publiés à
-part : https://github.com/palibourel0/snoopy.plugin. Écrire un plugin : guide
-`docs/PLUGINS.md` et modèle `docs/plugin_template/`.
+| Plugin | Ce qu'il ajoute |
+|---|---|
+| `boris` | Scorage ▸ Importer ▸ projet et événements BORIS (§ 7.8). **Fourni avec SnooPy jusqu'à la 0.9.8** |
+| `unsupervised` | Outils ▸ Scorage non supervisé (§ 10.7, prototype). **Fourni avec SnooPy jusqu'à la 0.9.8** |
+| `videosignals` | Outils ▸ Mouvement dans la vidéo : mouvement mesuré dans des zones dessinées sur l'image d'une caméra, ajouté comme de nouvelles voies liées à cette caméra |
+| `tdr` | Fichier ▸ Importer des signaux ▸ Ajouter des données TDR (profondeur, température) |
+
+L'**orientation 3D** a fait le chemin inverse : elle est fournie avec SnooPy depuis la 0.9.7 ;
+désinstaller une ancienne copie installée à la main.
+
+**Installer** : sur la page GitHub, *Code ▸ Download ZIP*, puis *Outils ▸ Gérer les plugins… ▸
+Installer un plugin (.zip)…* ; choisir le plugin voulu, ou tous, et redémarrer. L'archive d'un
+seul plugin convient aussi. Pour mettre à jour un plugin, installer sa nouvelle archive :
+l'ancienne version est gardée dans `plugins_backup`. **Désinstaller** (plugins installés
+seulement) y déplace aussi le plugin. Les plugins de l'utilisateur sont dans
+`%APPDATA%\SnooPy\plugins`.
+
+Écrire un plugin : guide `docs/PLUGINS.md` et modèle `docs/plugin_template/`.
 
 ## 13. Problèmes fréquents
 
 | Problème | Solution |
 |---|---|
-| L'hypnogramme du haut est vide par endroits | partie pas encore scorée (ou piste vide) |
+| Une piste d'états est vide par endroits | partie pas encore scorée (ou piste vide) |
 | Une vidéo n'apparaît pas au bon moment | § 9 Synchronisation ; vérifier le fuseau (*Informations sur l'enregistrement*) |
 | Des événements BORIS tombent hors de l'enregistrement | fuseau du « time offset » ou *Décalage* à l'import ; après coup : *Gestionnaire des pistes ▸ Décaler les temps…* |
 | Des états importés apparaissent dans toutes les sessions | ne cocher « Enregistrer aussi comme définition » que pour une liste à réutiliser ; supprimer un préréglage dans *Définitions des événements* |
@@ -1398,8 +1594,13 @@ part : https://github.com/palibourel0/snoopy.plugin. Écrire un plugin : guide
 | Beaucoup de micro-éveils en sommeil paradoxal | cocher PS dans *Exiger aussi une hausse de l'EMG ou du mouvement pendant* |
 | Scorage automatique / micro-éveils indisponibles | l'environnement doit contenir scikit-learn (`conda env update -f environment.yml`) |
 | Calibration IMU : « Ajustement impossible : les mesures ne dessinent pas une sphère » | trop peu d'orientations, ou capteur perturbé (magnétomètre près d'un sol ou d'un objet magnétique) : choisir une période propre (*de* … *à*), ou un fichier de calibration ; les autres capteurs sont calibrés quand même |
-| Un plugin installé et un plugin fourni ont le même identifiant (erreur « identifiant déjà utilisé par un autre plugin ») | *Outils ▸ Plugins…* ▸ *Désinstaller* la copie installée (ex. l'ancienne *Orientation 3D (IMU)*, fournie depuis la 0.9.7) |
-| Une entrée de menu (import, outil, analyse) a disparu | plugin désactivé ou en erreur : *Outils ▸ Plugins…*, le recocher (prochain démarrage) ou lire son erreur |
+| Un plugin installé et un plugin fourni ont le même identifiant (erreur « identifiant déjà utilisé par un autre plugin ») | *Outils ▸ Gérer les plugins…* ▸ *Désinstaller* la copie installée (ex. l'ancienne *Orientation 3D (IMU)*, fournie depuis la 0.9.7) |
+| Les imports BORIS ou le scorage non supervisé ont disparu | ce sont maintenant des plugins à installer (§ 12) |
+| Après un recalage, des événements ne sont plus en face de la vidéo ou du signal | la piste n'était pas liée à cette source : annuler le recalage, la lier (§ 9.1), recaler |
+| Une trace GPS a disparu d'un ancien enregistrement | réimporter son CSV (§ 4.7) |
+| Trace GPS ou CSV : « aucun recouvrement » | fuseau horaire des heures du fichier, ou date (§ 4.3, § 4.7) |
+| Un autre PC n'affiche pas un scorage récent | son SnooPy est antérieur à la 0.10.0 : le mettre à jour (§ 2) |
+| Une entrée de menu (import, outil, analyse) a disparu | plugin désactivé ou en erreur : *Outils ▸ Gérer les plugins…*, le recocher (prochain démarrage) ou lire son erreur |
 
 ## 14. Raccourcis clavier (résumé)
 
@@ -1428,6 +1629,23 @@ part : https://github.com/palibourel0/snoopy.plugin. Écrire un plugin : guide
 | Ctrl+E · Ctrl+T · F6 | liste des événements · pistes · quantification |
 | Ctrl+A · Échap · F2 | tout sélectionner · désélectionner · renommer |
 
+## 15. Ce qui a changé dans la 0.10.0
+
+- **Pistes d'états en texte** (`.epochs.tsv`, `.density.tsv`) au lieu des `.H` binaires ;
+  « hypnogramme » devient « piste d'états » dans les menus (§ 2, § 7). Mettre à jour tous les
+  PC ensemble.
+- **Liens entre sources** : fenêtre à part dans *Outils*. Le scorage ne suit que la source à
+  laquelle il est lié ; caméras et traces GPS peuvent être liées (§ 9).
+- **Synchronisation** : la fréquence d'acquisition se corrige ici, et le premier groupe accepte
+  une dérive (§ 9).
+- **Import CSV** : nouveau `.exp` à partir d'un CSV, heure sans date, format de l'heure, valeur
+  des cases vides (§ 4.3).
+- **GPS** : CSV converti en `.gps.tsv` dans `GPS/` ; anciennes traces à réimporter (§ 4.7).
+- **Dossiers conseillés** : les signaux convertis vont dans `Signals/` (§ 2).
+- **Plugins** : `boris` et `unsupervised` sont à installer ; menu *Outils* rangé par type (§ 12).
+- **Orientation 3D** : crâne de rat et tête humaine fournis (§ 10.9). **Artefacts** : critères à
+  cocher, filtre de départ au choix (§ 10.3).
+
 ---
 
 ## Mettre à jour ce manuel
@@ -1437,7 +1655,8 @@ sources ; `docs/MANUAL.pdf` et `docs/MANUAL_en.pdf` en sont générés.
 
 1. Modifier les deux fichiers en même temps que le code (même commit).
 2. Si l'interface a changé, refaire les captures :
-   `python tools/manual_shots.py <enregistrement.exp>` (français, `docs/manual/img`) et
-   `python tools/manual_shots.py <enregistrement.exp> --lang en` (anglais,
-   `docs/manual/img_en`) ; rien n'est écrit dans les données.
+   `python tools/manual_shots.py --demo` (français, `docs/manual/img`) et
+   `python tools/manual_shots.py --demo --lang en` (anglais, `docs/manual/img_en`).
+   L'enregistrement est simulé (`tools/manual_demo.py`) ; un vrai `.exp` à la place de `--demo`
+   convient aussi, rien n'est écrit dans ses données.
 3. Régénérer les PDF : `python tools/build_manual.py` (les deux langues).

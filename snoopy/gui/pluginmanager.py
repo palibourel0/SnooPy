@@ -461,7 +461,7 @@ class PluginDialog(QDialog):
         lay.addLayout(row)
         self.table = QTableWidget(len(manager.infos), 6)
         self.table.setHorizontalHeaderLabels([tr("Actif"), tr("Plugin"), tr("Type"), tr("Version"),
-                                              tr("Source"), tr("État")])
+                                              tr("Source"), tr("Statut")])
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)

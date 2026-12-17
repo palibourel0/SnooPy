@@ -26,7 +26,7 @@ def manual_file() -> str:
 AUTHOR = "Paul-Antoine Libourel"
 EMAIL = "pa.libourel@cnrs.fr"
 WEBSITE = "http://palibourel.cnrs.fr"
-REPO = "https://github.com/palibourel0/PySleep"
+REPO = "https://github.com/palibourel0/SnooPy"
 AFFILIATION = "CNRS, Center for Functional and Evolutionary Ecology (CEFE)"
 LICENSE_NAME = "GNU General Public License v3.0"
 LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
