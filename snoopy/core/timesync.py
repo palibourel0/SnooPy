@@ -660,6 +660,54 @@ def rate_effect(rec, g, fs: float, gaps: bool, rates: dict | None = None) -> Rat
     return out
 
 
+# ---------------------------------------------------------------------------- heures de début
+def _overlap(pos) -> float:
+    """Recouvrement total (s) entre les fichiers d'une même source."""
+    tot, end = 0.0, None
+    for a, b in sorted((p.start, p.end) for p in pos):
+        if end is not None and a < end:
+            tot += min(b, end) - a
+        end = b if end is None else max(end, b)
+    return tot
+
+
+def moved_positions(before, d: float, files: dict) -> list:
+    """Places des fichiers `before` (_positions) : tous déplacés de d (s), sauf ceux de
+    files = {id(fichier): son propre déplacement (s)}."""
+    return [replace(p, start=p.start + files.get(id(p.file), d)) for p in before]
+
+
+def plan_starts(rec, moves: dict, linked: bool = True) -> list:
+    """Recalages qui changent l'heure de début de sources ou de fichiers (rien n'est modifié ; TStart
+    reste dans le .exp). moves : {clé: (déplacement de la source (s), {id(fichier): déplacement total de ce
+    fichier (s)})}. linked : les sources liées qui ne sont pas dans `moves` reçoivent la même correction."""
+    out, taken = [], set(moves)
+    for key, (d, files) in moves.items():
+        kind, src = source(rec, key)
+        before = _positions(rec, key)
+        if src is None or not before:
+            continue
+        acts = []
+        if abs(d) > 1e-9:
+            acts.append(Action(key, kind, "group", text=f"{src.name} : {d:+.3f} s", fit=Fit(
+                src.shift + d, getattr(src, "scale", 1.0), getattr(src, "anchor", None),
+                getattr(src, "scale_gaps", True))))
+        own = [(p.file, files[id(p.file)] - d) for p in before if abs(files.get(id(p.file), d) - d) > 1e-9]
+        if own and kind != "gps":
+            # décalage d'un fichier de groupe : compté dans la partie étirée si la dérive part d'une ancre
+            k = src.scale if kind == "group" and src.scale_gaps and src.anchor is not None else 1.0
+            acts.append(Action(key, kind, "file", text=f"{src.name} : " + ", ".join(
+                f"{_base(f.path)} {x + d:+.3f} s" for f, x in own), files=[
+                (f, (f.shift or 0.0) + x / k, (f.scale or 1.0) if kind == "camera" else None) for f, x in own]))
+        out += acts
+        if linked and acts:
+            new = _follow(rec, key, [k for k in linked_keys(rec, key) if k not in taken], before,
+                          moved_positions(before, d, files), per_file=abs(d) <= 1e-9)
+            taken |= {a.key for a in new}
+            out += new
+    return out
+
+
 def touches_groups(actions_or_keys, rec=None) -> bool:
     """Ces recalages demandent de rouvrir l'enregistrement (signaux ou GPS ; avec rec : aussi une
     caméra suivie par une piste de scorage)."""

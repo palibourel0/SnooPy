@@ -1608,7 +1608,8 @@ class MainWindow(QMainWindow):
         from .sync import SyncDialog
         if getattr(self, "_sync_dlg", None) is None:
             self._sync_dlg = SyncDialog(self.ctx, self.apply_sync, self, reset_fn=self.reset_sync,
-                                        undo_fn=self.undo_sync, rate_fn=self.change_rates)
+                                        undo_fn=self.undo_sync, rate_fn=self.change_rates,
+                                        start_fn=self.change_starts)
         self._sync_dlg.show()
         self._sync_dlg.raise_()
 
@@ -1651,6 +1652,15 @@ class MainWindow(QMainWindow):
         self.ctx.sync.push_undo(rec, what, before, saved(rec))
         self._commit_timing(keys, what)
 
+    def change_starts(self):
+        """Fenêtre Synchronisation ▸ Heures de début… : sources ou fichiers placés à une heure saisie."""
+        if self.ctx.rec is None or not self._sync_writable():
+            return
+        from .startdlg import StartDialog
+        d = StartDialog(self.ctx.rec, self._sync_dlg or self)
+        if d.exec():
+            self.apply_sync(d.actions(), tr("Heures de début"))
+
     def _commit_timing(self, keys, msg) -> bool:
         """Enregistre des recalages déjà appliqués en mémoire. Groupes d'acquisition / GPS : .exp
         enregistré puis rouvert (fichiers replacés) ; caméras seules : affichage rafraîchi."""
@@ -1687,7 +1697,7 @@ class MainWindow(QMainWindow):
             return False
         return True
 
-    def apply_sync(self, actions):
+    def apply_sync(self, actions, label=""):
         """Applique les recalages de la fenêtre Synchronisation (enregistrés dans le .exp, heures
         d'origine gardées) ; l'état d'avant est gardé pour « Annuler le dernier recalage »."""
         if not actions or not self._sync_writable():
@@ -1697,7 +1707,8 @@ class MainWindow(QMainWindow):
         if not self._confirm_group_move(keys):
             return
         rec = self.ctx.rec
-        names = ", ".join(a.key.partition(":")[2] for a in actions)
+        names = ", ".join(dict.fromkeys(a.key.partition(":")[2] for a in actions))
+        what = f"{label or tr('Recalé')} : {names}"
         from ..scoring.follow import saved
         before = TS.snapshot(rec)
         try:
@@ -1705,8 +1716,8 @@ class MainWindow(QMainWindow):
         except OSError as e:
             self._timing_failed(e)
             return
-        self.ctx.sync.push_undo(rec, f"{tr('Recalé')} : {names}", before, saved(rec))
-        self._commit_timing(keys, f"{tr('Recalé')} : {names}")
+        self.ctx.sync.push_undo(rec, what, before, saved(rec))
+        self._commit_timing(keys, what)
 
     def undo_sync(self):
         """Revient à l'état d'avant le dernier recalage de la fenêtre Synchronisation."""

@@ -1865,6 +1865,35 @@ EN.update({
         "Also correct the intervals between files",
     "Décoché : la fréquence écrite était fausse, mais les heures de début des fichiers sont justes. Coché : l'horloge de l'enregistreur dérivait, les débuts de fichiers sont corrigés dans le même rapport, depuis le premier.":
         "Unchecked: the written rate was wrong, but the start times of the files are right. Checked: the clock of the logger drifted, the file starts are corrected in the same ratio, from the first one.",
+    "Heures de début…":
+        "Start times…",
+    "Heures de début":
+        "Start times",
+    "Changer l'heure de début d'un groupe, d'une caméra ou d'un seul fichier, sans repère":
+        "Change the start time of a group, a camera or a single file, without marks",
+    "À utiliser si vous connaissez la bonne heure ou le bon décalage. Si vous avez des repères communs avec une autre source, utilisez plutôt la fenêtre Synchronisation. Saisissez l'heure (avec ou sans la date) ou le décalage en secondes, sur la ligne d'un groupe (tous ses fichiers) ou d'un seul fichier.":
+        "Use if you know the right time or the right shift. If you have marks shared with another source, use the Synchronisation window instead. Type the time (with or without the date) or the shift in seconds, on the line of a group (all its files) or of a single file.",
+    "fichiers": "files",
+    "Groupe / fichier":
+        "Group / file",
+    "Début d'origine":
+        "Original start",
+    "Début actuel":
+        "Present start",
+    "Déplacer aussi les sources liées":
+        "Also move the linked sources",
+    "Coché : les sources liées reçoivent le même déplacement. Décoché : elles restent en place. Une source dont vous avez saisi l'heure garde votre valeur.":
+        "Ticked: the linked sources are moved by the same amount. Unticked: they stay in place. A source whose time you typed keeps your value.",
+    "Changer les heures":
+        "Change the times",
+    "Changer les heures de début ?":
+        "Change the start times?",
+    "qui ne bouge pas":
+        "which does not move",
+    "Durée totale de l’enregistrement":
+        "Total duration of the recording",
+    "Heure ou décalage illisible":
+        "Unreadable time or shift",
     "Changer la fréquence":
         "Change the rate",
     "Fichier de temps : les heures ne changent pas, seulement la grille de lecture.":

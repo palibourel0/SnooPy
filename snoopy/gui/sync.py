@@ -242,10 +242,11 @@ MODES = (("group", "Groupe entier"), ("file", "Fichier par fichier"))
 
 
 class SyncDialog(QDialog):
-    def __init__(self, ctx, apply_fn, parent=None, reset_fn=None, undo_fn=None, rate_fn=None):
+    def __init__(self, ctx, apply_fn, parent=None, reset_fn=None, undo_fn=None, rate_fn=None,
+                 start_fn=None):
         super().__init__(parent)
         self.ctx, self.sync, self.apply_fn = ctx, ctx.sync, apply_fn
-        self.reset_fn, self.undo_fn, self.rate_fn = reset_fn, undo_fn, rate_fn
+        self.reset_fn, self.undo_fn, self.rate_fn, self.start_fn = reset_fn, undo_fn, rate_fn, start_fn
         self.setWindowTitle(tr("Synchronisation"))
         self._opts: dict[str, dict] = {}         # options par source (gardées tant que la fenêtre vit)
         self._actions = []
@@ -311,6 +312,11 @@ class SyncDialog(QDialog):
         self.b_rate.clicked.connect(lambda: self.rate_fn and self.rate_fn())
         self.b_rate.setVisible(self.rate_fn is not None)
         link_row.addWidget(self.b_rate)
+        self.b_start = QPushButton(tr("Heures de début…"))
+        self.b_start.setToolTip(tr("Changer l'heure de début d'un groupe, d'une caméra ou d'un seul fichier, sans repère"))
+        self.b_start.clicked.connect(lambda: self.start_fn and self.start_fn())
+        self.b_start.setVisible(self.start_fn is not None)
+        link_row.addWidget(self.b_start)
         link_row.addStretch()
 
         # aperçu de la correction
