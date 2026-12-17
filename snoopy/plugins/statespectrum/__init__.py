@@ -13,7 +13,7 @@ class StateSpectrumPlugin(Plugin):
     name = "State spectra"
     version = "1.0"
     author = "SnooPy"
-    description = "Spectres de puissance moyens par état de vigilance, d'après un hypnogramme."
+    description = "Spectres de puissance moyens par état, d'après une piste d'états."
 
     def activate(self, app):
         app.add_action(Menu.ANALYSIS, "Spectres par état…", self.run, needs="recording")
@@ -24,7 +24,7 @@ class StateSpectrumPlugin(Plugin):
         if not any(t.kind == "Epoch" for t in app.rec.tracks):
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.information(app.window, tr("Spectres par état"),
-                                    tr("Il faut un hypnogramme (piste d'époques)."))
+                                    tr("Il faut une piste d'états."))
             return
         from .dialog import StateSpectrumDialog
         if self._dlg is None or self._dlg.rec is not app.rec:

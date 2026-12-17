@@ -276,8 +276,8 @@ class ScaleBox(pg.ViewBox):
 
 
 NAV_OPTIONS = [  # (clé, libellé, défaut)
-    ("hyp_colors", "Hypnogramme (bandeau couleur)", True),
-    ("hyp_steps", "Hypnogramme chiffré (escalier)", True),
+    ("hyp_colors", "États (bandeau couleur)", True),
+    ("hyp_steps", "États (escalier)", True),
     ("events", "Événements et marqueurs", True),
     ("files", "Fichiers de données (.bin)", True),
     ("videos", "Fichiers vidéo", True),
@@ -588,7 +588,7 @@ class Navigator(QWidget):
         d'époques, les fichiers, les vidéos s'il y en a."""
         rec = self.ctx.rec
         tracks = list(rec.tracks) if rec is not None else []
-        kinds = {"Epoch": tr("hypnogramme"), "Event": tr("événements"), "Marker": tr("marqueurs")}
+        kinds = {"Epoch": tr("états"), "Event": tr("événements"), "Marker": tr("marqueurs")}
 
         def check(label, checked, slot):
             a = m.addAction(label)
@@ -759,7 +759,8 @@ class Navigator(QWidget):
                         f"({fmt_shift(getattr(one, 'shift', 0.0))})", lambda: self._ask_shift(target, one))
         m.addAction(tr("Synchronisation…"), self.ctx.sync.dialogRequested.emit)
         rec = self.ctx.rec
-        if rec is not None and len(rec.groups) + len(rec.videos) + len(rec.tracks) > 1:
+        m.addAction(tr("Liens entre sources…"), self.ctx.sync.linksRequested.emit)
+        if rec is not None and len(rec.groups) + len(rec.videos) + len(rec.gps) + len(rec.tracks) > 1:
             from .sync import fill_link_menu
             fill_link_menu(m.addMenu(tr("Lier à (recalés ensemble)")), rec, target, self.linkRequested.emit)
         if not is_video and getattr(target, "scale", 1.0) != 1.0:

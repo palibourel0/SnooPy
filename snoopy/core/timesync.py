@@ -20,7 +20,7 @@ vidéo, heure d'origine d'un point GPS), donc il suit la source quand on la reca
 Liens (SyncLink), deux sortes :
   * groupes d'acquisition entre eux (« L… ») : même enregistreur, même HORLOGE, donc mêmes
     paramètres de recalage ;
-  * dès qu'une caméra est dans le lien (« rel:… ») : les sources gardent leur POSITION RELATIVE
+  * dès qu'une caméra ou une trace GPS est dans le lien (« rel:… ») : les sources gardent leur POSITION RELATIVE
     actuelle ; chacune reçoit la même correction (nouvelle − ancienne position) au même instant.
     Ex. voies calculées sur une vidéo déjà recalée : heures d'origine différentes, même mouvement.
 """
@@ -152,7 +152,7 @@ class Loc:
     t_now: float
     t_orig: datetime              # heure d'origine (décalage propre du fichier compris)
     file_start: datetime          # heure d'origine du début de son fichier (idem)
-    file: object = None           # Segment / VideoFile / None (GPS)
+    file: object = None           # Segment / VideoFile / GpsTrack (un seul fichier)
     pure_orig: datetime | None = None    # vidéo : heure d'origine SANS recalage du fichier
     pure_start: datetime | None = None
     v: float = 0.0                # vidéo : temps local
@@ -182,7 +182,7 @@ def locate(rec, key, h) -> Loc | None:
     if kind == "gps":
         t = datetime.fromisoformat(h["t"])
         raw = (t - src.rec_start).total_seconds()
-        return Loc(src.map_raw(raw), t, t)
+        return Loc(src.map_raw(raw), t, t, src)
     return None
 
 
@@ -550,8 +550,10 @@ def reset(rec, key) -> None:
     if src is None:
         return
     if kind == "gps":
-        src.shift, src.scale, src.anchor = 0.0, 1.0, None
-        src.apply_timing()
+        from ..scoring.follow import scoring_follows
+        with scoring_follows(rec):
+            src.shift, src.scale, src.anchor = 0.0, 1.0, None
+            src.apply_timing()
         return
     from ..scoring.follow import scoring_follows
     with scoring_follows(rec):
@@ -668,12 +670,12 @@ def touches_groups(actions_or_keys, rec=None) -> bool:
 
 
 # ---------------------------------------------------------------------------- liens
-RELATIVE = "rel:"                # préfixe d'un lien qui garde les positions relatives (avec caméra)
+RELATIVE = "rel:"                # préfixe d'un lien qui garde les positions relatives (avec caméra ou GPS)
 
 
 def linkable(rec) -> list:
-    """Sources que l'on peut lier : groupes d'acquisition et caméras."""
-    return list(rec.groups) + list(getattr(rec, "videos", []))
+    """Sources que l'on peut lier : groupes d'acquisition, caméras, traces GPS."""
+    return list(rec.groups) + list(getattr(rec, "videos", [])) + list(getattr(rec, "gps", []))
 
 
 def is_relative(src) -> bool:
@@ -685,13 +687,15 @@ def linked_groups(rec, g) -> list:
 
 
 def linked_sources(rec, src) -> list:
-    """Groupes d'acquisition et caméras liés à `src` (sans lui)."""
+    """Sources liées à `src` (sans lui)."""
     tag = getattr(src, "link", "")
     return [x for x in linkable(rec) if x is not src and tag and getattr(x, "link", "") == tag]
 
 
 def source_key(rec, src) -> str:
-    return key_of("group" if any(src is g for g in rec.groups) else "camera", src.name)
+    kind = "group" if any(src is g for g in rec.groups) else \
+        "gps" if any(src is g for g in getattr(rec, "gps", [])) else "camera"
+    return key_of(kind, src.name)
 
 
 def linked_keys(rec, key) -> list[str]:
@@ -752,6 +756,9 @@ def _positions(rec, key) -> list:
                 t = corrected(o, src.shift, src.scale, src.anchor, src.scale_gaps, o)
                 out.append(_Pos(s, (t - rec.start).total_seconds(), src.scale,
                                 s.n_samples / (getattr(src, "fs_nominal", src.fs) or 1.0)))
+    elif kind == "gps" and src is not None and len(src.t_raw):
+        a, b = float(src.t_raw[0]), float(src.t_raw[-1])
+        out.append(_Pos(src, float(src.map_raw(a)), src.scale, b - a))
     return out
 
 
@@ -764,6 +771,9 @@ def _moved(rec, key, model, before) -> list:
         name = _base(p.file.path)
         if kind == "camera":
             marks = ({"file": name, "v": 0.0}, {"file": name, "v": x})
+        elif kind == "gps":
+            o = src.original_datetime(0)
+            marks = ({"t": o.isoformat()}, {"t": (o + timedelta(seconds=x)).isoformat()})
         else:
             fs = getattr(src, "fs_nominal", src.fs)
             x = round(x * fs) / fs
@@ -823,6 +833,9 @@ def _follow(rec, lead, keys, before, after, per_file=False) -> list:
             act.fit = Fit(src.shift + float(np.mean(shifts)), old, getattr(src, "anchor", None),
                           getattr(src, "scale_gaps", True), drift=False)
             what = f"{np.mean(shifts):+.3f} s"
+        elif kind == "gps":                    # un seul fichier : étiré depuis son premier point
+            act.fit = Fit(new[0].start - float(src.t_raw[0]), new[0].rate, src.original_datetime(0), drift=True)
+            what = f"{shifts[0]:+.3f} s, ×{scales[0]:.7f}"
         elif kind == "camera":
             act.mode = "file"
             act.files = [(p.file, p.file.shift + d, (p.file.scale or 1.0) * s) for p, d, s in zip(pos, shifts, scales)]
@@ -865,16 +878,16 @@ def _move_with_linked(rec, key, change, per_file):
 
 
 def set_link(rec, a, b, on: bool) -> None:
-    """Lie (ou délie) deux sources (groupes d'acquisition, caméras) : elles sont recalées ensemble.
-    Avec une caméra, le lien est relatif et le reste (voir en tête du module). b : aussi une piste de
+    """Lie (ou délie) deux sources (groupes d'acquisition, caméras, GPS) : elles sont recalées ensemble.
+    Avec une caméra ou une trace GPS, le lien est relatif et le reste (voir en tête du module). b : aussi une piste de
     scorage, qui suit alors la source a (une seule à la fois ; a ne la suit pas)."""
     if any(b is t for t in rec.tracks):
         b.link = source_key(rec, a) if on else ""
         return
     if on:
         tag = a.link or b.link or f"L{abs(hash((a.name, b.name))) % 100000}"
-        cams = [c for c in getattr(rec, "videos", []) if c is a or c is b]
-        if (cams or is_relative(a) or is_relative(b)) and not tag.startswith(RELATIVE):
+        other = [x for x in linkable(rec) if (x is a or x is b) and not any(x is g for g in rec.groups)]
+        if (other or is_relative(a) or is_relative(b)) and not tag.startswith(RELATIVE):
             tag = next((x.link for x in (a, b) if is_relative(x)), RELATIVE + tag)
         old = {x for x in (a.link, b.link) if x}
         for g in linkable(rec):
@@ -882,10 +895,16 @@ def set_link(rec, a, b, on: bool) -> None:
                 g.link = tag
     else:
         b.link = ""
-        rest = [g for g in linkable(rec) if g.link and g.link == a.link]
-        if len(rest) < 2:
-            for g in rest:
-                g.link = ""
+        drop_single_links(rec)
+
+
+def drop_single_links(rec) -> None:
+    """Lien qui n'a plus qu'une source (l'autre déliée ou retirée) : effacé."""
+    srcs = linkable(rec)
+    tags = [g.link for g in srcs]
+    for g in srcs:
+        if g.link and tags.count(g.link) < 2:
+            g.link = ""
 
 
 def upgrade_markers(data) -> list:
@@ -909,7 +928,7 @@ def upgrade_markers(data) -> list:
     return out
 
 
-__all__ = ["Action", "Fit", "Loc", "Move", "all_sources", "apply", "corrected", "correction_curve", "fit", "fit_files",
+__all__ = ["Action", "Fit", "Loc", "Move", "all_sources", "apply", "corrected", "correction_curve", "drop_single_links", "fit", "fit_files",
            "is_relative", "key_of", "linkable", "linked_groups", "linked_keys", "linked_sources", "locate", "mark_for",
            "mark_in", "move_with_linked", "plan", "rate_effect", "reset", "restore", "set_link", "set_rates", "snap_from_json",
            "snap_to_json", "snapshot", "source", "spans",

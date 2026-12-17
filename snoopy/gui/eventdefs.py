@@ -23,7 +23,7 @@ from .i18n import tr
 from .theme import css
 
 COLS = ("Code", "Nom", "Touche", "Couleur", "Description", "Catégorie")
-KINDS = {"Epoch": "hypnogramme", "Event": "événements", "Marker": "marqueurs"}
+KINDS = {"Epoch": "états", "Event": "événements", "Marker": "marqueurs"}
 
 
 def used_codes(track) -> dict:
@@ -153,7 +153,7 @@ class EventDefinitionsDialog(QDialog):
     def _show_track(self, i):
         self.cur = self.tracks[i] if 0 <= i < len(self.tracks) else None
         if self.cur is not None:
-            what = {"Epoch": tr("États de l'hypnogramme"), "Event": tr("Types d'événements de la piste"),
+            what = {"Epoch": tr("États de la piste"), "Event": tr("Types d'événements de la piste"),
                     "Marker": tr("Types de marqueurs de la piste")}.get(self.cur.kind, tr("Définition de la piste"))
             self.right_title.setText(f"{what} « {self.cur.name} »")
         else:

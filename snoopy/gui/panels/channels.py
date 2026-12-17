@@ -188,8 +188,8 @@ class ChannelsPanel(Panel):
         self.tracks.setIconSize(QSize(28, 12))
         self.tracks.setSelectionMode(QAbstractItemView.NoSelection)
         self.tracks_head = _header([(eye_pixmap(13), tr("Afficher sur les signaux")),
-                                    (keyboard_pixmap(14), tr("Piste active : scorée au clavier. Hypnogrammes : "
-                                                             "un seul actif (cadre orange)")),
+                                    (keyboard_pixmap(14), tr("Piste active : scorée au clavier. Pistes d'états : "
+                                                             "une seule active (cadre orange)")),
                                     (lock_pixmap(13), tr("Verrouiller : la piste ne peut plus être modifiée "
                                                          "(clavier, souris, liste des événements, Ctrl+Z)"))],
                                    tr("Piste"))
@@ -277,7 +277,7 @@ class ChannelsPanel(Panel):
         self._busy = True
         self.tracks.clear()
         self._rows = []
-        kinds = {"Epoch": tr("hypnogramme"), "Event": tr("événements"), "Marker": tr("marqueurs")}
+        kinds = {"Epoch": tr("états"), "Event": tr("événements"), "Marker": tr("marqueurs")}
         for t in tracks:
             row = QWidget()
             row.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -292,7 +292,7 @@ class ChannelsPanel(Panel):
             vis.toggled.connect(lambda on, t=t: self._track_toggled(t, on))
             act = QCheckBox()
             act.setFixedWidth(COL_W)
-            act.setToolTip(tr("Piste active : ses touches scorent au clavier. Hypnogrammes : un seul actif "
+            act.setToolTip(tr("Piste active : ses touches scorent au clavier. Pistes d'états : une seule active "
                               "(cadre orange). Événements, marqueurs : plusieurs possibles, sans touche en double."))
             act.toggled.connect(lambda on, t=t, cb=act: self._set_active(t, on, cb))
             lock = QToolButton()

@@ -430,6 +430,13 @@ def recording_dir(fallback: str = "") -> str:
     return current_rec_dir(fallback)
 
 
+def signals_dir(exp_path: str) -> str:
+    """Dossier où écrire les nouveaux .bin d'un .exp : Signals/ à côté de lui (Bin/ s'il existe déjà).
+    Il n'est pas créé."""
+    from .io.exp import signals_dir as _s
+    return _s(exp_path)
+
+
 def unique_path(path: str) -> str:
     """`path`, ou « nom_2.ext », « nom_3.ext »… s'il existe déjà : jamais d'écrasement."""
     from .io.exp import unique_path as _u
@@ -517,8 +524,8 @@ def new_marker_track(rec, name: str, states):
 
 def new_epoch_track(rec, name: str, states, epoch: float = 30.0, rate: float = 1.0, default: int = 0,
                     per_file: bool = True):
-    """NOUVEL hypnogramme de `rec` (époques de `epoch` s, état `default` partout ; fichiers .H
-    neufs). track.set_range(t0, t1, code) / track.set_epoch(t, code) pour le remplir."""
+    """NOUVELLE piste d'états de `rec` (époques de `epoch` s, état `default` partout ; fichier
+    .epochs.tsv neuf). track.set_range(t0, t1, code) / track.set_epoch(t, code) pour le remplir."""
     from .io.exp import new_epoch_track as _n
     return _n(rec, name, list(states), epoch=epoch, rate=rate, default=default, per_file=per_file)
 
@@ -604,6 +611,6 @@ def __getattr__(name):
 
 __all__ = ["API_VERSION", "Menu", "Plugin", "PluginAPI", "PluginSettings", "tr", "css", "ink", "axis_colors", "colormap",
            "stage_states", "wall_seconds", "fmt_clock", "fmt_duration", "parse_unit", "open_recording",
-           "recording_dir", "unique_path", "write_xlsx", "markdown_pdf", "exp_problems", "free_group_name", "add_signal_group", "create_recording", "unique_track_name", "new_event_track",
+           "recording_dir", "signals_dir", "unique_path", "write_xlsx", "markdown_pdf", "exp_problems", "free_group_name", "add_signal_group", "create_recording", "unique_track_name", "new_event_track",
            "new_marker_track", "new_epoch_track", "save_tracks", "save_states_preset", "channel_key", "new_lane",
            "base_channel_names", "acquisition_range", "filter_sos", "frequency_bands", *_LAZY]

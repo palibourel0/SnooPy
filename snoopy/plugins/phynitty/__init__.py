@@ -55,7 +55,7 @@ class PhynittyPlugin(Plugin):
         path = d.plan.exp_path
         msg = f"{len(d.plan.items)} {tr('fichier(s) .bin ajouté(s)')}"
         if n_h:
-            msg += f" ; {n_h} {tr('fichier(s) d’hypnogramme ajouté(s)')}"
+            msg += f" ; {n_h} {tr("plage(s) ajoutée(s) aux pistes d'états")}"
         if is_open():
             app.open_recording(path, ask_save=False)      # déjà enregistré : rien à redemander
         elif QMessageBox.question(app.window, tr("Ajouter au .exp"), f"{msg}\n\n{tr('Ouvrir cet enregistrement ?')}") \

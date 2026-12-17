@@ -60,7 +60,7 @@ groups = [
     group("Oxym", 128, "uint24", names[28:34], AdcZero=2 ** 18, AcquisitionRangeMax=150 * 32),
 ]
 
-hypno = merged.tracks[0]          # piste Epoch issue du <Hypnogram> v1 (fichier .H existant, non modifié)
+hypno = merged.tracks[0]          # piste Epoch issue du <Hypnogram> v1 (.H lu, non modifié)
 out = os.path.join(raw_dir, "PA wake v2.exp")
 write_exp_v2(out, groups, name=merged.meta.get("name", ""), tracks=[hypno])
 

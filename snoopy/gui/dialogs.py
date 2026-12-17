@@ -104,8 +104,8 @@ class SettingsDialog(QDialog):
         self.autosave_s.setEnabled(self.autosave.isChecked())
         # --- Navigateur
         self.hyp = QComboBox()
-        for k, lbl in (("both", "Couleur + hypnogramme chiffré"), ("colors", "Couleur seule"),
-                       ("steps", "Hypnogramme chiffré seul"), ("none", "Masqué")):
+        for k, lbl in (("both", "Couleur + escalier"), ("colors", "Couleur seule"),
+                       ("steps", "Escalier seul"), ("none", "Masqué")):
             self.hyp.addItem(tr(lbl), k)
         cur = {(True, True): "both", (True, False): "colors", (False, True): "steps", (False, False): "none"}[
             (s.value("nav/hyp_colors", True, type=bool), s.value("nav/hyp_steps", True, type=bool))]
@@ -132,7 +132,7 @@ class SettingsDialog(QDialog):
         sp = page([])
         self._track_rows(sp.layout())
         self.tabs.addTab(sp, tr("Scorage"))
-        self.tabs.addTab(page([("Hypnogramme", self.hyp), ("", self.nav_files),
+        self.tabs.addTab(page([("États", self.hyp), ("", self.nav_files),
                                ("", self.nav_videos), ("Couleur de la sous-grille Y", self.grid_nav)]),
                         tr("Navigateur"))
         if tab in self.TABS:
@@ -190,8 +190,8 @@ class SettingsDialog(QDialog):
         form.addRow(sep)
         form.addRow(tr("Hauteur du bandeau"), self.band_px)
         form.addRow(tr("Intensité de l'ombrage"), self.shade)
-        form.addRow(tr("Nouveaux hypnogrammes"), self.sstyle)
-        self.sstyle.setToolTip(tr("Affichage par défaut d'un hypnogramme qui n'a pas encore de réglage"))
+        form.addRow(tr("Nouvelles pistes d'états"), self.sstyle)
+        self.sstyle.setToolTip(tr("Affichage par défaut d'une piste d'états qui n'a pas encore de réglage"))
         form.addRow(self.density)
         sep2 = QLabel(f"<b>{tr('Enregistrement')}</b>")
         sep2.setStyleSheet("margin-top:10px;")

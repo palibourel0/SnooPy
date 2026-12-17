@@ -47,7 +47,7 @@ class HypnoEditDialog(QDialog):
     def __init__(self, sc, parent=None, op="reassign"):
         super().__init__(parent)
         self.sc, self.ctx = sc, sc.ctx
-        self.setWindowTitle(tr("Édition des hypnogrammes"))
+        self.setWindowTitle(tr("Édition des pistes d'états"))
         self.resize(620, 560)
         self.new_states = []                     # (code, libellé) ajoutés (réassigner)
         lay = QVBoxLayout(self)
@@ -59,7 +59,7 @@ class HypnoEditDialog(QDialog):
         act = sc.active_epoch() if hasattr(sc, "active_epoch") else None
         if act in self.tracks:
             self.track.setCurrentIndex(self.tracks.index(act))
-        f.addRow(tr("Hypnogramme"), self.track)
+        f.addRow(tr("Piste d'états"), self.track)
         lay.addLayout(f)
 
         self.tabs = QTabWidget()
@@ -283,7 +283,7 @@ class HypnoEditDialog(QDialog):
         added = [(c, lab) for c, lab in self.new_states if c in used]
         if self.r_same.isChecked():
             if self.sc._refuse_locked(t):
-                QMessageBox.information(self, tr("Édition des hypnogrammes"), tr("Piste verrouillée."))
+                QMessageBox.information(self, tr("Édition des pistes d'états"), tr("Piste verrouillée."))
                 return
             self.sc._snapshot(t)
             for c, lab in added:
@@ -295,7 +295,7 @@ class HypnoEditDialog(QDialog):
             target = self._copy(t, out, added)
         self.sc.changed.emit()
         self.ctx.tracksChanged.emit()
-        self.ctx.status.emit(f"{tr('Édition des hypnogrammes')} : « {target.name} »")
+        self.ctx.status.emit(f"{tr("Édition des pistes d'états")} : « {target.name} »")
         # opérations suivantes : sur le résultat
         self.tracks = [x for x in self.sc.tracks if isinstance(x, EpochTrack)]
         self.track.blockSignals(True)

@@ -46,14 +46,14 @@ class ConvertDialog(QDialog):
 
         # --- pistes de scorage (hypnogramme) + leur liste d'états
         self.track_rows = []
-        gb = QGroupBox(tr("Hypnogramme et états"))
+        gb = QGroupBox(tr("Piste d'états et liste d'états"))
         fl = QVBoxLayout(gb)
         epochs = [t for t in self.rec.tracks if isinstance(t, EpochTrack)]
         if not epochs:
-            fl.addWidget(QLabel(tr("Aucun hypnogramme dans ce fichier.")))
+            fl.addWidget(QLabel(tr("Aucune piste d'états dans ce fichier.")))
         for t in epochs:
-            cb_h = QCheckBox(f"{tr('Importer l’hypnogramme')} ({tr('époque')} {t.epoch:g} s, "
-                             f"{_found([f.path for f in t.files])})", checked=True)
+            cb_h = QCheckBox(f"{tr("Importer la piste d'états")} ({tr('époque')} {t.epoch:g} s, "
+                             f"{_found(t.legacy)})", checked=True)
             name = QLineEdit(t.name)
             codes = ", ".join(f"{s.code}={s.label}" for s in t.states) or tr("aucun")
             cb_s = QCheckBox(f"{tr('Importer la liste d’états')} ({len(t.states)})", checked=bool(t.states))

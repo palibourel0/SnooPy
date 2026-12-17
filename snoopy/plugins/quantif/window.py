@@ -163,7 +163,7 @@ class QuantWindow(QMainWindow):
         eps = [t for t in rec.tracks if isinstance(t, EpochTrack)]
         if not eps:
             QMessageBox.warning(self, tr("Quantification des états"),
-                                f"{os.path.basename(path)} : {tr('aucune piste d époques (hypnogramme)')}")
+                                f"{os.path.basename(path)} : {tr("aucune piste d'états")}")
             return
         name = os.path.splitext(os.path.basename(path))[0]
         self.subjects.append({"rec": rec, "path": path})
@@ -341,7 +341,7 @@ class QuantWindow(QMainWindow):
         self.pl_trans.setAspectLocked(True)
         v.addWidget(self.pl_trans)
         # Hypnogrammes
-        v = tab("Hypnogrammes", [])
+        v = tab("États", [])
         self.hyp_area = pg.GraphicsLayoutWidget()
         v.addWidget(self.hyp_area)
         # Tableau

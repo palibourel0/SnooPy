@@ -3,7 +3,7 @@ TDR… ; exposé aux plugins par snoopy.plugin.add_signal_group).
 
 Règles : les fichiers de données ne sont jamais modifiés ; une copie de l'ancien .exp est
 gardée (<nom>.exp.before_append_<date>.bak) avant réécriture ; les hypnogrammes sont
-prolongés (nouveaux .H vides) sur les plages ajoutées qu'ils ne couvrent pas.
+prolongés (non scorés) sur les plages ajoutées qu'ils ne couvrent pas.
 """
 from __future__ import annotations
 
@@ -52,22 +52,14 @@ def backup_exp(path: str, tag: str = "append") -> str:
     return bak
 
 
-def new_h_path(t, span_start) -> str:
-    """Fichier .H d'un nouveau morceau de la piste, à côté des autres, jamais existant :
-    <nom de la piste>_<heure de sa première époque>.H."""
-    from .exp import h_file_name
-    folder = os.path.dirname(t.files[0].path) if t.files else os.path.dirname(t.path or "")
-    return h_file_name(t.name, span_start, t.epoch, folder, [f.path for f in t.files])
-
-
 def extend_epoch_track(t, rec, spans) -> int:
     """Prolonge une piste d'époques (hypnogramme) sur les plages `spans` [(début, fin) en s
-    depuis le début de l'enregistrement] qu'aucun de ses fichiers ne couvre : nouveaux
-    fichiers vides, valeur par défaut (comme à la création). Renvoie le nombre de fichiers ajoutés."""
-    if not t.files:
+    depuis le début de l'enregistrement] qu'elle ne couvre pas : valeur par défaut (comme à la
+    création). Renvoie le nombre de plages ajoutées."""
+    if not t.spans or t.missing:
         return 0
     old_origin, old_len = t.origin, len(t.values)
-    covered = [(t.origin + f.start / t.rate, t.origin + (f.start + f.n) / t.rate) for f in t.files]
+    covered = [(t.origin + s.start / t.rate, t.origin + (s.start + s.n) / t.rate) for s in t.spans]
     added = 0
     for a, b in sorted(spans):
         pieces = [(a, b)]
@@ -86,11 +78,9 @@ def extend_epoch_track(t, rec, spans) -> int:
             if p1 - p0 < t.epoch - 1e-9:
                 continue
             s0 = rec.start + timedelta(seconds=p0)
-            f = t.add_file_for_span(new_h_path(t, s0), rec.start, s0, rec.start + timedelta(seconds=p1))
-            if f.n <= 0:
-                t.files.remove(f)
+            if not t.add_span(rec.start, s0, rec.start + timedelta(seconds=p1)):
                 continue
-            covered.append((t.origin + f.start / t.rate, t.origin + (f.start + f.n) / t.rate))
+            covered.append((p0, p1))
             added += 1
     t.ensure_covers(rec.duration)
     if t.density is not None and len(t.density) != len(t.values):        # hypnodensité : même grille
@@ -106,7 +96,7 @@ def extend_epoch_track(t, rec, spans) -> int:
 
 def extend_tracks_over(rec, paths) -> int:
     """Prolonge tous les hypnogrammes de `rec` sur les plages des fichiers `paths` (ajoutés),
-    puis enregistre les pistes. Renvoie le nombre de fichiers d'hypnogramme ajoutés."""
+    puis enregistre les pistes. Renvoie le nombre de plages ajoutées."""
     from ..scoring.tracks import EpochTrack
     from .exp import save_tracks
     new = {os.path.normcase(os.path.abspath(p)) for p in paths}
@@ -175,7 +165,7 @@ def add_signal_group(exp_path: str, name: str, fs: float, files, channels, dtype
     channels : [(nom, unité)] dans l'ordre des colonnes ; dtype : « float32 », « int16 »…
     camera   : caméra dont les données viennent : le groupe lui est lié (recalés ensemble).
     Le .exp est d'abord copié (.bak), puis réécrit ; en cas d'erreur il est remis en place.
-    Renvoie (enregistrement rechargé, chemin de la copie, nb de fichiers d'hypnogramme ajoutés)."""
+    Renvoie (enregistrement rechargé, chemin de la copie, nb de plages ajoutées aux pistes d'états)."""
     from .exp import format_utc_offset, groups_from_recording, load_exp, save_exp, write_exp
     path = os.path.abspath(exp_path)
     problems = exp_problems(path)
@@ -297,11 +287,11 @@ def remove_signal_files(exp_path: str, group_name: str, file_paths=None):
                 gd["Files"] = [f for f, s in zip(gd["Files"], grp.segments)
                                if norm(os.path.abspath(s.path)) not in drop]
         groups = [gd for gd in groups if gd["Files"]]
-        tags = [x.get("SyncLink") for x in groups] + [c.link for c in rec.videos]
+        tags = [x.get("SyncLink") for x in groups] + [c.link for c in rec.videos + rec.gps]
         for gd in groups:                                # lien vers un groupe retiré : plus de lien
             if gd.get("SyncLink") and tags.count(gd["SyncLink"]) < 2:
                 gd["SyncLink"] = ""
-        for c in rec.videos:
+        for c in rec.videos + rec.gps:
             if c.link and tags.count(c.link) < 2:
                 c.link = ""
         write_exp(path, groups, name=rec.meta.get("name", ""), videos=rec.videos, gps=getattr(rec, "gps", []),

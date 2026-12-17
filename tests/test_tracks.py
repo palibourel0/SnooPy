@@ -54,15 +54,13 @@ def test_epoch_track_multi_file_multi_day_alignment(tmp_path):
     starts = [t, t + timedelta(hours=1, seconds=13.4), t + timedelta(hours=2, seconds=41.9)]
     rec = _make_rec(tmp_path, starts)
     tr = new_epoch_track(rec, "H30", STATES, epoch=30, rate=1)
-    assert len(tr.files) == 3
-    for f in tr.files:
-        # chaque fichier commence sur une frontière de 30 s depuis minuit
-        sec = (f.tstart - f.tstart.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()
-        assert sec % 30 == 0
-        assert f.n % 30 == 0                      # nombre entier d'époques
-    # les grilles des 3 fichiers coïncident : (début_fichier - origine) multiple de l'époque
-    for f in tr.files:
-        assert (f.start / tr.rate) % 30 == 0
+    assert len(tr.spans) == 3
+    for s in tr.spans:
+        # chaque plage commence sur une frontière de 30 s depuis minuit
+        a = tr.origin_dt + timedelta(seconds=s.start / tr.rate)
+        sec = (a - a.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()
+        assert sec % 30 == 0 and s.n % 30 == 0    # nombre entier d'époques
+        assert (s.start / tr.rate) % 30 == 0      # même grille pour les 3
 
     tr.set_epoch(rec.duration / 2, 2)
     save_exp(rec)
@@ -81,9 +79,9 @@ def test_epoch_track_custom_rate(tmp_path):
     tr.set_epoch(100.05, 1)
     i0 = int(round((a - tr.origin) * 10))
     assert np.all(tr.values[i0:i0 + 20] == 1) and tr.values[i0 + 20] == 0
-    assert os.path.getsize(tr.files[0].path) if os.path.exists(tr.files[0].path) else True
     save_exp(rec)
-    assert os.path.getsize(tr.files[0].path) == len(tr.values) * 2
+    t2 = load_exp(rec.path).tracks[0]
+    assert np.array_equal(t2.values, tr.values) and t2.rate == 10 and t2.spans == tr.spans
     with pytest.raises(ValueError):
         EpochTrack("x", epoch=0.25, rate=1)      # époque non multiple de 1/rate
 
@@ -242,8 +240,9 @@ def test_export_import_pysleep_tracks_with_hypnogram(tmp_path):
     out = tmp_path / "export"
     files = export_track_files(rec, [h, ev, mk], str(out))
     assert len(files) == 3 and all(os.path.isfile(f) for f in files)
-    assert os.path.dirname(h.path) == events_dir(rec) and h.files[0].path.startswith(events_dir(rec))  # intactes
-    assert [f for f in os.listdir(out) if f.endswith(".H")] == ["Hypno_2026-01-01_08-00-00-000.H"]  # date du début
+    assert os.path.dirname(h.path) == events_dir(rec)  # intactes
+    assert sorted(os.listdir(out)) == ["test_Ev.events.tsv", "test_Hypno.density.tsv", "test_Hypno.epochs.tsv",
+                                       "test_Mk.markers.tsv"]
     b = tmp_path / "b"
     b.mkdir()
     rec2 = _make_rec(b, [t0 + timedelta(minutes=10)], dur_s=3600)          # commence 10 min plus tard

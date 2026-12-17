@@ -43,7 +43,7 @@ changement.
 | `<nom>.exp` | description de l'enregistrement : groupes d'acquisition, voies, vidéos, fuseau horaire, recalages | import, ajout de .bin, Informations, Synchronisation |
 | `<nom>.exp.before_append_<date>.bak` | copie du `.exp` faite avant d'y ajouter des `.bin` | Fichier ▸ Importer des signaux ▸ Ajouter des fichiers .bin à un .exp |
 | `*.pscalib` | une calibration IMU (accéléromètre, magnétomètre, gyroscope) et, si elle est définie, la position de référence du logger ; réutilisable | Outils ▸ Calibration IMU |
-| `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | le scorage : une piste par fichier, avec ses états (`*_density.bin` : hypnodensité d'un scorage automatique) | Ctrl+S, sauvegarde automatique, outils de scorage automatique |
+| `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | le scorage : une piste par fichier, avec ses états (`*.density.tsv` : hypnodensité d'un scorage automatique) | Ctrl+S, sauvegarde automatique, outils de scorage automatique |
 | `<nom>_autoscored.exp` | un enregistrement scoré automatiquement dans un nouveau fichier (mêmes données) | Outils ▸ Scorage automatique |
 | `<nom>.pysleep` | l'analyse : ordre et réglages des voies, prétraitements, groupes d'affichage, lignes du navigateur, repères et historique de synchronisation, réglages des plugins (orientation 3D…) | automatique |
 
@@ -54,6 +54,29 @@ ouvert**.
 Le dossier `Events/` et le `.pysleep` sont à côté du `.exp` et voyagent avec lui. La
 disposition des fenêtres et la position dans l'enregistrement sont propres à chaque PC
 (`%LOCALAPPDATA%\PySleep\views`). Détail des formats : [FORMAT.md](FORMAT.md).
+
+### Organisation conseillée des dossiers
+
+Un dossier par enregistrement :
+
+```
+Rat1/
+├── Rat1.exp          description de l'enregistrement
+├── Rat1.pysleep      affichage et analyse
+├── Signals/          signaux (.bin)
+├── Video/            vidéos et fichiers _Timers.txt
+├── GPS/              traces GPS (.gps.tsv)
+├── Events/           scorage
+└── Originals/        facultatif : fichiers d'origine (.cfg, CSV importés, .boris…)
+```
+
+C'est un conseil, pas une obligation : le `.exp` contient le chemin de chaque fichier de signaux
+et de chaque vidéo, qui peuvent donc être dans n'importe quel dossier ou sur un autre disque.
+SnooPy ne déplace aucun fichier. Il crée lui-même `Events/`, `GPS/` et, pour les signaux qu'il
+convertit (CSV…), `Signals/` ; si un dossier `Bin/` (ancien nom) existe déjà à côté du `.exp`, il
+continue à l'utiliser. Si tout est dans le dossier du `.exp`, les chemins sont relatifs : on peut
+déplacer ou copier le dossier entier sur un autre PC. Après avoir déplacé ou renommé soi-même un
+dossier de signaux ou de vidéos, il faut corriger son chemin (`FileDir`) dans le `.exp`.
 
 ## 3. La fenêtre principale
 

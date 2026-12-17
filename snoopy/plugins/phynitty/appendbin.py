@@ -15,7 +15,7 @@ Deux façons de les ajouter :
 
 Les .bin ne sont ni copiés ni déplacés ni modifiés. Le .exp est réécrit (écriture
 atomique) après une copie de sauvegarde <nom>.exp.before_append_<date>.bak. Les
-hypnogrammes de Events/ sont prolongés (nouveaux fichiers .H vides) pour couvrir les
+hypnogrammes de Events/ sont prolongés (non scorés) pour couvrir les
 nouveaux fichiers ; événements et marqueurs, datés, ne changent pas.
 """
 from __future__ import annotations
@@ -29,8 +29,7 @@ import numpy as np
 
 from snoopy.io.binfile import BYTES, BinGroup
 from snoopy.io.expedit import (backup_exp as _backup, extend_epoch_track,  # noqa: F401  (dans le cœur)
-                               free_group_name as _free_group_name, new_h_path as _new_h_path,
-                               xml_file_count as _xml_file_count)
+                               free_group_name as _free_group_name, xml_file_count as _xml_file_count)
 
 TOL = timedelta(milliseconds=1)
 
@@ -317,7 +316,7 @@ def plan_append(exp_path: str, paths, cfg_path: str = "", mode: str = "auto", gr
 def append_bins(plan: AppendPlan):
     """Applique un plan vérifié : .exp sauvegardé puis réécrit (nouveaux groupes à la fin),
     hypnogrammes prolongés. Renvoie (enregistrement rechargé, chemin de la sauvegarde,
-    nb de fichiers d'hypnogramme ajoutés)."""
+    nb de plages ajoutées aux pistes d'états)."""
     from snoopy.io.exp import (_rel, format_tstart, format_utc_offset, groups_from_recording, load_exp, parse_tstart,
                       save_exp, save_tracks, write_exp)
     from snoopy.scoring.tracks import EpochTrack

@@ -94,7 +94,7 @@ class AppendBinDialog(QDialog):
         self.warn.setWordWrap(True)
         self.warn.setStyleSheet(css("color:#e0af68;"))
         note = QLabel(tr("Les .bin restent où ils sont et ne sont pas modifiés : le .exp mémorise leur chemin. "
-                         "Une copie du .exp est gardée (.before_append_….bak) ; les hypnogrammes sont "
+                         "Une copie du .exp est gardée (.before_append_….bak) ; les pistes d'états sont "
                          "prolongés sur les nouveaux fichiers.") + " "
                       + tr("Un décalage d'horloge entre enregistreurs se corrige ensuite par le recalage du "
                            "groupe (navigateur : le déverrouiller puis glisser sa ligne)."))

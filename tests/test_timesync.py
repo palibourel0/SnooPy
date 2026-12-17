@@ -196,7 +196,7 @@ def test_snapshot_json_roundtrip(tmp_path):
 def test_gps_offset_and_drift(tmp_path):
     from snoopy.io.gps import GpsTrack
     rec = _make(tmp_path, ("A",))
-    gp = GpsTrack("GPS", "x.csv", "t", "lon", "lat")
+    gp = GpsTrack("GPS", "x.gps.tsv")
     gp.rec_start = rec.start
     gp.t_raw = np.arange(0, 10800, 10.0)                      # heures lues (horloge du GPS)
     gp.lon = gp.lat = np.zeros(len(gp.t_raw))

@@ -1,12 +1,14 @@
-"""GPS > Importer une trace GPS (CSV)… : choix des colonnes et du fuseau horaire."""
+"""GPS > Importer une trace GPS… : choix des colonnes et du fuseau horaire d'un CSV, converti
+en .gps.tsv (format SnooPy) dans GPS/."""
 from __future__ import annotations
 
 import os
 
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QVBoxLayout)
 
-from snoopy.io.gps import GpsTrack, guess_columns, read_header
+from snoopy.io.gps import guess_columns, has_zone, import_csv, import_gps_tsv, is_gps_tsv, read_header
 from snoopy.gui.i18n import tr
 from snoopy.gui.timeaxis import fmt_clock, fmt_duration
 from snoopy.gui.theme import css
@@ -31,15 +33,15 @@ class GpsImportDialog(QDialog):
                 c.setCurrentText(guess)
             self.cols.append(c)
             form.addRow(lab, c)
-        self.tz = _TzWidget("local")
+        self.tz = _TzWidget("UTC" if gt and has_zone(path, gt) else "local")       # « …Z », « …+01:00 » : absolues
         form.addRow(tr("Heures du fichier"), self.tz)
         # aperçu des premières lignes
         with open(path, encoding="utf-8-sig", errors="replace") as f:
             head = "".join(next(f, "") for _ in range(4))
         prev = QLabel(head.strip())
         prev.setStyleSheet(css("color:#7f88b5; font-family:Consolas, monospace;"))
-        note = QLabel(tr("Le fichier est lu sur place (aucune copie) ; le .exp mémorise son chemin, ses colonnes "
-                         "et le fuseau horaire."))
+        note = QLabel(tr("Converti au format SnooPy (.gps.tsv, heures UTC) dans le dossier GPS de "
+                         "l'enregistrement ; toutes les colonnes sont gardées, le fichier d'origine n'est pas modifié."))
         note.setWordWrap(True)
         note.setStyleSheet(css("color:#7f88b5;"))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -50,23 +52,22 @@ class GpsImportDialog(QDialog):
         lay.addWidget(prev)
         lay.addWidget(note)
         lay.addWidget(bb)
-        self.track = None
 
     def tz_value(self):
         return self.tz.value()
 
     def _ok(self):
         t, lo, la = (c.currentText() for c in self.cols)
-        g = GpsTrack(self.name.text().strip() or "GPS", os.path.abspath(self.path), t, lo, la, self.tz_value())
+        values = {"name": self.name.text().strip() or "GPS", "time_col": t, "lon_col": lo, "lat_col": la,
+                       "tz": self.tz_value()}
+        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            g.load(self.rec.start)
+            self.track = import_csv(self.rec, self.path, **values)
         except Exception as e:                        # noqa: BLE001
-            QMessageBox.critical(self, self.windowTitle(), f"{tr('Lecture impossible')} :\n{e}")
-            return
-        if not len(g.t):
-            QMessageBox.warning(self, self.windowTitle(), tr("Aucune position valide dans ce fichier."))
-            return
-        self.track = g
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, self.windowTitle(), f"{tr('Lecture impossible')} :\n{tr(str(e))}")
+            return                                    # fenêtre gardée : colonnes ou fuseau à corriger
+        QApplication.restoreOverrideCursor()
         self.accept()
 
 
@@ -103,7 +104,8 @@ def _coverage(rec, g):
     ov = max(0.0, min(b, rec.duration) - max(a, 0.0))
     return (f"{g.name} : {len(g.t)} {tr('positions')}, {fmt_clock(rec.start, a)} → {fmt_clock(rec.start, b)}\n"
             f"{tr('Recouvre')} {fmt_duration(round(ov))} {tr('de l’enregistrement')} "
-            f"({100 * ov / max(rec.duration, 1e-9):.0f} %)."), ov
+            f"({100 * ov / max(rec.duration, 1e-9):.0f} %)."
+            + (f"\n{g.skipped} {tr('ligne(s) sans position valide ignorée(s)')}." if g.skipped else "")), ov
 
 
 def edit_gps_time(ctx, g, parent=None):
@@ -133,13 +135,9 @@ def edit_gps_time(ctx, g, parent=None):
     new = tzw.value()
     if new == g.tz:
         return False
-    old = g.tz
-    g.tz = new
     try:
-        g.load(rec.start)
+        g.set_timezone(new, rec.start)
     except Exception as e:                            # noqa: BLE001
-        g.tz = old
-        g.load(rec.start)
         QMessageBox.critical(parent, d.windowTitle(), f"{tr('Lecture impossible')} :\n{e}")
         return False
     rec._tracks_meta_changed = True
@@ -153,24 +151,26 @@ def edit_gps_time(ctx, g, parent=None):
 
 
 def import_gps(ctx, parent=None):
-    """Choisir un CSV, régler colonnes / fuseau, ajouter la trace à l'enregistrement."""
+    """Choisir un CSV (régler colonnes / fuseau) ou un .gps.tsv, ajouter la trace à l'enregistrement."""
     rec = ctx.rec
     if rec is None:
         return None
-    path, _ = QFileDialog.getOpenFileName(parent, tr("Importer une trace GPS (CSV)"),
+    path, _ = QFileDialog.getOpenFileName(parent, tr("Importer une trace GPS"),
                                           os.path.dirname(rec.path) if rec.path else "",
-                                          tr("CSV (*.csv *.txt);;Tous (*.*)"))
+                                          tr("Traces GPS (*.csv *.txt *.gps.tsv);;Tous (*.*)"))
     if not path:
         return None
     try:
-        d = GpsImportDialog(path, rec, parent)
+        if is_gps_tsv(path):
+            g = import_gps_tsv(rec, path)
+        else:
+            d = GpsImportDialog(path, rec, parent)
+            if d.exec() != QDialog.Accepted:
+                return None
+            g = d.track
     except Exception as e:                            # noqa: BLE001
         QMessageBox.critical(parent, tr("Importer une trace GPS"), f"{os.path.basename(path)} :\n{e}")
         return None
-    if d.exec() != QDialog.Accepted or d.track is None:
-        return None
-    g = d.track
-    rec.gps.append(g)
     rec._tracks_meta_changed = True
     msg, ov = _coverage(rec, g)
     if ov <= 0:

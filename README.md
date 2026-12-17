@@ -71,7 +71,7 @@ An `.exp` file is a small **XML** (UTF-8) description of one recording. It point
       <NbChan>4</NbChan>                  <!-- number of interleaved channels in the .bin -->
       <HeaderOffset>0</HeaderOffset>
       <Files>
-        <FileDir>Bin</FileDir>            <!-- relative to the .exp (or absolute / UNC) -->
+        <FileDir>Signals</FileDir>        <!-- relative to the .exp (or absolute / UNC) -->
         <File><FileName>Rat1_Ephy_2026-01-24_11-50-00-566.bin</FileName>
               <TStart>2026-01-24T11:50:00.566+01:00</TStart></File>
       </Files>
@@ -86,7 +86,7 @@ An `.exp` file is a small **XML** (UTF-8) description of one recording. It point
     </Group>
   </AcquisitionGroups>
   <VideoGroups>…</VideoGroups>            <!-- optional: one group per camera -->
-  <GpsTracks>…</GpsTracks>                <!-- optional: GPS CSV files -->
+  <GpsTracks>…</GpsTracks>                <!-- optional: GPS traces (.gps.tsv) -->
 </Animal>
 ```
 
@@ -101,23 +101,32 @@ from the example above, or add a reader plugin. EDF files open directly, without
 Older `.exp` versions are still read: a v1 file is never modified (SnooPy offers to write a
 v3 file next to it), a v2 file is migrated to v3 on the first save, with a `.v2.bak` copy.
 
-### Files written by SnooPy
+### Recommended folders
 
 ```
 Rat1/
 ├── Rat1.exp                     recording description (above)
 ├── Rat1.pysleep                 analysis: displayed channels, processing, groups, navigator (JSON)
 ├── Events/                      scoring: one self-describing file per track
-│   ├── Rat1_Hypnogram.epochs.tsv    (+ its binary .H files)
+│   ├── Rat1_Hypnogram.epochs.tsv
 │   ├── Rat1_Breathing.events.tsv
 │   └── Rat1_Stims.markers.tsv
-└── Bin/ …                       raw data, never modified
+├── GPS/ …                       GPS traces, converted at import (.gps.tsv)
+├── Signals/ …                   signals (.bin), never modified
+├── Video/ …                     videos and their timestamp files, never modified
+└── Originals/ …                 optional: source files (.cfg, imported CSV, .boris…)
 ```
+
+This layout is a recommendation: the `.exp` stores the path of every signal and video file, so they
+can be in any folder or on another drive. SnooPy never moves them. It creates `Events/`, `GPS/` and,
+for the signals it converts (CSV…), `Signals/` (or uses `Bin/` if that folder already exists).
+Keeping everything in the folder of the `.exp` makes the paths relative: the whole folder can then be
+moved or copied to another computer.
 
 Scoring tracks are UTF-8 TSV files: `#` header lines describe the track and its states
 (code, label, key, color), followed by one row per event (start and end in seconds) or marker.
-Hypnograms list binary `.H` files holding the state codes at a fixed rate, on an epoch grid
-anchored at midnight.
+State tracks (hypnograms, behaviour scored by epochs) have one row per bout, on an epoch grid
+anchored at midnight; the old binary `.H` files are still read. Details: [FORMAT.md](docs/FORMAT.md).
 Deleting the `.pysleep` only loses the display settings, never the scoring.
 
 ## Installation

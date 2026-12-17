@@ -40,6 +40,13 @@ def test_read_and_import(tmp_path):
     assert t.meta["import"] == "YouSleep" and os.path.isfile(t.path)
 
 
+def test_json_without_end_times(tmp_path):
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({"events": [{"start_time_ms": 30000 * k, "label": s} for k, s in enumerate(["Wake", "N2", "N3"])]}),
+                 encoding="utf-8")
+    assert Y.read_json(p).epoch == 30
+
+
 def test_stage_labels_and_stamps():
     assert Y.stage_label("Sleep stage N2") == "N2" and Y.stage_label("sleep stage r") == "R"
     assert Y.stamp_of("PA_2026-11-26_01-55-00-232.edf") == datetime(2026, 11, 26, 1, 55, 0, 232000)

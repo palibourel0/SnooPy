@@ -51,7 +51,7 @@ def test_convert_v1(tmp_path):
     assert [c.name for c in rec.channels] == ["EEG", "EMG"]
     assert rec.channel("EMG").group.read_raw(1, 0, 3).tolist() == [1, 3, 5]                 # voie désactivée sautée
     (t,) = rec.tracks
-    assert t.path.endswith(".epochs.tsv") and t.files[0].path == str(tmp_path / "rec.H")   # .H référencé en place
+    assert t.path.endswith(".epochs.tsv") and not t.legacy      # .H lu, réécrit en TSV dans Events/
     assert t.name == "Hypnogram" and t.epoch == 5 and [s.label for s in t.states] == ["ND", "WK", "SWS"]
     assert t.states[1].color == "#0000ff"
     assert t.value_at(t.origin + 150) == 1 and t.value_at(t.origin + 350) == 2

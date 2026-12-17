@@ -108,7 +108,7 @@ def test_density_roundtrip(tmp_path):
     t0 = datetime(2026, 1, 1, 0, 0, 0).astimezone()
     t = EpochTrack("Automatic hypnogram", STATES, epoch=1.0, rate=1.0, default=0)
     ev = tmp_path / "Events"
-    t.add_file_for_span(str(ev / "x.H"), t0, t0, t0.replace(minute=1))         # 60 s
+    t.add_span(t0, t0, t0.replace(minute=1))         # 60 s
     t.path = str(ev / "x.epochs.tsv")
     P = np.zeros((70, 4), np.float32)
     P[:, 2] = 1.0
@@ -116,7 +116,7 @@ def test_density_roundtrip(tmp_path):
     t.set_density(P, [1, 2, 3, 4])
     t.values[:] = 3
     t.save()
-    assert (ev / "x_density.bin").is_file()
+    assert (ev / "x.density.tsv").is_file()
     r = load_epoch_manifest(str(ev / "x.epochs.tsv"), t0)
     assert r.density_codes == [1, 2, 3, 4] and r.density.shape == (60, 4)
     assert np.allclose(r.density[:30, 2], 1) and np.allclose(r.density[30:, 0], 0.75)

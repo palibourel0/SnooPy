@@ -39,4 +39,4 @@ for name in ("D1", "M12", "embedded", "AccX Onboard", "GyroZ Onboard", "IR_L"):
     a, b = imp.channel(name), ref.channel(name)
     s0 = int(3600 * a.fs)
     print(f"  {name:14s} identical to the reference: {np.array_equal(a.read(s0, s0 + 1000), b.read(s0, s0 + 1000))}")
-print("hypnogramme :", [(t.name, t.epoch, f"{t.files[0].tstart:%H:%M:%S}") for t in imp.tracks])
+print("hypnogramme :", [(t.name, t.epoch, f"{t.origin_dt:%H:%M:%S}") for t in imp.tracks])

@@ -14,6 +14,8 @@ import csv
 import os
 from datetime import timedelta
 
+import numpy as np
+
 COLUMNS = ["Observation id", "Subject", "Behavior", "Behavioral category", "Behavior type",
            "Start (s)", "Stop (s)", "Duration (s)", "Start abs", "Stop abs",
            "Comment start", "Comment stop", "Ethogram key", "Ethogram description",
@@ -86,3 +88,88 @@ def write_events_csv(path, rec, tracks, include_unscored=False):
     for r in rows:
         st[{"hypnogram": "episodes", "events": "events", "markers": "markers"}[r["Track type"]]] += 1
     return st
+
+
+# ---------------------------------------------------------------- une ligne par époque, .H
+def resampled(track, step: float):
+    """Codes d'une piste d'états ramenés à un pas de `step` s depuis son début : (codes, couvert).
+    Pas plus long que le pas de stockage : état majoritaire (égalité : le premier rencontré)."""
+    n = int(len(track.values) / track.rate / step + 1e-6)
+    cov = track.covered()
+    k = step * track.rate
+    if k <= 1 + 1e-9:
+        i = np.minimum(((np.arange(n) + 0.5) * k).astype(np.int64), len(track.values) - 1)
+        return track.values[i], cov[i]
+    edges = np.rint(np.arange(n + 1) * k).astype(np.int64)
+    codes, ok = np.full(n, track.default, np.int64), np.zeros(n, bool)
+    for j, (a, b) in enumerate(zip(edges[:-1], edges[1:])):
+        v = track.values[a:b][cov[a:b]]
+        if len(v):
+            u, first, cnt = np.unique(v, return_index=True, return_counts=True)
+            codes[j], ok[j] = u[np.lexsort((first, -cnt))[0]], True
+    return codes, ok
+
+
+def write_epoch_table(path, rec, track, step: float = 0.0) -> int:
+    """CSV d'une ligne par époque (step = 0 : époque de la piste), non scorées comprises ; rien là où
+    il n'y a pas d'enregistrement. Renvoie le nombre de lignes."""
+    step = step or track.epoch
+    codes, ok = resampled(track, step)
+    n = 0
+    with open(path + ".tmp", "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.writer(fh)
+        w.writerow(["Start (s)", "Duration (s)", "Start abs", "Code", "State"])
+        for j in np.flatnonzero(ok):
+            a = track.origin + j * step
+            w.writerow([f"{a:.3f}", f"{step:g}", _abs(rec, a), int(codes[j]), track.label(int(codes[j]))])
+            n += 1
+    os.replace(path + ".tmp", path)
+    return n
+
+
+def _free(path):
+    from .exp import unique_path
+    return unique_path(path)
+
+
+def export_epoch_tables(rec, tracks, folder, step: float = 0.0) -> list[str]:
+    """Un CSV par piste d'états dans `folder` ; jamais d'écrasement."""
+    from .exp import track_basename
+    os.makedirs(folder, exist_ok=True)
+    out = []
+    for t in tracks:
+        if t.kind == "Epoch":
+            p = _free(os.path.join(folder, f"{track_basename(rec, t.name)}_{step or t.epoch:g}s.csv"))
+            write_epoch_table(p, rec, t, step)
+            out.append(p)
+    return out
+
+
+def export_h_files(rec, tracks, folder) -> list[str]:
+    """Fichiers .H de SlipAnalysis : uint16, 1 valeur/s, un par .bin du premier groupe, commençant au
+    premier multiple de l'époque (CreateEmptyHypno.m) : <piste>_<heure de la première époque>.H."""
+    from ..scoring.tracks import aligned_start
+    os.makedirs(folder, exist_ok=True)
+    g = rec.groups[0]
+    out = []
+    for t in tracks:
+        if t.kind != "Epoch":
+            continue
+        if len(t.values) and t.values.min() < 0:
+            raise ValueError(f"{t.name} : code négatif, impossible dans un .H")
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in t.name)
+        for s in g.segments:
+            a = rec.start + timedelta(seconds=s.start_sample / g.fs)
+            h = aligned_start(a, t.epoch)
+            n_ep = int((a + timedelta(seconds=s.n_samples / g.fs) - h).total_seconds() / t.epoch + 1e-9)
+            n = int(n_ep * t.epoch)
+            if n <= 0:
+                continue
+            i = np.floor(((h - rec.start).total_seconds() + np.arange(n) + 0.5 - t.origin) * t.rate).astype(np.int64)
+            ok = (i >= 0) & (i < len(t.values))
+            v = np.full(n, t.default, "<u2")
+            v[ok] = t.values[i[ok]]
+            p = _free(os.path.join(folder, f"{safe}_{h:%Y-%m-%d_%H-%M-%S}-{h.microsecond // 1000:03d}.H"))
+            v.tofile(p)
+            out.append(p)
+    return out

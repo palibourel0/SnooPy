@@ -1,13 +1,14 @@
 """Scorage ▸ Exporter ▸ Exporter les pistes… : choix des pistes et du format :
 * pistes SnooPy (un fichier par piste, hypnogrammes compris ; snoopy.io.exp.export_track_files),
   relues par Scorage ▸ Importer ▸ Pistes SnooPy ;
-* CSV au format BORIS (hypnogrammes par épisodes ; snoopy.io.csvexport)."""
+* CSV au format BORIS (pistes d'états par épisodes ; snoopy.io.csvexport) ;
+* CSV d'une ligne par époque, ou .H de SlipAnalysis (pistes d'états seulement)."""
 from __future__ import annotations
 
 import os
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QMessageBox, QPushButton, QRadioButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout)
 
@@ -15,7 +16,7 @@ from ..io.csvexport import TRACK_TYPE, episodes, write_events_csv
 from .i18n import tr
 from .theme import css
 
-KIND = {"Epoch": "hypnogramme", "Event": "événements", "Marker": "marqueurs"}
+KIND = {"Epoch": "états", "Event": "événements", "Marker": "marqueurs"}
 
 
 class ExportCsvDialog(QDialog):
@@ -30,7 +31,7 @@ class ExportCsvDialog(QDialog):
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(0, QHeaderView.Stretch)
-        self.unscored = QCheckBox(tr("Hypnogrammes : exporter aussi les époques non scorées"))
+        self.unscored = QCheckBox(tr("Pistes d'états : exporter aussi les époques non scorées"))
         self.unscored.toggled.connect(self._counts)
         for i, t in enumerate(self.tracks):
             it = QTableWidgetItem(t.name)
@@ -42,8 +43,13 @@ class ExportCsvDialog(QDialog):
         stem = os.path.splitext(self.rec.path)[0] if self.rec.path else "snoopy"
         self.csv_path = stem + "_events.csv"                         # dossier du .exp ouvert
         self.dir_path = os.path.join(os.path.dirname(self.rec.path) if self.rec.path else "", "Export")
-        self.r_pysleep = QRadioButton(tr("Pistes SnooPy (un fichier par piste, hypnogrammes compris)"))
+        self.r_pysleep = QRadioButton(tr("Pistes SnooPy (un fichier par piste, pistes d'états comprises)"))
         self.r_csv = QRadioButton(tr("CSV BORIS (toutes les pistes dans un tableau)"))
+        self.r_table = QRadioButton(tr("CSV, une ligne par époque (pistes d'états)"))
+        self.r_h = QRadioButton(tr("SlipAnalysis (.H, pistes d'états)"))
+        self.step = QDoubleSpinBox(minimum=0, maximum=3600, decimals=2, suffix=" s")
+        self.step.setSpecialValueText(tr("époque de la piste"))
+        self.step.setToolTip(tr("Pas plus long que celui du scorage : état majoritaire de chaque ligne"))
         self.r_pysleep.setChecked(True)
         self.path = QLineEdit(self.dir_path)
         self.path_lbl = QLabel(tr("Dossier"))
@@ -56,7 +62,8 @@ class ExportCsvDialog(QDialog):
         self.hint = hint = QLabel()
         hint.setWordWrap(True)
         hint.setStyleSheet(css("color:#565f89;"))
-        self.r_csv.toggled.connect(self._format_changed)
+        for r in (self.r_pysleep, self.r_csv, self.r_table, self.r_h):
+            r.toggled.connect(self._format_changed)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText(tr("Exporter"))
         bb.accepted.connect(self._ok)
@@ -66,6 +73,12 @@ class ExportCsvDialog(QDialog):
         lay.addWidget(QLabel(tr("Format")))
         lay.addWidget(self.r_pysleep)
         lay.addWidget(self.r_csv)
+        rt = QHBoxLayout()
+        rt.addWidget(self.r_table)
+        rt.addWidget(self.step)
+        rt.addStretch(1)
+        lay.addLayout(rt)
+        lay.addWidget(self.r_h)
         lay.addWidget(self.unscored)
         lay.addLayout(row)
         lay.addWidget(hint)
@@ -89,13 +102,18 @@ class ExportCsvDialog(QDialog):
         self.path.setText(self.csv_path if csv_ else self.dir_path)
         self.path_lbl.setText(tr("Fichier") if csv_ else tr("Dossier"))
         self.unscored.setVisible(csv_)
+        self.step.setEnabled(self.r_table.isChecked())
         self.hint.setText(tr(
-            "Une ligne par épisode d'hypnogramme (époques consécutives de même état regroupées), par "
+            "Un fichier par piste d'états : début, durée, heure, code et état de chaque époque, non scorées "
+            "comprises. Rien n'est écrasé.") if self.r_table.isChecked() else tr(
+            "Un .H par .bin du premier groupe (uint16, 1 valeur par seconde), pour l'ancien logiciel MATLAB. "
+            "Rien n'est écrasé.") if self.r_h.isChecked() else tr(
+            "Une ligne par épisode des pistes d'états (époques consécutives de même état regroupées), par "
             "événement (STATE) et par marqueur (POINT). Colonnes des exports BORIS (Start abs / Stop abs "
             "à l'heure de l'enregistrement) : le fichier se relit par Scorage ▸ Importer ▸ Événements "
             "BORIS (.csv) (plugin boris). Subject = nom de la piste.") if csv_ else tr(
-            "Copie de chaque piste au format SnooPy, avec ses états et ses heures absolues : hypnogrammes "
-            "(.epochs.tsv + .H, hypnodensité comprise), événements (.events.tsv), marqueurs (.markers.tsv). "
+            "Copie de chaque piste au format SnooPy, avec ses états et ses heures absolues : états "
+            "(.epochs.tsv, hypnodensité .density.tsv comprise), événements (.events.tsv), marqueurs (.markers.tsv). "
             "Se relit par Scorage ▸ Importer ▸ Pistes SnooPy, sur cet enregistrement ou un autre (placée aux "
             "mêmes date et heure). Rien n'est écrasé."))
 
@@ -126,15 +144,23 @@ class ExportCsvDialog(QDialog):
             QMessageBox.information(self, self.windowTitle(), tr("Choisissez au moins une piste et un fichier."))
             return
         if not self.is_csv():
+            from ..io.csvexport import export_epoch_tables, export_h_files
             from ..io.exp import export_track_files
+            if not self.r_pysleep.isChecked():
+                tracks = [t for t in tracks if t.kind == "Epoch"]
+                if not tracks:
+                    QMessageBox.information(self, self.windowTitle(), tr("Choisissez au moins une piste d'états."))
+                    return
             try:
-                files = export_track_files(self.rec, tracks, p)
+                files = export_epoch_tables(self.rec, tracks, p, self.step.value()) if self.r_table.isChecked() \
+                    else export_h_files(self.rec, tracks, p) if self.r_h.isChecked() \
+                    else export_track_files(self.rec, tracks, p)
             except (OSError, ValueError) as e:
                 QMessageBox.critical(self, self.windowTitle(), f"{p}\n\n{e}")
                 return
             self.result = (p, files)
             QMessageBox.information(self, self.windowTitle(),
-                                    f"{p}\n\n{len(files)} {tr('piste(s) exportée(s)')} :\n"
+                                    f"{p}\n\n{len(files)} {tr('fichier(s)')} :\n"
                                     + "\n".join(os.path.basename(f) for f in files))
             self.accept()
             return

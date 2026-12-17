@@ -21,8 +21,8 @@ class ScoreComparePlugin(Plugin):
                    "spécificité, kappa ; à la seconde ou par époque.")
     translations = {"en": {
         "Comparer des scorages…": "Compare scorings…", "Comparer des scorages": "Compare scorings",
-        "Il faut au moins deux hypnogrammes (pistes d'époques) : une référence et un scorage à comparer.":
-            "At least two hypnograms (epoch tracks) are needed: a reference and a scoring to compare.",
+        "Il faut au moins deux pistes d'états : une référence et un scorage à comparer.":
+            "At least two state tracks are needed: a reference and a scoring to compare.",
         "Référence": "Reference", "Scorage de référence (en général le scorage manuel).":
             "Reference scoring (usually the manual scoring).",
         "Comptage": "Count", "À la seconde": "Per second",
@@ -55,7 +55,7 @@ class ScoreComparePlugin(Plugin):
         if len(epoch_tracks(app.rec)) < 2:
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.information(app.window, tr("Comparer des scorages"),
-                                    tr("Il faut au moins deux hypnogrammes (pistes d'époques) : une référence "
+                                    tr("Il faut au moins deux pistes d'états : une référence "
                                        "et un scorage à comparer."))
             return
         from .dialog import ScoreCompareDialog

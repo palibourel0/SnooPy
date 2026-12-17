@@ -3,7 +3,7 @@
 Les traces GPS sont une modalité du cœur (snoopy/io/gps.py : lecture, enregistrement dans le
 .exp, lignes du navigateur) ; ce plugin apporte l'import, la gestion et la carte.
 Niveaux : menu principal (add_menu « GPS »), panneau (carte), import.
-  dialog.py : import d'un CSV (colonnes, fuseau), heure du fichier
+  dialog.py : import d'un CSV (colonnes, fuseau) converti en .gps.tsv, heure du fichier
   panel.py  : carte (fond de carte en tuiles, position au curseur, couleur par état)
 """
 from ...plugin import Plugin, tr
@@ -23,7 +23,7 @@ class GpsPlugin(Plugin):
 
     def fill_menu(self, app, m):
         rec = app.rec
-        a = m.addAction(tr("Importer une trace GPS (CSV)…"), lambda: self.import_gps(app))
+        a = m.addAction(tr("Importer une trace GPS…"), lambda: self.import_gps(app))
         a.setEnabled(rec is not None)
         tracks = getattr(rec, "gps", []) if rec is not None else []
         if tracks:
@@ -56,6 +56,7 @@ class GpsPlugin(Plugin):
 
     def remove(self, app, g):
         from PySide6.QtWidgets import QMessageBox
+        from snoopy.core.timesync import drop_single_links
         rec = app.rec
         if rec is None or g not in rec.gps:
             return
@@ -63,6 +64,7 @@ class GpsPlugin(Plugin):
                                 f"{tr('Le fichier reste sur le disque.')}") != QMessageBox.Yes:
             return
         rec.gps.remove(g)
+        drop_single_links(rec)                           # source liée à elle seule : plus de lien
         app.recording_changed()
         p = app.panel("GpsPanel")
         if p is not None:

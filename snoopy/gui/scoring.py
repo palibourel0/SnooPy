@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
                                QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout)
 
 from ..io.exp import new_epoch_track, new_event_track, new_marker_track
-from ..scoring.tracks import EpochTrack, EventTrack, MarkerTrack, State
+from ..scoring.tracks import EpochTrack, EventTrack, MarkerTrack, Span, State
 from .i18n import tr
 from .panels import Panel, register
 from .timeaxis import fmt_clock, fmt_duration
@@ -119,8 +119,8 @@ class Scoring(QObject):
             others.append(self.active)
             self._set_current(keep)                       # la piste courante ne reste pas sur l'ancien
         if others:
-            self.ctx.status.emit(f"{tr('Hypnogramme actif')} : {keep.name} — "
-                                 f"{tr('un seul à la fois (cadre orange)')}")
+            self.ctx.status.emit(f"{tr("Piste d'états active")} : {keep.name} — "
+                                 f"{tr('une seule à la fois (cadre orange)')}")
         return others
 
     def set_track_active(self, track, on) -> list:
@@ -170,6 +170,8 @@ class Scoring(QObject):
     def _set_current(self, track):
         self.active = track
         if isinstance(track, EpochTrack) and self.ctx.rec is not None:
+            track.cover([(s.start_sample / g.fs, (s.start_sample + s.n_samples) / g.fs)
+                         for g in getattr(self.ctx.rec, "groups", [])[:1] for s in getattr(g, "segments", [])])
             track.ensure_covers(self.ctx.rec.duration)
         if track is not None and track.states:
             codes = [s.code for s in track.states]
@@ -203,8 +205,9 @@ class Scoring(QObject):
     # --- annulation
     @staticmethod
     def _state_of(track):
-        if isinstance(track, EpochTrack):
-            return track, track.values.copy()
+        if isinstance(track, EpochTrack):              # place comprise : la piste a pu être prolongée depuis
+            return track, (track.values.copy(), track.origin, track.origin_dt,
+                           [(s.start, s.n) for s in track.spans], track.density)
         if isinstance(track, EventTrack):
             return track, list(track.events)
         return track, list(track.markers)
@@ -246,7 +249,8 @@ class Scoring(QObject):
     @staticmethod
     def _restore(track, data):
         if isinstance(track, EpochTrack):
-            track.values = data
+            track.values, track.origin, track.origin_dt, spans, track.density = data
+            track.spans = [Span(a, n) for a, n in spans]
         elif isinstance(track, EventTrack):
             track.events = data
             track._reindex()
@@ -566,41 +570,41 @@ class Scoring(QObject):
         (préréglage d'états) et une nouvelle piste remplie avec ses .H."""
         rec = self.ctx.rec
         if rec is None:
-            QMessageBox.information(parent, tr("Importer un hypnogramme"), tr("Ouvrez d'abord un enregistrement."))
+            QMessageBox.information(parent, tr("Importer une piste d'états"), tr("Ouvrez d'abord un enregistrement."))
             return None
         from PySide6.QtWidgets import QFileDialog
         from ..io.exp import import_hypnogram, read_hypnograms
         from .presets import library, save_preset, states_to_data
         start_dir = os.path.dirname(rec.path) if rec.path else ""
-        path, _ = QFileDialog.getOpenFileName(parent, tr("Importer un hypnogramme (.exp)"), start_dir, "EXP (*.exp)")
+        path, _ = QFileDialog.getOpenFileName(parent, tr("Importer une piste d'états (.exp)"), start_dir, "EXP (*.exp)")
         if not path:
             return None
         try:
             sources = read_hypnograms(path)
         except Exception as e:
-            QMessageBox.critical(parent, tr("Importer un hypnogramme"), f"{os.path.basename(path)} :\n{e}")
+            QMessageBox.critical(parent, tr("Importer une piste d'états"), f"{os.path.basename(path)} :\n{e}")
             return None
         if not sources:
-            QMessageBox.warning(parent, tr("Importer un hypnogramme"), tr("Aucun hypnogramme dans ce .exp."))
+            QMessageBox.warning(parent, tr("Importer une piste d'états"), tr("Aucune piste d'états dans ce .exp."))
             return None
         dlg = ImportHypnoDialog(sources, path, parent)
         if dlg.exec() != QDialog.Accepted:
             return None
         src = dlg.source()
         if not any(ok for *_x, ok in src.files):
-            QMessageBox.warning(parent, tr("Importer un hypnogramme"), tr("Aucun fichier .H trouvé."))
+            QMessageBox.warning(parent, tr("Importer une piste d'états"), tr("Aucun fichier .H trouvé."))
             return None
         list_name, track_name = dlg.list_name.text().strip(), dlg.track_name.text().strip()
         save_def = dlg.save_def.isChecked()
         if save_def and list_name in library("states") and QMessageBox.question(
-                parent, tr("Importer un hypnogramme"),
+                parent, tr("Importer une piste d'états"),
                 f"{tr('La liste de codes')} « {list_name} » {tr('existe déjà. La remplacer ?')}") != QMessageBox.Yes:
             return None
         states = [State(s.code, s.label, s.key, s.color) for s in src.states]
         try:
             t, n, added = import_hypnogram(rec, src, track_name, states, dlg.epoch.value())
         except Exception as e:
-            QMessageBox.critical(parent, tr("Importer un hypnogramme"), str(e))
+            QMessageBox.critical(parent, tr("Importer une piste d'états"), str(e))
             return None
         if save_def:                                  # seulement si demandé (sinon : états dans la piste)
             save_preset("states", list_name, states_to_data(t.states))
@@ -613,14 +617,14 @@ class Scoring(QObject):
         if added:
             msg += f" ({tr('codes ajoutés')} : {', '.join(map(str, added))})"
         if n == 0:
-            QMessageBox.warning(parent, tr("Importer un hypnogramme"),
+            QMessageBox.warning(parent, tr("Importer une piste d'états"),
                                 tr("Les fichiers .H ne recouvrent pas cet enregistrement : piste vide."))
         self.ctx.status.emit(msg)
         return t
 
     def import_events(self, parent=None):
         """Scorage > Importer > Événements (.mat) : détections SlipAnalysis, affichées
-        sur la voie où elles ont été détectées (le .mat est lu sur place, sans copie)."""
+        sur la voie où elles ont été détectées (convertis en .events.tsv dans Events/, le .mat n'est pas modifié)."""
         rec = self.ctx.rec
         if rec is None:
             return []
@@ -1294,10 +1298,10 @@ class NewTrackDialog(QDialog):
         self.sc = scoring
         self.setWindowTitle(tr("Nouvelle piste de scorage"))
         self.kind = QComboBox()
-        self.kind.addItem(tr("Époques (hypnogramme)"), "Epoch")
+        self.kind.addItem(tr("États (par époques)"), "Epoch")
         self.kind.addItem(tr("Événements (de … à …)"), "Event")
         self.kind.addItem(tr("Marqueurs (instants)"), "Marker")
-        self.name = QLineEdit(tr("Hypnogramme"))
+        self.name = QLineEdit(tr("États"))
         self.epoch = QDoubleSpinBox(decimals=2, minimum=0.1, maximum=3600, value=30, suffix=" s")
         self.rate = QDoubleSpinBox(decimals=3, minimum=0.001, maximum=1000, value=1, suffix=" Hz")
         self.states = QComboBox()
@@ -1320,7 +1324,7 @@ class NewTrackDialog(QDialog):
         k = self.kind.currentData()
         for w in (self.epoch, self.rate):
             self.form.setRowVisible(w, k == "Epoch")
-        self.name.setText({"Epoch": tr("Hypnogramme"), "Event": tr("Événements"), "Marker": tr("Marqueurs")}[k])
+        self.name.setText({"Epoch": tr("États"), "Event": tr("Événements"), "Marker": tr("Marqueurs")}[k])
         self.states.clear()
         self.states.addItem(tr("Par défaut"), None)
         for t in self.sc.tracks:
@@ -1350,7 +1354,7 @@ class ImportHypnoDialog(QDialog):
     def __init__(self, sources, exp_path, parent=None):
         super().__init__(parent)
         self.sources = sources
-        self.setWindowTitle(tr("Importer un hypnogramme"))
+        self.setWindowTitle(tr("Importer une piste d'états"))
         self.src = QComboBox()
         for s in sources:
             self.src.addItem(s.name, s)
@@ -1369,8 +1373,8 @@ class ImportHypnoDialog(QDialog):
         form = QFormLayout()
         form.addRow(tr("Fichier"), QLabel(os.path.basename(exp_path)))
         if len(sources) > 1:
-            form.addRow(tr("Hypnogramme"), self.src)
-        form.addRow(tr("Nom de l'hypnogramme"), self.track_name)
+            form.addRow(tr("Piste d'états"), self.src)
+        form.addRow(tr("Nom de la piste d'états"), self.track_name)
         form.addRow(tr("Durée d'époque"), self.epoch)
         form.addRow(self.save_def)
         form.addRow(tr("Nom de la définition"), self.list_name)
@@ -1400,7 +1404,7 @@ class ImportHypnoDialog(QDialog):
 
     def _ok(self):
         if not self.track_name.text().strip() or (self.save_def.isChecked() and not self.list_name.text().strip()):
-            QMessageBox.warning(self, self.windowTitle(), tr("Donnez un nom à la liste de codes et à l'hypnogramme."))
+            QMessageBox.warning(self, self.windowTitle(), tr("Donnez un nom à la liste de codes et à la piste d'états."))
             return
         self.accept()
 
@@ -1571,7 +1575,7 @@ class ImportEventsDialog(QDialog):
             txt += f" · {tr('bande')} {info.band} Hz"
         if missing:
             txt += "\n" + tr("Voies absentes de l'enregistrement") + " : " + ", ".join(sorted(missing))
-        txt += "\n" + tr("Le .mat est lu sur place (aucune copie)") + "."
+        txt += "\n" + tr("Converti en piste SnooPy (.events.tsv) ; le .mat n'est pas modifié") + "."
         info_l = QLabel(txt)
         info_l.setWordWrap(True)
         info_l.setStyleSheet(css("color:#808080;"))
@@ -1660,7 +1664,7 @@ class StateDialog(QDialog):
         self.track, self.state, self.is_new = track, state, is_new
         self.setWindowTitle(tr("Nouvel état") if is_new else f"{tr('État')} — {state.label}")
         self.code = QSpinBox(minimum=-32768, maximum=32767, value=int(state.code))
-        self.code.setToolTip(tr("Valeur enregistrée dans le fichier de scorage (.H)"))
+        self.code.setToolTip(tr("Valeur enregistrée dans le fichier de scorage"))
         self.label = QLineEdit(state.label)
         self.key = QLineEdit(state.key)
         self.key.setMaxLength(1)
@@ -1847,7 +1851,7 @@ class ScoringPanel(Panel):
             self.info.setText(tr("Aucune piste : « + » pour en créer une."))
             self.help.setToolTip("")
         elif isinstance(t, EpochTrack):
-            self.info.setText(f"{tr('Époque')} {t.epoch:g} s · {t.rate:g} Hz · {len(t.files)} {tr('fichier(s)')}")
+            self.info.setText(f"{tr('Époque')} {t.epoch:g} s · {t.rate:g} Hz")
             self.help.setToolTip(tr("Touche d'un état = scorer l'époque (cadre orange) puis avancer · Ctrl+Z annuler · Ctrl+S enregistrer"))
         elif isinstance(t, EventTrack):
             disp = dict(DISPLAY_CHOICES).get(self.sc.display_of(t), "Ombrage sur les signaux")
@@ -2026,7 +2030,7 @@ class MergeDialog(QDialog):
         form = QFormLayout()
         form.addRow(tr("Nom de la nouvelle piste"), self.name)
         hint = QLabel(tr("Une NOUVELLE piste reçoit le scorage des pistes cochées (les pistes d'origine ne changent "
-                         "pas). Hypnogrammes : une époque scorée remplit une époque non scorée ; si deux pistes "
+                         "pas). Pistes d'états : une époque scorée remplit une époque non scorée ; si deux pistes "
                          "diffèrent, la première de la liste est gardée. Événements / marqueurs : réunion, doublons "
                          "gardés une fois. Il faut le même type et la même définition (codes et noms des états)."))
         hint.setWordWrap(True)
@@ -2114,14 +2118,13 @@ class TrackManager(QDialog):
                 kind, ep = tr("Époques"), f"{t.epoch:g} s · {t.rate:g} Hz"
                 scored = 100 * float(np.mean(t.values != t.default)) if len(t.values) else 0.0
                 content = f"{scored:.1f} % {tr('scoré')}"
-                path = t.files[0].path if t.files else ""
-                extra = f" (+{len(t.files) - 1})" if len(t.files) > 1 else ""
+                path = t.path
             elif isinstance(t, EventTrack):
-                kind, ep, content, path, extra = tr("Événements"), "—", f"{len(t.events)} {tr('événement(s)')}", t.path, ""
+                kind, ep, content, path = tr("Événements"), "—", f"{len(t.events)} {tr('événement(s)')}", t.path
             else:
-                kind, ep, content, path, extra = tr("Marqueurs"), "—", f"{len(t.markers)} {tr('marqueur(s)')}", t.path, ""
+                kind, ep, content, path = tr("Marqueurs"), "—", f"{len(t.markers)} {tr('marqueur(s)')}", t.path
             vals = ["●" if t is self.sc.active else "", t.name, kind, ep, content, str(len(t.states)),
-                    os.path.basename(path) + extra]
+                    os.path.basename(path)]
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(v)
                 flags = it.flags() & ~Qt.ItemIsEditable

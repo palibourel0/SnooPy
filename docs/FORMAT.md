@@ -5,12 +5,22 @@
 ├── 26SES04.exp                     ← the RECORDED data (XML, format v3)
 ├── 26SES04.pysleep                 ← the analysis: channels, processing, groups, navigator (JSON)
 ├── Events/                         ← the scoring: one track = one self-describing file
-│   ├── 26SES04_Hypnogram.epochs.tsv    (+ its binary .H files)
+│   ├── 26SES04_Hypnogram.epochs.tsv    (+ .density.tsv if it has a hypnodensity)
 │   ├── 26SES04_Breathing.events.tsv
 │   ├── 26SES04_Stims.markers.tsv
 │   └── Deleted/                        removed tracks (recoverable)
-├── Bin/ …  FFBatch/ …              ← raw data and videos, never moved or modified
+├── GPS/26SES04_Collar.gps.tsv      ← GPS traces, converted at import
+├── Signals/ …                      ← signals (.bin), never modified
+└── Video/ …                        ← videos, never modified
 ```
+
+**Recommended folders, not required.** The `.exp` stores the path of every recorded file
+(`<FileDir>`: relative, absolute or network), and files are read there: any other layout, folder
+name or drive works. SnooPy never moves or renames a file. It only chooses a folder for the files it
+creates itself, next to the `.exp`: `Signals/` for `.bin` files (CSV, TDR, movement in the video),
+`GPS/`, `Events/`. If a `Bin/` folder (former name) already exists there without `Signals/`, new
+`.bin` files keep going to `Bin/`. No sub-folder per acquisition group: the group is in the file
+name and in the `.exp`.
 
 Each file has a single role:
 
@@ -18,6 +28,7 @@ Each file has a single role:
 |---|---|---|
 | `.exp` | channels, calibration, files, videos, GPS, time zone | import, *File > Information*, GPS; only if it changes |
 | `Events/*.tsv` | one scoring track with its states | when the scoring is saved |
+| `GPS/*.gps.tsv` | one GPS trace (positions, UTC times) | GPS import; time zone corrected |
 | `.pysleep` | shared analysis (montage, processing, groups, track order) | display change, closing |
 | `%LOCALAPPDATA%\PySleep\views\*.local.json` | state of this computer: window, panels, position, cursor | closing |
 | `%LOCALAPPDATA%\PySleep\cache\` | multi-scale pyramids (recomputable) | first opening |
@@ -60,7 +71,7 @@ the `.exp` (or absolute / UNC). Dates (`TStart`) are ISO 8601 with milliseconds 
       <NbChan>16</NbChan>                 <!-- number of columns in the .bin -->
       <HeaderOffset>0</HeaderOffset>      <!-- bytes to skip at the start of each file -->
       <Files>
-        <FileDir>Bin</FileDir>
+        <FileDir>Signals</FileDir>
         <File><FileName>PA_Ephy_….bin</FileName><TStart>…</TStart>
               <TimeShift>-2</TimeShift></File>      <!-- shift of a single file, optional -->
         <File><FileName>Collar_….bin</FileName><TStart>…</TStart>
@@ -88,11 +99,11 @@ the `.exp` (or absolute / UNC). Dates (`TStart`) are ISO 8601 with milliseconds 
     </Group>
   </VideoGroups>
 
-  <GpsTracks>                             <!-- CSV files read in place -->
-    <Track><Name>…</Name><TimeColumn>…</TimeColumn><LonColumn>…</LonColumn><LatColumn>…</LatColumn>
-           <TimeZone>local</TimeZone><Color>#7dcfff</Color>
+  <GpsTracks>                             <!-- files: GPS/*.gps.tsv -->
+    <Track><Name>…</Name><Color>#7dcfff</Color>
            <TimeShift>…</TimeShift><TimeScale>…</TimeScale><TimeAnchor>…</TimeAnchor>  <!-- shift, optional -->
            <Locked>false</Locked>      <!-- optional -->
+           <SyncLink>rel:L1</SyncLink> <!-- optional: sources linked to the trace, see below -->
            <Files>…</Files></Track>
   </GpsTracks>
   <ConfigFile>…</ConfigFile>              <!-- original acquisition configuration (.cfg), optional -->
@@ -125,12 +136,12 @@ where `t_orig` = original time + the file's `TimeShift` (file-by-file shift). Wi
 effective sampling rate of a group is `SamplingRate / TimeScale`; `SamplingRate` stays the
 nominal one. Video file: the file's `<TimeScale>` (t = start + video t × TimeScale; with a
 timestamp file, the timer's times are stretched: drift of the clock that wrote the timer).
-`<SyncLink>` (optional, acquisition groups AND, after 0.9.8, `VideoGroups` groups = cameras): the
+`<SyncLink>` (optional, acquisition groups, `VideoGroups` groups = cameras, and GPS traces): the
 sources with the same label are shifted together. Two kinds:
 
 - any label (`L1`…), acquisition groups only: same logger, same clock, hence the SAME shift
   parameters;
-- label starting with `rel:` (as soon as a camera is linked): the sources keep their present RELATIVE
+- label starting with `rel:` (as soon as a camera or a GPS trace is linked): the sources keep their present RELATIVE
   position; each one gets the same correction (new − current position) at the same instant. Used
   for the channels computed from a video: their `TStart` already includes the shift the camera had
   when they were computed. A file of a linked source follows the file it overlaps most.
@@ -138,7 +149,7 @@ sources with the same label are shifted together. Two kinds:
 In the navigator: right-click on the row of a group, camera or GPS track > *Unlock*, then drag the
 row (Shift: a single file), or type the shift; *Back to the original position* resets offsets and
 drifts to 0 (sources linked with `rel:` move by the same amount); *Link to* links two sources
-(groups, cameras) or a scoring track, as does the *Links* tab of the Synchronisation window.
+(groups, cameras, GPS traces) or a scoring track, as does Tools ▸ *Links between sources…*.
 
 **Synchronisation by multi-source marks.** A mark = the same event marked in several sources
 (acquisition groups, cameras, GPS tracks): right-click on a channel > *Sync: mark here*, in the
@@ -198,7 +209,7 @@ the navigator: two files of the same group (or camera) that overlap.
 **TDR data (depth, temperature) added from a CSV** (external plugin `tdr`, repository
 snoopy.plugin): `.exp` format unchanged. The CSV is not read at opening: its values are written
 once into new **float32** `.bin` files (one column per channel, Gain 1, Offset 0: value = physical
-value), in the `.exp`'s `Bin/` folder, named `<CSV name>_<YYYY-MM-DD_hh-mm-ss-mmm>.bin` (one per
+value), in the `Signals/` folder next to the `.exp` (an existing `Bin/` is kept), named `<CSV name>_<YYYY-MM-DD_hh-mm-ss-mmm>.bin` (one per
 regular piece: a gap in the timestamps starts a new file). They form a separate acquisition group
 ("Time-depth recorder" by default), `TStart` = CSV time in the time zone chosen at import; units:
 depth `m`, temperature `°C`.
@@ -210,17 +221,43 @@ Formats read: SlipAnalysis (`TimerCnt  ImageBuff  Image TimeStamp …`, "No Date
 StreamPix / ViewPoint / PiCamera (2 header lines, then `n°  date`), dates
 `yyyy-mm-dd_HH-MM-SS.FFF` in wall-clock time (the recording's time zone).
 
+## GPS traces (`GPS/*.gps.tsv`)
+
+Tab-separated UTF-8 text written once at import (*GPS > Import GPS track*); the original file is not
+modified and no longer needed. The trace is listed in the `.exp` (`<GpsTracks>`), like any recorded
+data; its shift and drift stay in the `.exp`, the file keeps the original times.
+
+```
+# SnooPy gps 1
+# name	Collar
+# source	D:\…\collar_6934.csv          original file (informative)
+# time_zone	local                      how its times were read: local (as the recording) | UTC | hours (+1, -3…)
+# utc_offset	+01:00                     UTC offset actually applied
+time	lon	lat	altitude	speed
+2026-03-01T07:12:00.000Z	4.8357123	45.7640432	182.4	0.31
+```
+
+* `time` (ISO 8601, UTC), `lon`, `lat` (decimal degrees, WGS84) are required, in any order. Rows in
+  order of time, at any interval; nothing is interpolated: a gap stays a gap.
+* The other columns of the original file are kept, with their own names and units (decimal commas
+  become points; entirely empty columns are dropped). SnooPy does not use them yet.
+* Rows without a valid position are dropped and counted at import. A time without `Z` is UTC.
+* `time_zone` `local`: if the recording's time zone is corrected (*File > Information*), the times of
+  the file are corrected too when the `.exp` is saved. *File time reference…* also rewrites them.
+* No compatibility with the `.exp` written before 2026-12-17, which listed the CSV itself: the trace is
+  reported on opening; import the CSV again.
+
 ## Scoring tracks (`Events/`)
 
 Three types, one UTF-8 TSV file each. The leading `#` lines describe the track; then come the
 column header and the data.
 
 ```
-# PySleep events 1                       (events | markers | epochs)
+# PySleep events 1                       (events 1 | markers 1 | epochs 2 | density 1)
 # name	Breathing
 # recording	3f2a…                            <Id> of the owning .exp (several .exp per folder)
 # source	\\server\…\test.boris            original file of an import (informative)
-# linked	group:EPHY                       source it follows (group:<name>, camera:<name>); absent = none
+# linked	group:EPHY                       source it follows (group:<name>, camera:<name>, gps:<name>); absent = none
 # tstart	2026-01-24T11:50:00.566+01:00    time origin of the track
 # display	band                             (events) all | channel | band
 # allow_overlap	true                     (events)
@@ -235,21 +272,67 @@ Other `#` lines of an import (BORIS offset…) are kept.
 * **Events** (`.events.tsv`): intervals `[start_s, end_s)` in s from `tstart`; `channel` =
   channel(s) concerned, separated by `,`, empty = all.
 * **Markers** (`.markers.tsv`): instants; columns `time_s code label comment time`.
-* **Hypnograms** (`.epochs.tsv`): the header adds `# epoch` (s), `# rate` (values/s), `# dtype`
-  (int16…) and `# default`; the rows list the binary files (`file  tstart  n`, path relative to the
-  `.epochs.tsv`). Each binary (`.H`) holds one value every `1/rate` s and starts at the first
-  multiple of the epoch on a grid anchored at midnight: the grids of all files and all days
-  coincide. A `.H` created by SnooPy (one per `.bin`) is named `<track name>_<time of its first
-  epoch>.H`, in the `.bin` format (e.g. `Hypnogram_2026-01-01_00-00-00-000.H`); a name already
-  taken gets `_v2`, `_v3`… (never overwritten). Old names (`<recording>_<track>_001.H`…) stay
-  readable: the `.epochs.tsv` references them.
-* **Hypnodensity** (option, automatic scoring): two more lines in the header of an `.epochs.tsv`,
-  `# density` (file, path relative to the `.epochs.tsv`, e.g.
-  `Rat1_autoscored_Automatic_hypnogram_density.bin`) and `# density_codes` (state codes, separated
-  by `,`, e.g. `1,2,3,4`). The file holds, for each hypnogram value (same origin, same `rate`), the
-  probability of each state in the order of `density_codes`: little-endian float32, interleaved
-  (`n × number of states`). A SnooPy version that does not know the hypnodensity keeps these two
-  lines as they are.
+* **States** (`.epochs.tsv`: hypnogram, or any behaviour scored epoch by epoch; "state track" in
+  the menus): ONE ROW PER BOUT (consecutive epochs with the same state). The header adds `# epoch`
+  (scoring epoch, s), `# rate` (time resolution, values/s: every bound is a multiple of `1/rate`) and
+  `# default` (code of the unscored state, 0).
+
+  ```
+  # PySleep epochs 2
+  # name	Hypnogram
+  # recording	3f2a…
+  # tstart	2026-01-24T11:50:00.000+01:00
+  # epoch	5
+  # rate	1
+  # default	0
+  # state	1	AW	1	#0000ff		
+  # state	3	SWS	3	#ff0000		
+  start_s	end_s	code	label	start_time
+  0	35	1	AW	2026-01-24T11:50:00.000+01:00
+  35	410	3	SWS	2026-01-24T11:50:35.000+01:00
+  ```
+
+  Unscored periods are written too (`default` code): a period WITHOUT a row is a period without
+  recording. Tracks created by SnooPy start at the first multiple of the epoch on a grid anchored at
+  midnight, so the grids of all days coincide. Written by hand or by a script: rows in any order,
+  unscored bouts may be left out, `code` may be empty if `label` names a state, a decimal comma is
+  accepted; if two rows overlap, the last one wins. A file that cannot be read is reported on
+  opening and never modified.
+* **Hypnodensity** (option, automatic scoring): `<track>.density.tsv`, named in the header of the
+  `.epochs.tsv` by `# density`. Probability of each state, one row per value of the track, 3 decimals;
+  columns `start_s` (s from its own `# tstart`), then one per state, whose codes are in `# codes`.
+  Instants without probabilities have no row. Rewritten only when it changes, not when the states are
+  corrected by hand.
+
+  ```
+  # PySleep density 1
+  # name	Automatic hypnodensity
+  # tstart	2026-01-24T11:50:00.000+01:00
+  # rate	1
+  # codes	1	2	3	4
+  start_s	AW	QW	SWS	PS
+  0	0.912	0.071	0.015	0.002
+  ```
+
+Reading them, one value per second:
+
+```python
+import numpy as np, pandas as pd
+b = pd.read_csv("Rat1_Hypnogram.epochs.tsv", sep="\t", comment="#")
+t = np.arange(0, b.end_s.max())                        # s since "# tstart"
+k = np.searchsorted(b.start_s, t, side="right") - 1    # (rows in order of time, as SnooPy writes them)
+state = np.where(t < b.end_s.to_numpy()[k], b.code.to_numpy()[k], -1)   # -1: no recording
+p = pd.read_csv("Rat1_Hypnogram.density.tsv", sep="\t", comment="#")
+```
+
+*Scoring > Export* also writes one row per epoch (`.csv`, chosen step) and SlipAnalysis `.H` files.
+
+**Old format (`# PySleep epochs 1`, before 2026-12-17).** Rows `file  tstart  n` listing binary `.H`
+files (one value every `1/rate` s, type in `# dtype`), hypnodensity in a little-endian float32 file
+(`# density`, `# density_codes`). Still read; converted the first time the track is saved: the old
+`.epochs.tsv` is kept as `<name>.epochs.tsv.v1.bak`, the `.H` and `_density.bin` files are never
+modified nor deleted. If a `.H` is missing, SnooPy says so on opening and does not convert the track
+until it is edited. Versions before this one cannot read `epochs 2`.
 
 `label`, `start_time` and `time` are informative (recomputed at each save). A file is never
 overwritten by a new track (suffix `_2`, `_v2`…). A removed track goes to `Events/Deleted/` on save.
@@ -321,7 +404,7 @@ Files without `"orientation"` (older ones) are read as before.
 
 * `.exp` v1 (SlipAnalysis): read, never modified; saving offers an `.exp` v3 next to it.
 * `.exp` v2: read, then migrated to v3 at the first save (copy `<name>.exp.v2.bak`); its tracks
-  are rewritten into `Events/` (existing `.H` files are referenced in place).
+  are rewritten into `Events/` (existing `.H` files are read, never modified).
 * BORIS imports (external plugin `boris`, snoopy.plugin repository), SlipAnalysis `.mat`, hypnograms from another `.exp`: converted into SnooPy tracks
   in `Events/`; the original files are not modified.
 * No data file (`.bin`, videos, original `.H`) is moved or copied.

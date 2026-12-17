@@ -40,7 +40,7 @@ files, layouts, workspaces, tool options) are taken over; existing files (`.pysl
 | `<name>.exp` | description of the recording: acquisition groups, channels, videos, time zone, resynchronisations | import, adding .bin files, Recording info, Synchronisation |
 | `<name>.exp.before_append_<date>.bak` | copy of the `.exp` made before adding `.bin` files to it | File ▸ Add .bin files to an .exp |
 | `*.pscalib` | an IMU calibration (accelerometer, magnetometer, gyroscope) and, if set, the reference position of the logger; reusable | Tools ▸ IMU calibration |
-| `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | the scoring: one track per file, with its states (`*_density.bin`: hypnodensity of an automatic scoring) | Ctrl+S, automatic save, automatic scoring tools |
+| `Events/*.epochs.tsv`, `*.events.tsv`, `*.markers.tsv` | the scoring: one track per file, with its states (`*.density.tsv`: hypnodensity of an automatic scoring) | Ctrl+S, automatic save, automatic scoring tools |
 | `<name>_autoscored.exp` | a recording scored automatically in a new file (same data) | Tools ▸ Automatic scoring |
 | `<name>.pysleep` | the analysis: order and settings of the channels, preprocessing, display groups, navigator rows, synchronisation markers and history, plugin settings (3D orientation…) | automatic |
 
@@ -50,6 +50,28 @@ generated videos) suggests **the folder of the open `.exp`** by default. The `Ev
 folder and the `.pysleep` file sit next to the `.exp` and travel with it. The window
 layout and the position in the recording are specific to each computer
 (`%LOCALAPPDATA%\PySleep\views`). File formats in detail: [FORMAT.md](FORMAT.md).
+
+### Recommended folders
+
+One folder per recording:
+
+```
+Rat1/
+├── Rat1.exp          description of the recording
+├── Rat1.pysleep      display and analysis
+├── Signals/          signals (.bin)
+├── Video/            videos and _Timers.txt files
+├── GPS/              GPS traces (.gps.tsv)
+├── Events/           scoring
+└── Originals/        optional: source files (.cfg, imported CSV, .boris…)
+```
+
+This is a recommendation, not a requirement: the `.exp` stores the path of every signal and video
+file, so they can be in any folder or on another drive. SnooPy never moves a file. It creates
+`Events/`, `GPS/` and, for the signals it converts (CSV…), `Signals/`; if a `Bin/` folder (former
+name) already exists next to the `.exp`, it keeps using it. If everything is in the folder of the
+`.exp`, the paths are relative: the whole folder can be moved or copied to another computer. After
+moving or renaming a signal or video folder yourself, correct its path (`FileDir`) in the `.exp`.
 
 ## 3. The main window
 

@@ -79,7 +79,7 @@ class VideoGenDialog(QDialog):
         self.epochs = [t for t in rec.tracks if isinstance(t, EpochTrack)]
         self.events = [t for t in rec.tracks if isinstance(t, EventTrack)]
         if self.epochs:
-            self.src.addItem(tr("États d'un hypnogramme"), "epoch")
+            self.src.addItem(tr("États d'une piste d'états"), "epoch")
         if self.events:
             self.src.addItem(tr("Types d'une piste d'événements"), "event")
         self.track = QComboBox()
@@ -126,7 +126,7 @@ class VideoGenDialog(QDialog):
         self.cams = _checklist([(v.name, v) for v in rec.videos], height=60)
         self.win = QDoubleSpinBox(decimals=1, minimum=0.5, maximum=3600, suffix=" s")
         self.clock = QCheckBox(tr("Horloge (date et heure)"), checked=True)
-        self.hyp = QCheckBox(tr("Bandeau d'hypnogramme"), checked=bool(self.epochs))
+        self.hyp = QCheckBox(tr("Bandeau des états"), checked=bool(self.epochs))
         self.hyp.setEnabled(bool(self.epochs))
         hidden = getattr(ctx, "trace_hidden_tracks", set())
         self.ev = _checklist([(t.name, t) for t in self.events], checked=lambda t: t.name not in hidden, height=60)

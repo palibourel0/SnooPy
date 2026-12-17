@@ -3,12 +3,12 @@
 On peut avoir autant de pistes que l'on veut, chacune avec sa propre liste
 d'états (codes, labels, touches, couleurs) :
 
-* EpochTrack — discrète, comme l'hypnogramme historique : fichier(s) binaire(s)
-  (int16 par défaut) à `rate` valeurs/s (1 Hz par défaut, réglable), scoré par
-  époques de `epoch` secondes. Compatible avec les .H de SlipAnalysis.
-  Chaque fichier commence au premier multiple de l'époque sur une grille ancrée
-  à minuit (cf. CreateEmptyHypno.m) : les grilles de tous les fichiers / de
-  tous les jours coïncident, l'hypno multi-jours se reconstruit sans décalage.
+* EpochTrack — discrète, scorée par époques de `epoch` secondes (hypnogramme,
+  comportement...) : en mémoire, un tableau de codes à `rate` valeurs/s (1 Hz par
+  défaut) ; sur disque, un TSV d'une ligne par ÉPISODE (.epochs.tsv, époques
+  consécutives de même état réunies). Les époques suivent une grille ancrée à
+  minuit (cf. CreateEmptyHypno.m) : les grilles de tous les jours coïncident.
+  Les anciens binaires (.H) sont lus, jamais réécrits.
 
 * EventTrack — continue : liste d'intervalles [début, fin) avec un code et un
   commentaire. Stockée en TSV lisible (start_s, end_s, code, label, comment,
@@ -20,8 +20,10 @@ from __future__ import annotations
 
 import bisect
 import csv
+import io
 import math
 import os
+import shutil
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -65,6 +67,12 @@ def aligned_start(dt: datetime, epoch: float) -> datetime:
 #   # state<TAB>code<TAB>libellé<TAB>touche<TAB>couleur<TAB>description
 #   start_s<TAB>end_s<TAB>code...         (en-tête de colonnes puis données)
 # Un TSV sans lignes « # » (ancien format) reste lisible.
+#
+# Pistes d'états : « PySleep epochs 2 », start_s / end_s / code / label / start_time, une ligne par
+# épisode ; l'état par défaut (non scoré) est écrit aussi : une plage SANS ligne n'est pas couverte
+# (pas d'enregistrement). Probabilités des états (option) : « PySleep density 1 », fichier
+# .density.tsv cité par « # density » : start_s puis une colonne par état.
+# « PySleep epochs 1 » (une ligne par binaire .H) reste lu : voir load_epoch_manifest.
 FORMAT_TAG = "PySleep"
 
 
@@ -91,6 +99,7 @@ def _flat(v):
 
 
 # réglages de piste écrits dans l'en-tête (et non recopiés dans track.meta)
+# (dtype, density_codes : « epochs 1 » seulement)
 SETTING_KEYS = ("display", "allow_overlap", "epoch", "rate", "dtype", "default", "density", "density_codes")
 HEADER_KEYS = ("name", "recording", "source", "linked", "tstart") + SETTING_KEYS
 
@@ -99,22 +108,15 @@ def _settings(track) -> dict:
     if isinstance(track, EventTrack):
         return {"display": track.display, "allow_overlap": "true" if track.allow_overlap else "false"}
     if isinstance(track, EpochTrack):
-        out = {"epoch": f"{track.epoch:g}", "rate": f"{track.rate:g}", "dtype": track.dtype,
-               "default": str(track.default)}
-        if track.density is not None and track.density_path:
-            d = os.path.dirname(track.path) if track.path else os.path.dirname(track.density_path)
-            try:
-                rel = os.path.relpath(track.density_path, d or ".")
-            except ValueError:
-                rel = track.density_path
-            out["density"] = rel.replace(os.sep, "/")
-            out["density_codes"] = ",".join(str(c) for c in track.density_codes)
+        out = {"epoch": f"{track.epoch:.12g}", "rate": f"{track.rate:.12g}", "default": str(track.default)}
+        if track.density is not None and track.path:
+            out["density"] = os.path.basename(track.density_path)
         return out
     return {}
 
 
-def write_header(f, track, what):
-    f.write(f"# {FORMAT_TAG} {what} 1\n")
+def write_header(f, track, what, version=1):
+    f.write(f"# {FORMAT_TAG} {what} {version}\n")
     f.write(f"# name\t{_flat(track.name)}\n")
     if getattr(track, "recording", ""):               # identifiant de l'enregistrement propriétaire
         f.write(f"# recording\t{_flat(track.recording)}\n")
@@ -196,7 +198,7 @@ class ScoringTrack:
         self.name = name
         self.states: list[State] = sorted(states or [], key=lambda s: s.code)
         self.dirty = False
-        self.link = ""           # source suivie (« group:<nom> », « camera:<nom> ») ; "" : ne bouge pas (follow.py)
+        self.link = ""           # source suivie (« group:<nom> », « camera:<nom> », « gps:<nom> ») ; "" : ne bouge pas (follow.py)
 
     def state(self, code: int) -> State | None:
         return next((s for s in self.states if s.code == code), None)
@@ -207,19 +209,28 @@ class ScoringTrack:
 
 
 # ---------------------------------------------------------------------------
+def _num(x) -> float:
+    """Nombre d'un TSV ; virgule décimale acceptée (fichier réenregistré par un tableur)."""
+    return float(str(x).strip().replace(",", "."))
+
+
+def _secs(x) -> str:
+    """Secondes à la µs, sans zéros inutiles."""
+    return f"{x:.6f}".rstrip("0").rstrip(".")
+
+
 @dataclass
-class TrackFile:
-    path: str
-    start: int                     # index (dans values) du 1er échantillon du fichier
-    n: int                         # nb d'échantillons du fichier
-    tstart: datetime | None = None
+class Span:
+    """Plage couverte d'une piste d'états (un fichier de signaux, ou plusieurs qui se suivent)."""
+    start: int                     # index (dans values) de sa 1re valeur
+    n: int                         # nb de valeurs
 
 
 class EpochTrack(ScoringTrack):
     """Piste discrète, valeurs en RAM (24 h à 1 Hz = 170 ko).
 
-    rate  : fréquence de stockage (valeurs/s) — 1 Hz pour les .H historiques.
-    epoch : durée d'époque de scorage (s), multiple de 1/rate.
+    rate  : valeurs/s (1 Hz par défaut) ; epoch : durée d'époque de scorage (s), multiple de 1/rate.
+    spans : plages couvertes ; hors d'elles (pas d'enregistrement), `values` vaut `default`.
     """
     kind = "Epoch"
 
@@ -227,82 +238,135 @@ class EpochTrack(ScoringTrack):
         super().__init__(name, states)
         self.epoch = float(epoch)
         self.rate = float(rate)
+        n = round(1 / self.rate) if self.rate > 0 else 0
+        if n and abs(1 / self.rate - n) < 1e-5 * n:            # 1/30 arrondi par une ancienne version (0.0333333)
+            self.rate = 1 / n
         if abs(self.epoch * self.rate - round(self.epoch * self.rate)) > 1e-6:
             raise ValueError(f"Piste {name} : l'époque ({epoch} s) doit être un multiple de 1/rate ({1 / rate:g} s)")
-        self.dtype = dtype
+        self.dtype = dtype                   # en mémoire ; anciens .H : type du fichier
         self.default = int(default)
         self.origin = 0.0                    # s (rel. enregistrement) de values[0]
         self.origin_dt: datetime | None = None
-        self.files: list[TrackFile] = []
+        self.spans: list[Span] = []
         self.values = np.zeros(0, dtype=dtype)
-        self.path = ""                       # manifeste .epochs.tsv (Events/) : réglages, états, fichiers
+        self.path = ""                       # .epochs.tsv (Events/)
+        self.legacy: list[str] = []          # anciens .H lus (jamais réécrits) ; vide une fois enregistré en TSV
+        self.missing: list[str] = []         # ceux qui sont introuvables
+        self.problems: list[str] = []        # lecture incomplète (fichier manquant…)
         self.source = ""
         self.meta = {}
-        # hypnodensité (option) : probabilité de chaque état, alignée sur values (même origine, même
-        # fréquence) ; float32 (n, nb d'états), codes des états dans density_codes ; fichier .bin
-        # brut (float32 petit-boutiste, valeurs entrelacées) référencé dans le manifeste
+        # probabilités des états (hypnodensité, option), alignées sur values (même origine, même
+        # fréquence) : float32 (n, nb d'états), codes des états dans density_codes ; <piste>.density.tsv
         self.density = None
         self.density_codes: list[int] = []
-        self.density_path = ""
+        self._density_saved = None           # (tableau, clé) déjà sur le disque : réécrit seulement s'il change
 
-    def _np_dtype(self):
-        return np.dtype(self.dtype).newbyteorder("<")
+    @property
+    def density_path(self) -> str:
+        """Fichier des probabilités, à côté de la piste."""
+        base = self.path[:-len(".epochs.tsv")] if self.path.endswith(".epochs.tsv") else os.path.splitext(self.path)[0]
+        return base + ".density.tsv" if base else ""
 
     # --- E/S ----------------------------------------------------------------
-    def load_files(self, files: list[tuple[str, float, datetime | None]]):
-        """files : [(chemin, début en s rel. enregistrement, TStart absolu)]"""
+    def load_files(self, files: list[tuple[str, float, datetime | None]], lengths=None):
+        """Anciens binaires (.H). files : [(chemin, début en s rel. enregistrement, TStart absolu)] ;
+        lengths : {chemin: nombre de valeurs attendu} (plage d'un fichier introuvable)."""
         files = sorted(files, key=lambda f: f[1])
         if not files:
             return self
         self.origin, self.origin_dt = files[0][1], files[0][2]
+        dt_ = np.dtype(self.dtype).newbyteorder("<")
         chunks = []
-        for path, start, dt in files:
-            v = np.fromfile(path, dtype=self._np_dtype()).astype(self.dtype) if os.path.isfile(path) \
-                else np.zeros(0, self.dtype)
-            i = int(round((start - self.origin) * self.rate))
-            self.files.append(TrackFile(path, i, len(v), dt))
-            chunks.append((i, v))
-        n = max(i + len(v) for i, v in chunks)
-        self.values = np.full(n, self.default, dtype=self.dtype)
+        for path, start, _dt in files:
+            self.legacy.append(path)
+            if os.path.isfile(path):
+                v = np.fromfile(path, dtype=dt_).astype(self.dtype)
+            else:
+                self.missing.append(path)
+                v = np.full((lengths or {}).get(path, 0), self.default, self.dtype)
+            chunks.append((int(round((start - self.origin) * self.rate)), v))
+        self.values = np.full(max(i + len(v) for i, v in chunks), self.default, dtype=self.dtype)
         for i, v in chunks:
             self.values[i:i + len(v)] = v
+        self._set_spans([(i, len(v)) for i, v in chunks])
         return self
 
-    def add_file_for_span(self, path: str, rec_start: datetime, span_start: datetime, span_end: datetime):
-        """Ajoute un fichier vide couvrant [span_start, span_end) (ex. un .bin),
-        début aligné sur le premier multiple de l'époque, fin tronquée à l'époque
-        complète précédente (comme CreateEmptyHypno.m)."""
+    def covered(self) -> np.ndarray:
+        """Valeurs situées dans une plage couverte (booléens, alignés sur values)."""
+        m = np.zeros(len(self.values), bool)
+        for s in self.spans:
+            m[s.start:s.start + s.n] = True
+        return m
+
+    def set_covered(self, mask):
+        """Plages couvertes, d'après un booléen par valeur."""
+        d = np.diff(np.concatenate([[0], np.asarray(mask, np.int8), [0]]))
+        self.spans = [Span(int(a), int(b - a)) for a, b in zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1))]
+
+    def _set_spans(self, pieces):
+        self.spans = [Span(int(i), int(n)) for i, n in pieces if n > 0]
+        self.set_covered(self.covered())                  # triées, jointives réunies
+
+    def add_span(self, rec_start: datetime, span_start: datetime, span_end: datetime) -> int:
+        """Couvre [span_start, span_end) (ex. un .bin), valeur par défaut : début aligné sur le
+        premier multiple de l'époque, fin tronquée à l'époque complète précédente (comme
+        CreateEmptyHypno.m). Renvoie le nombre de valeurs de la plage."""
         hs = aligned_start(span_start, self.epoch)
         n_ep = math.floor(round((span_end - hs).total_seconds() / self.epoch, 9))
         n = max(0, int(round(n_ep * self.epoch * self.rate)))
         start_s = (hs - rec_start).total_seconds()
-        if not self.files:
+        if not len(self.values):
             self.origin, self.origin_dt = start_s, hs
-            self.values = np.zeros(0, self.dtype)
+        if n == 0:
+            return 0
         i = int(round((start_s - self.origin) * self.rate))
-        if i < 0:                                   # nouveau fichier avant l'origine : on décale tout
+        if i < 0:                                   # avant l'origine : on décale tout
             self.values = np.concatenate([np.full(-i, self.default, self.dtype), self.values])
-            for f in self.files:
-                f.start -= i
+            self.spans = [Span(s.start - i, s.n) for s in self.spans]
             self.origin, self.origin_dt, i = start_s, hs, 0
-        if i + n > len(self.values):
-            self.values = np.concatenate([self.values, np.full(i + n - len(self.values), self.default, self.dtype)])
-        self.files.append(TrackFile(path, i, n, hs))
-        self.files.sort(key=lambda f: f.start)
+        self._grow(i + n)
+        self._set_spans([(s.start, s.n) for s in self.spans] + [(i, n)])
         self.dirty = True
-        return self.files[-1]
+        return n
+
+    def cover(self, ranges) -> None:
+        """Couvre aussi les époques entières (de la grille de la piste) de `ranges` [(début, fin) en s
+        depuis le début de l'enregistrement] : fichier écrit à la main ou par un script, sans les
+        époques non scorées. Rien si d'anciens .H sont introuvables."""
+        if self.missing:
+            return
+        step = int(round(self.epoch * self.rate))
+        cells = [(math.ceil(round((a - self.origin) / self.epoch, 6)) * step,
+                  math.floor(round((b - self.origin) / self.epoch, 6)) * step) for a, b in ranges]
+        m, cells = self.covered(), [(i, j) for i, j in cells if j > i]
+        if all(i >= 0 and j <= len(m) and m[i:j].all() for i, j in cells):
+            return
+        lo = min(0, min(i for i, _j in cells))
+        if lo:
+            self.values = np.concatenate([np.full(-lo, self.default, self.dtype), self.values])
+            if self.density is not None:
+                self.density = np.concatenate([np.zeros((-lo, self.density.shape[1]), np.float32), self.density])
+            self.origin += lo / self.rate
+            self.origin_dt = self.origin_dt and self.origin_dt + timedelta(seconds=lo / self.rate)
+        self._grow(max(j for _i, j in cells) - lo)
+        self._set_spans([(s.start - lo, s.n) for s in self.spans] + [(i - lo, j - i) for i, j in cells])
+        self.dirty = True
+
+    def _grow(self, n):
+        if n > len(self.values):
+            self.values = np.concatenate([self.values, np.full(n - len(self.values), self.default, self.dtype)])
 
     def ensure_covers(self, rec_duration: float):
         """Étend la piste (valeur par défaut) jusqu'à la dernière époque complète
-        de l'enregistrement ; le dernier fichier absorbe l'extension."""
-        if not self.files:
+        de l'enregistrement ; la dernière plage absorbe l'extension. Rien si d'anciens .H sont
+        introuvables : la piste ne doit pas être réécrite (vide) sans modification."""
+        if not self.spans or self.missing:
             return
         n_ep = int(np.floor(round((rec_duration - self.origin) / self.epoch, 9)))
         need = int(round(n_ep * self.epoch * self.rate))
         if need > len(self.values):
-            self.values = np.concatenate([self.values, np.full(need - len(self.values), self.default, self.dtype)])
-            last = self.files[-1]
-            last.n = need - last.start
+            self._grow(need)
+            self.spans[-1].n = need - self.spans[-1].start
             self.dirty = True
 
     def set_density(self, probs, codes, rec_offset=0.0):
@@ -315,10 +379,6 @@ class EpochTrack(ScoringTrack):
         ok = (k >= 0) & (k < len(out))
         out[k[ok]] = probs[ok]
         self.density, self.density_codes = out, [int(c) for c in codes]
-        if not self.density_path:
-            base = self.path[:-len(".epochs.tsv")] if self.path.endswith(".epochs.tsv") else \
-                os.path.splitext(self.files[0].path)[0] if self.files else ""
-            self.density_path = base + "_density.bin" if base else ""
         self.dirty = True
 
     def density_bins(self, t0, t1, n):
@@ -339,49 +399,106 @@ class EpochTrack(ScoringTrack):
         f = 1.0 / self.rate
         return [(self.origin + (i0 + a * k) * f, self.origin + min(i1, i0 + (a + 1) * k) * f, P[a]) for a in range(nb)]
 
-    def save(self):
-        if not self.files:
-            raise ValueError(f"Piste {self.name} : pas de fichier")
-        for f in self.files:
-            os.makedirs(os.path.dirname(f.path) or ".", exist_ok=True)
-            tmp = f.path + ".tmp"
-            self.values[f.start:f.start + f.n].astype(self._np_dtype()).tofile(tmp)
-            os.replace(tmp, f.path)
-        if self.density is not None and self.density_path:
-            tmp = self.density_path + ".tmp"
-            np.ascontiguousarray(self.density, dtype="<f4").tofile(tmp)
-            os.replace(tmp, self.density_path)
-        if self.path:
-            self.write_manifest()
-        self.dirty = False
+    def bouts(self) -> list[tuple[int, int, int]]:
+        """Épisodes des plages couvertes : [(index de début, index de fin, code)]."""
+        n = len(self.values)
+        if not n:
+            return []
+        v, cov = self.values.astype(np.int64), self.covered()
+        cut = np.flatnonzero((np.diff(v) != 0) | (np.diff(cov.astype(np.int8)) != 0)) + 1
+        a = np.concatenate([[0], cut])
+        b = np.concatenate([cut, [n]])
+        k = cov[a]
+        return list(zip(a[k].tolist(), b[k].tolist(), v[a[k]].tolist()))
 
-    def write_manifest(self):
-        """En-tête SnooPy (nom, époque, états...) puis un fichier binaire par ligne
-        (chemin relatif au manifeste, TStart, nombre de valeurs)."""
-        d = os.path.dirname(self.path) or "."
-        os.makedirs(d, exist_ok=True)
+    def save(self):
+        """Écrit <piste>.epochs.tsv (une ligne par épisode) et, s'il a changé, .density.tsv. Une piste
+        lue dans l'ancien format (.H) : son ancien .epochs.tsv est gardé (.v1.bak), les .H restent."""
+        if not self.path:
+            raise ValueError(f"Piste {self.name} : pas de fichier")
+        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+        if self.density is not None:
+            self._save_density()
         tmp = self.path + ".tmp"
         with open(tmp, "w", newline="", encoding="utf-8") as fh:
-            write_header(fh, self, "epochs")
+            write_header(fh, self, "epochs", 2)
             w = csv.writer(fh, delimiter="\t")
-            w.writerow(["file", "tstart", "n"])
-            for f in self.files:
-                try:
-                    rel = os.path.relpath(f.path, d)
-                except ValueError:                 # autre lecteur
-                    rel = f.path
-                w.writerow([rel.replace(os.sep, "/"),
-                            f.tstart.isoformat(timespec="milliseconds") if f.tstart else "", f.n])
+            w.writerow(["start_s", "end_s", "code", "label", "start_time"])
+            labels, r = {s.code: s.label for s in reversed(self.states)}, self.rate
+            for a, b, c in self.bouts():
+                abs_t = "" if self.origin_dt is None else \
+                    (self.origin_dt + timedelta(seconds=a / r)).isoformat(timespec="milliseconds")
+                w.writerow([_secs(a / r), _secs(b / r), c, labels.get(c, c), abs_t])
+        if self.legacy and file_kind(self.path) == "epochs" and not os.path.exists(self.path + ".v1.bak"):
+            shutil.copy2(self.path, self.path + ".v1.bak")
         os.replace(tmp, self.path)
+        self.legacy, self.missing = [], []
+        self.dirty = False
+
+    def _density_key(self):
+        return (os.path.normcase(os.path.abspath(self.density_path)),
+                self.origin_dt.isoformat(timespec="milliseconds") if self.origin_dt else "",
+                tuple(self.density_codes), tuple(_flat(self.label(c)) for c in self.density_codes))
+
+    def _save_density(self):
+        """<piste>.density.tsv : une ligne par valeur, 3 décimales ; instants sans probabilité omis."""
+        path, key, d = self.density_path, self._density_key(), self.density
+        old = self._density_saved
+        if old is not None and old[0] is d and old[1] == key and os.path.isfile(path):
+            return
+        tmp = path + ".tmp"
+        rows = np.flatnonzero(d.any(axis=1))
+        with open(tmp, "w", newline="", encoding="utf-8") as fh:
+            fh.write(f"# {FORMAT_TAG} density 1\n# name\t{_flat(self.name)}\n")
+            if key[1]:
+                fh.write(f"# tstart\t{key[1]}\n")
+            fh.write(f"# rate\t{self.rate:.12g}\n# codes\t" + "\t".join(map(str, self.density_codes)) + "\n")
+            fh.write("\t".join(("start_s",) + key[3]) + "\n")
+            line = "%.10g" + "\t%.3f" * d.shape[1] + "\n"
+            for i in range(0, len(rows), 20000):
+                k = rows[i:i + 20000]
+                fh.write(line * len(k) % tuple(np.column_stack([k / self.rate, d[k]]).ravel().tolist()))
+        os.replace(tmp, path)
+        self._density_saved = (d, key)
+
+    def _load_density(self, path, tz_hours=None):
+        """Lit .density.tsv ; chaque ligne est placée à son heure sur la grille de la piste."""
+        meta, cols, skip = {}, [], 0
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                skip += 1
+                parts = line.rstrip("\r\n").split("\t")
+                if not line.startswith("#"):
+                    cols = parts[1:]
+                    break
+                meta[parts[0][1:].strip()] = parts[1:]
+            text = fh.read()
+        if "," in text[:2000]:                             # réenregistré par un tableur français
+            text = text.replace(",", ".")
+        if meta.get("codes"):
+            codes = [int(c) for c in meta["codes"] if c.strip()]
+        else:                                              # fichier écrit ailleurs : états par leur nom
+            by = {s.label: s.code for s in self.states}
+            codes = [by[c] for c in cols]
+        out = np.zeros((len(self.values), len(codes)), np.float32)
+        if text.strip():
+            d = np.loadtxt(io.StringIO(text), delimiter="\t", ndmin=2)
+            if d.shape[1] != len(codes) + 1:
+                raise ValueError(f"{os.path.basename(path)} : {d.shape[1] - 1} colonnes pour {len(codes)} états")
+            dt = _parse_dt((meta.get("tstart") or [""])[0], tz_hours)
+            off = (dt - self.origin_dt).total_seconds() if dt is not None and self.origin_dt is not None else 0.0
+            i = np.rint((d[:, 0] + off) * self.rate).astype(np.int64)
+            ok = (i >= 0) & (i < len(out))
+            out[i[ok]] = d[ok, 1:]
+        self.density, self.density_codes = out, codes
+        key = (os.path.normcase(os.path.abspath(path)), (meta.get("tstart") or [""])[0], tuple(codes), tuple(cols))
+        self._density_saved = (out, key)
 
     def shift(self, dt: float):
         """Décale toute la piste de dt secondes (suit un groupe d'acquisition recalé)."""
         self.origin += dt
         if self.origin_dt is not None:
             self.origin_dt += timedelta(seconds=dt)
-        for f in self.files:
-            if f.tstart is not None:
-                f.tstart += timedelta(seconds=dt)
         self.dirty = True
 
     # --- accès --------------------------------------------------------------
@@ -405,9 +522,11 @@ class EpochTrack(ScoringTrack):
     def set_range(self, t0: float, t1: float, code: int):
         i0 = max(0, self._idx(t0))
         i1 = min(len(self.values), int(math.ceil(round((t1 - self.origin) * self.rate, 6))))
-        if i1 > i0:
-            self.values[i0:i1] = code
-            self.dirty = True
+        for s in self.spans or [Span(0, len(self.values))]:      # rien entre deux enregistrements
+            a, b = max(i0, s.start), min(i1, s.start + s.n)
+            if b > a:
+                self.values[a:b] = code
+                self.dirty = True
 
     def set_epoch(self, t: float, code: int):
         a, b = self.epoch_bounds(t)
@@ -773,12 +892,71 @@ def _parse_dt(iso, tz_hours=None):
 
 
 def load_epoch_manifest(path: str, rec_start: datetime | None, tz_hours=None) -> EpochTrack:
+    """Piste d'états depuis son .epochs.tsv (épisodes, ou ancien format : liste de .H)."""
     meta, states, rows = read_tsv(path)
     t = EpochTrack(meta.get("name") or os.path.basename(path), states,
-                   epoch=float(meta.get("epoch", 30) or 30), rate=float(meta.get("rate", 1) or 1),
-                   dtype=meta.get("dtype", "int16") or "int16", default=int(float(meta.get("default", 0) or 0)))
+                   epoch=_num(meta.get("epoch") or 30), rate=_num(meta.get("rate") or 1),
+                   dtype=meta.get("dtype") or "int16", default=int(_num(meta.get("default") or 0)))
     d = os.path.dirname(os.path.abspath(path))
-    files = []
+    old = rows and "file" in rows[0] or not rows and "dtype" in meta
+    if old:
+        _load_h_files(t, rows, d, rec_start, tz_hours)
+    else:
+        _load_bouts(t, rows, path, _parse_dt(meta.get("tstart"), tz_hours), rec_start)
+    t.path, t.source, t.meta = os.path.abspath(path), meta.get("source", ""), _extra_meta(meta)
+    t.recording = meta.get("recording", "")
+    dens = meta.get("density", "")
+    if dens:
+        dp = os.path.normpath(os.path.join(d, dens.replace("/", os.sep)))
+        try:
+            if meta.get("density_codes"):                  # ancien binaire float32
+                cl = [int(c) for c in meta["density_codes"].split(",") if c.strip()]
+                raw = np.fromfile(dp, dtype="<f4")
+                if cl and len(raw) % len(cl) == 0:
+                    t.set_density(raw.reshape(-1, len(cl)), cl, rec_offset=t.origin)
+                    t.dirty = False
+            else:
+                t._load_density(dp, tz_hours)
+        except (OSError, ValueError, KeyError) as e:       # la piste reste utilisable sans elles
+            t.problems.append(f"{os.path.basename(dp)} : {e}")
+    return t
+
+
+def _load_bouts(t, rows, path, dt, rec_start):
+    """Épisodes -> tableau de codes. Ordre des lignes libre ; si deux se recouvrent, la dernière l'emporte."""
+    t.origin_dt = dt or rec_start
+    t.origin = (dt - rec_start).total_seconds() if dt is not None and rec_start is not None else 0.0
+    by = {s.label: s.code for s in reversed(t.states)}
+    out = []
+    for k, r in enumerate(rows, 1):
+        try:
+            a, b = (int(round(_num(r[x]) * t.rate)) for x in ("start_s", "end_s"))
+            code = (r.get("code") or "").strip()
+            out.append((a, b, int(_num(code)) if code else by[(r.get("label") or "").strip()]))
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"{os.path.basename(path)} : ligne de données {k} illisible : "
+                             + " | ".join(str(x) for x in r.values())) from None
+    out = [x for x in out if x[1] > x[0]]
+    if not out:
+        return
+    lo, hi = min(0, min(x[0] for x in out)), max(x[1] for x in out)
+    if (hi - lo) / t.rate > 10 * 366 * 86400:              # ex. secondes Unix au lieu de secondes depuis tstart
+        raise ValueError(f"{os.path.basename(path)} : temps hors limites (secondes depuis « tstart » attendues)")
+    codes = [x[2] for x in out] + [t.default]
+    if min(codes) < -32768 or max(codes) > 32767:
+        t.dtype = "int32"
+    if lo < 0:                                             # épisode avant tstart
+        t.origin += lo / t.rate
+        t.origin_dt = t.origin_dt and t.origin_dt + timedelta(seconds=lo / t.rate)
+    t.values = np.full(hi - lo, t.default, t.dtype)
+    for a, b, c in out:
+        t.values[a - lo:b - lo] = c
+    t._set_spans([(a - lo, b - a) for a, b, _c in out])
+
+
+def _load_h_files(t, rows, d, rec_start, tz_hours):
+    """Ancien .epochs.tsv (« epochs 1 ») : un binaire .H par ligne (file, tstart, n)."""
+    files, lengths = [], {}
     for r in rows:
         f = (r.get("file") or "").replace("/", os.sep).replace("\\", os.sep)
         if not f:
@@ -787,20 +965,10 @@ def load_epoch_manifest(path: str, rec_start: datetime | None, tz_hours=None) ->
         dt = _parse_dt(r.get("tstart"), tz_hours)
         start = (dt - rec_start).total_seconds() if dt is not None and rec_start is not None else 0.0
         files.append((fp, start, dt))
-    t.load_files(files)
-    dens, codes = meta.get("density", ""), meta.get("density_codes", "")
-    if dens and codes:
-        dp = os.path.normpath(os.path.join(d, dens.replace("/", os.sep)))
-        try:
-            cl = [int(c) for c in codes.split(",") if c.strip()]
-            raw = np.fromfile(dp, dtype="<f4")
-            if cl and len(raw) % len(cl) == 0:
-                t.density, t.density_codes, t.density_path = raw.reshape(-1, len(cl)).astype(np.float32), cl, dp
-        except (OSError, ValueError):
-            pass
-    t.path, t.source, t.meta = os.path.abspath(path), meta.get("source", ""), _extra_meta(meta)
-    t.recording = meta.get("recording", "")
-    return t
+        lengths[fp] = int(r.get("n") or 0)
+    t.load_files(files, lengths)
+    if t.missing:
+        t.problems.append("fichiers .H introuvables : " + ", ".join(map(os.path.basename, t.missing)))
 
 
 def load_track_file(path: str, rec_start: datetime | None, channels=None, tz_hours=None):
@@ -826,10 +994,11 @@ def load_track_file(path: str, rec_start: datetime | None, channels=None, tz_hou
 
 
 def discover_tracks(folder: str, rec_start: datetime | None, channels=None, skip=(), tz_hours=None,
-                    owner: str = "") -> list:
+                    owner: str = "", problems: list | None = None) -> list:
     """Pistes SnooPy d'un dossier (Events/) appartenant à l'enregistrement `owner` (ligne
     « # recording » de leur en-tête : plusieurs .exp peuvent partager un dossier), sauf
-    celles déjà chargées (`skip` : chemins). Ordre : hypnogrammes, événements, marqueurs."""
+    celles déjà chargées (`skip` : chemins). problems : reçoit un texte par piste illisible ou
+    dont un fichier manque. Ordre : hypnogrammes, événements, marqueurs."""
     if not owner:
         return []
     out = []
@@ -846,9 +1015,13 @@ def discover_tracks(folder: str, rec_start: datetime | None, channels=None, skip
             t = load_track_file(p, rec_start, channels, tz_hours)
         except Exception as e:      # noqa: BLE001
             print(f"[pistes] {fn} : {e}")
+            if problems is not None:
+                problems.append(str(e) if fn in str(e) else f"{fn} : {e}")
             continue
         if t is not None:
             out.append(t)
+            if problems is not None and t.kind == "Epoch":
+                problems.extend(f"{fn} : {p}" for p in t.problems)
     rank = {"Epoch": 0, "Event": 1, "Marker": 2}
     out.sort(key=lambda t: (rank.get(t.kind, 3), t.name.lower()))
     return out
@@ -858,8 +1031,7 @@ def signature(t) -> tuple:
     """Réglages et états d'une piste : s'ils changent, son en-tête est réécrit."""
     st = tuple((x.code, x.label, x.key, x.color, x.description, x.category) for x in t.states)
     extra = tuple(sorted(_settings(t).items())) + tuple(sorted((getattr(t, "meta", None) or {}).items()))
+    when = (t.origin_dt.isoformat() if t.origin_dt else "",)
     if isinstance(t, EpochTrack):
-        when = tuple((f.path, f.tstart.isoformat() if f.tstart else "", f.n) for f in t.files)
-    else:
-        when = (t.origin_dt.isoformat() if t.origin_dt else "",)
+        when += tuple((x.start, x.n) for x in t.spans)
     return (t.kind, t.name, getattr(t, "recording", ""), getattr(t, "source", ""), st, extra, when, getattr(t, "link", ""))

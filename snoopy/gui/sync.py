@@ -15,7 +15,7 @@ dérive, intervalles entre fichiers corrigés ou non ; groupes liés recalés en
 Aperçu : graphe de la correction (position recalée − position actuelle) sur toute la source,
 repères observés (pleins : utilisés ; creux : exclus, clic pour basculer) et écarts restants.
 Groupes liés (même enregistreur, même horloge) : ajustés EN COMMUN avec les repères de chacun.
-Caméras liées (à des groupes, entre elles) : gardent leur position relative, même correction.
+Caméras et traces GPS liées : gardent leur position relative, même correction. Liens : linkmap.py.
 « Annuler le dernier recalage » et « Revenir à l'origine » réparent une erreur ; les heures
 d'origine restent toujours dans le .exp. Les repères sont mémorisés dans le .pysleep.
 """
@@ -26,12 +26,11 @@ import os
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame,
-                               QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QScrollArea, QSplitter,
-                               QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
+                               QHeaderView, QLabel, QMenu, QPushButton, QSplitter, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from ..core import timesync as TS
-from .linkmap import LinkMap
 from .i18n import tr
 from .theme import css
 
@@ -50,6 +49,7 @@ def short_name(key: str) -> str:
 class SyncMarkers(QObject):
     changed = Signal()
     dialogRequested = Signal()
+    linksRequested = Signal()            # fenêtre « Liens entre sources » (linkmap.py)
 
     def __init__(self, ctx):
         super().__init__()
@@ -177,7 +177,7 @@ SyncPairs = SyncMarkers                     # ancien nom
 
 
 def fill_link_menu(menu, rec, a, link_fn):
-    """Autres sources (groupes, caméras), cochées si elles sont liées à `a` ; clic : lier / délier."""
+    """Autres sources (groupes, caméras, GPS), cochées si elles sont liées à `a` ; clic : lier / délier."""
     for b in TS.linkable(rec):
         if b is a:
             continue
@@ -242,11 +242,10 @@ MODES = (("group", "Groupe entier"), ("file", "Fichier par fichier"))
 
 
 class SyncDialog(QDialog):
-    def __init__(self, ctx, apply_fn, parent=None, reset_fn=None, undo_fn=None, link_fn=None,
-                 rate_fn=None):
+    def __init__(self, ctx, apply_fn, parent=None, reset_fn=None, undo_fn=None, rate_fn=None):
         super().__init__(parent)
         self.ctx, self.sync, self.apply_fn = ctx, ctx.sync, apply_fn
-        self.reset_fn, self.undo_fn, self.link_fn, self.rate_fn = reset_fn, undo_fn, link_fn, rate_fn
+        self.reset_fn, self.undo_fn, self.rate_fn = reset_fn, undo_fn, rate_fn
         self.setWindowTitle(tr("Synchronisation"))
         self._opts: dict[str, dict] = {}         # options par source (gardées tant que la fenêtre vit)
         self._actions = []
@@ -298,12 +297,12 @@ class SyncDialog(QDialog):
         self.linked.setToolTip(tr("Lier des sources : bouton ci-contre, ou clic droit sur la ligne d'un groupe ou "
                                   "d'une caméra dans le navigateur ▸ Lier à"))
         self.linked.toggled.connect(lambda *_: self._compute())
-        self.b_link = QPushButton(tr("Lier des sources"))
+        self.b_link = QPushButton(tr("Liens entre sources…"))
         self.b_link.setToolTip(tr("Groupes d'un même enregistreur (ex. IMU, EPHY, AUX) : même horloge, "
                                   "recalés ensemble ; leurs repères servent à un seul calcul.\n"
-                                  "Caméra liée à un groupe ou à une autre caméra : leur position relative "
+                                  "Caméra ou trace GPS liée à une autre source : leur position relative "
                                   "actuelle est gardée, elles reçoivent la même correction"))
-        self.b_link.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
+        self.b_link.clicked.connect(self.sync.linksRequested.emit)
         link_row = QHBoxLayout()
         link_row.addWidget(self.linked)
         link_row.addWidget(self.b_link)
@@ -378,27 +377,9 @@ class SyncDialog(QDialog):
         tl.addWidget(self.moves, 1)
         tl.addLayout(link_row)
         tl.addWidget(self.preview)
-        # schéma des liens
-        self.map = LinkMap()
-        self.map.linkAsked.connect(lambda a, b, on: self.link_fn and self.link_fn(a, b, on))
-        area = QScrollArea()
-        area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.NoFrame)
-        area.setWidget(self.map)
-        map_info = QLabel()
-        map_info.setWordWrap(True)
-        map_info.setStyleSheet(css("color:#7f88b5;"))
-        self.map.message.connect(map_info.setText)
-        map_box = QWidget()
-        map_lay = QVBoxLayout(map_box)
-        map_lay.addWidget(area, 1)
-        map_lay.addWidget(map_info)
-        self.tabs = QTabWidget()
-        self.tabs.addTab(pv_box, tr("Aperçu de la correction"))
-        self.tabs.addTab(map_box, tr("Liens"))
         split = QSplitter(Qt.Vertical)
         split.addWidget(top)
-        split.addWidget(self.tabs)
+        split.addWidget(pv_box)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         lay = QVBoxLayout(self)
@@ -421,7 +402,6 @@ class SyncDialog(QDialog):
     # --- affichage
     def _refresh(self):
         rec = self.ctx.rec
-        self.map.set_recording(rec)
         srcs = self.sync.sources()
         self._cols = srcs
         self.table.setColumnCount(1 + len(srcs))

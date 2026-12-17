@@ -104,7 +104,7 @@ EN = {
     "Nom des pistes": "Track name", "États BORIS →": "BORIS states →", "Durée d’époque": "Epoch duration",
     "Une piste par sujet": "One track per subject",
     "Événements (intervalles ; chevauchements permis)": "Events (intervals; overlaps allowed)",
-    "Hypnogramme (époques ; états exclusifs)": "Hypnogram (epochs; exclusive states)",
+    "Piste d'états (époques ; états exclusifs)": "State track (epochs; exclusive states)",
     "Les états BORIS (START / STOP) deviennent des intervalles, les événements ponctuels des marqueurs. Nom, touche, couleur et description de chaque comportement sont repris ; modificateurs et commentaires vont dans le commentaire de l'événement. Temps BORIS = temps dans la vidéo + « time offset ». Seules les observations cochées sont importées.":
         "BORIS state events (START / STOP) become intervals, point events become markers. Name, key, colour and description of each behaviour are kept; modifiers and comments go into the event comment. BORIS time = time in the video + time offset. Only checked observations are imported.",
     "aucun événement": "no event", "vidéo absente de l’enregistrement": "video not in recording",
@@ -266,7 +266,26 @@ EN = {
     "Copier les traitements de la voie sélectionnée": "Copy processing from selected channel",
     "Appliquer aux voies du groupe": "Apply to group channels",
     # édition des hypnogrammes (Scorage ▸ Édition des hypnogrammes)
-    "Édition des hypnogrammes": "Hypnogram editing",
+    "Édition des pistes d'états": "State track editing", "Piste d'états": "State track",
+    # export et lecture des pistes d'états
+    "CSV, une ligne par époque (pistes d'états)": "CSV, one row per epoch (state tracks)",
+    "SlipAnalysis (.H, pistes d'états)": "SlipAnalysis (.H, state tracks)",
+    "époque de la piste": "epoch of the track",
+    "Pas plus long que celui du scorage : état majoritaire de chaque ligne":
+        "Step longer than that of the scoring: majority state of each row",
+    "Un fichier par piste d'états : début, durée, heure, code et état de chaque époque, non scorées comprises. "
+    "Rien n'est écrasé.":
+        "One file per state track: start, duration, time, code and state of each epoch, unscored ones included. "
+        "Nothing is overwritten.",
+    "Un .H par .bin du premier groupe (uint16, 1 valeur par seconde), pour l'ancien logiciel MATLAB. "
+    "Rien n'est écrasé.":
+        "One .H per .bin of the first group (uint16, 1 value per second), for the old MATLAB software. "
+        "Nothing is overwritten.",
+    "Choisissez au moins une piste d'états.": "Choose at least one state track.",
+    "Pistes de scorage": "Scoring tracks",
+    "Pistes de Events/ illisibles ou incomplètes (leurs fichiers ne sont pas modifiés) :":
+        "Tracks of Events/ that cannot be read or are incomplete (their files are not modified):",
+    "Valeur enregistrée dans le fichier de scorage": "Value saved in the scoring file",
     "Réassigner / fusionner des états…": "Reassign / merge states…", "Boucher les trous…": "Fill gaps…",
     "Fusionner les épisodes proches…": "Merge close episodes…",
     "Retirer les épisodes trop courts…": "Remove too-short episodes…",
@@ -345,18 +364,18 @@ EN = {
     # scorage
     "Scorage": "Scoring", "Panneau Scoring": "Scoring panel", "Nouvelle piste…": "New track…",
     # import d'hypnogramme
-    "Importer un hypnogramme (.exp)…": "Import hypnogram (.exp)…",
-    "Importer un hypnogramme": "Import hypnogram",
-    "Importer un hypnogramme (.exp)": "Import hypnogram (.exp)",
+    "Importer une piste d'états (.exp)…": "Import state track (.exp)…",
+    "Importer une piste d'états": "Import state track",
+    "Importer une piste d'états (.exp)": "Import state track (.exp)",
     "Ouvrez d'abord un enregistrement.": "Open a recording first.",
-    "Aucun hypnogramme dans ce .exp.": "No hypnogram in this .exp.",
+    "Aucune piste d'états dans ce .exp.": "No state track in this .exp.",
     "Aucun fichier .H trouvé.": "No .H file found.",
     "Nom de la liste de codes": "Code list name",
-    "Nom de l'hypnogramme": "Hypnogram name",
+    "Nom de la piste d'états": "State track name",
     "Codes": "Codes", "aucun": "none",
     "fichier(s) .H trouvé(s)": ".H file(s) found",
     "Introuvables": "Missing",
-    "Donnez un nom à la liste de codes et à l'hypnogramme.": "Give a name to the code list and to the hypnogram.",
+    "Donnez un nom à la liste de codes et à la piste d'états.": "Give a name to the code list and to the state track.",
     "La liste de codes": "Code list",
     "existe déjà. La remplacer ?": "already exists. Replace it?",
     "importées": "imported", "liste de codes": "code list", "enregistrée": "saved",
@@ -369,7 +388,7 @@ EN = {
     "piste(s) écrite(s)": "track(s) written", "Scorage modifié": "Scoring modified",
     "Enregistrer les modifications du scorage ?": "Save scoring changes?",
     "Nouvelles pistes : enregistrer un .exp v2": "New tracks: save a v2 .exp",
-    "Époques (hypnogramme)": "Epochs (hypnogram)", "Événements (de … à …)": "Events (from … to …)",
+    "États (par époques)": "States (epoch by epoch)", "Événements (de … à …)": "Events (from … to …)",
     "Marqueurs (instants)": "Markers (instants)", "Hypnogramme": "Hypnogram", "Événements": "Events",
     "Marqueurs": "Markers", "Durée d'époque": "Epoch length", "Fréquence de stockage": "Storage rate",
     "États": "States", "État": "State", "Copier de": "Copy from", "Touche": "Key", "Touche pour": "Key for",
@@ -394,9 +413,7 @@ EN = {
     "Groupe": "Group", "Fréquence": "Sampling rate", "Fichiers": "Files", "Vidéos (optionnel)": "Videos (optional)",
     "Nom du groupe vidéo": "Video group name", "Ajouter…": "Add…", "Fichier .exp v2 créé": "Created v2 .exp file",
     "Fichier": "File",
-    "Ranger les fichiers dans les sous-dossiers Bin\\ et Video\\ (déplacement)":
-        "Move the files into Bin\\ and Video\\ subfolders",
-    "Créer un hypnogramme vide, époques de": "Create an empty hypnogram, epochs of",
+    "Créer une piste d'états vide, époques de": "Create an empty state track, epochs of",
     "Ouvrir après l'import": "Open after import", "Configuration illisible": "Unreadable configuration",
     "Configuration (*.cfg *.csv);;Tous (*.*)": "Configuration (*.cfg *.csv);;All (*.*)",
     "Vidéos": "Videos", "Vidéos (*.avi *.mp4 *.mkv *.mov *.mpg *.wmv);;Tous (*.*)":
@@ -517,7 +534,9 @@ EN = {
         "Changing the sampling rate changes the duration and time of every sample. Only do it if the .exp is wrong. Continue?",
     "Enregistrer un .exp v2": "Save a v2 .exp", "Enregistrement mis à jour": "Recording updated",
     # GPS
-    "Importer une trace GPS (CSV)…": "Import GPS track (CSV)…", "Importer une trace GPS (CSV)": "Import GPS track (CSV)",
+    "Importer une trace GPS…": "Import GPS track…", "Traces GPS (*.csv *.txt *.gps.tsv);;Tous (*.*)": "GPS tracks (*.csv *.txt *.gps.tsv);;All (*.*)",
+    "Traces GPS illisibles ou introuvables :": "GPS tracks that cannot be read or found:",
+    "ligne(s) sans position valide ignorée(s)": "row(s) without a valid position ignored",
     "Importer une trace GPS": "Import GPS track", "Heure du fichier": "File time reference",
     "Heure du fichier…": "File time reference…", "heure locale": "local time", "Retirer…": "Remove…",
     "Actuellement": "Currently", "UTC + décalage": "UTC + offset", "Carte GPS": "GPS map", "Retirer la trace": "Remove track",
@@ -525,28 +544,28 @@ EN = {
     "Colonne longitude": "Longitude column", "Colonne latitude": "Latitude column",
     "Comme l'enregistrement (heure locale)": "Same as the recording (local time)",
     "Décalage par rapport à UTC": "Offset from UTC", "Heures du fichier": "File times",
-    "Le fichier est lu sur place (aucune copie) ; le .exp mémorise son chemin, ses colonnes et le fuseau horaire.":
-        "The file is read in place (no copy); the .exp stores its path, columns and time zone.",
+    "Converti au format SnooPy (.gps.tsv, heures UTC) dans le dossier GPS de l'enregistrement ; toutes les colonnes sont gardées, le fichier d'origine n'est pas modifié.":
+        "Converted to the SnooPy format (.gps.tsv, UTC times) in the GPS folder of the recording; all columns are kept, the original file is not modified.",
     "Lecture impossible": "Cannot read", "Aucune position valide dans ce fichier.": "No valid position in this file.",
     "positions": "positions", "Recouvre": "Covers", "de l’enregistrement": "of the recording",
     "Aucun recouvrement : vérifiez le fuseau horaire des heures du fichier.":
         "No overlap: check the time zone of the file times.",
     "Tout voir": "Show all", "Fenêtre": "Window", "Zoomer sur la portion de la fenêtre affichée": "Zoom on the displayed window",
     "Suivre": "Follow", "Garder la position courante au centre de la carte": "Keep the current position centred",
-    "États": "States", "Colorer la trace selon l'état de l'hypnogramme": "Colour the track by hypnogram state",
+    "États": "States", "Colorer la trace selon la piste d'états": "Colour the track by the state track",
     "Fond de carte": "Base map", "Pas de fond": "No base map", "Satellite (Esri)": "Satellite (Esri)",
     "Plan (OpenStreetMap)": "Street map (OpenStreetMap)",
     "Fond de carte (internet) : la zone affichée est demandée au serveur de cartes. Images gardées en cache dans ~/.pysleep/tiles.":
         "Base map (internet): the displayed area is requested from the map server. Images are cached in ~/.pysleep/tiles.",
     "Fond OpenStreetMap (internet) : la zone affichée est demandée au serveur tile.openstreetmap.org. Tuiles gardées en cache dans ~/.pysleep/tiles.":
         "OpenStreetMap base map (internet): the displayed area is requested from tile.openstreetmap.org. Tiles are cached in ~/.pysleep/tiles.",
-    "Aucune trace GPS : menu GPS > Importer une trace GPS (CSV)…": "No GPS track: GPS menu > Import GPS track (CSV)…",
+    "Aucune trace GPS : menu GPS > Importer une trace GPS…": "No GPS track: GPS menu > Import GPS track…",
     "avant le début": "before the start", "après la fin": "after the end", "trou dans la trace": "gap in the track",
     "pas de position GPS": "no GPS position",
     # outils / génération de vidéos
     "Outils": "Tools", "Générer une vidéo…": "Generate video…", "Générer une vidéo": "Generate video",
     "Morceaux (bouts)": "Bouts", "Toute la plage (début → fin)": "Whole range (start → end)",
-    "États d'un hypnogramme": "Hypnogram states", "Types d'une piste d'événements": "Event track types",
+    "États d'une piste d'états": "States of a state track", "Types d'une piste d'événements": "Event track types",
     "Source": "Source", "Piste": "Track", "États / types": "States / types", "Plage": "Range",
     "Vue": "View", "Vidéos": "Videos", "Tout": "All", "Durée minimale": "Minimum duration", "Marge": "Padding",
     "avant": "before", "après": "after", "Contenu de l'image": "Frame content",
@@ -559,7 +578,7 @@ EN = {
     "Un seul fichier (AllBouts)": "Single file (AllBouts)", "Son de la 1re caméra": "Sound of the first camera",
     "Lecture en temps réel. Un tableau « _Bouts Information.csv » (ouvrable dans Excel) est écrit à côté des vidéos. Les fichiers sources ne sont pas modifiés.":
         "Real-time playback. A '_Bouts Information.csv' table (opens in Excel) is written next to the videos. Source files are not modified.",
-    "Bandeau d'hypnogramme": "Hypnogram strip", "Horloge (date et heure)": "Clock (date and time)",
+    "Bandeau des états": "State strip", "Horloge (date et heure)": "Clock (date and time)",
     "Horloge": "Clock", "Aperçu et disposition": "Preview and layout",
     "Glisser : déplacer · coins : redimensionner · molette sur une caméra : zoomer · clic droit + glisser : déplacer le zoom · double-clic : image entière":
         "Drag: move · corners: resize · wheel on a camera: zoom · right-drag: pan the zoom · double-click: full frame",
@@ -592,7 +611,7 @@ EN = {
     "Panneaux": "Panels", "Couleur de la sous-grille Y": "Y sub-grid color",
     "Discrète (thème)": "Subtle (theme)", "Noire": "Black", "Blanche": "White",
     "Noire ou blanche : visible sur les palettes vives du temps-fréquence (turbo…)":
-        "Black or white: visible on bright time-frequency colormaps (turbo…)", "Édition des hypnogrammes…": "Hypnogram editing…",
+        "Black or white: visible on bright time-frequency colormaps (turbo…)", "Édition des pistes d'états…": "State track editing…",
     "Liste des traitements": "Processing list", "Liste des traitements…": "Processing list…",
     "Appliquer les changements à": "Apply the changes to",
     "Enregistrer…": "Save…", "Charger…": "Load…",
@@ -617,20 +636,20 @@ EN = {
         "Event track properties (display, labels, colours, channels)", "affichage": "display",
     "Aucune dans cet enregistrement (Scorage > Importer > Événements).": "None in this recording (Scoring > Import > Events).",
     # import d'événements (.mat)
-    "Importer": "Import", "Hypnogramme (.exp)…": "Hypnogram (.exp)…", "Événements (.mat)…": "Events (.mat)…",
+    "Importer": "Import", "Piste d'états (.exp)…": "State track (.exp)…", "Événements (.mat)…": "Events (.mat)…",
     "Importer des événements (.mat)": "Import events (.mat)", "Importer des événements": "Import events",
     "événement(s) importé(s)": "event(s) imported", "Sur la voie de l'événement": "On the event's channel",
     "Bandeau en haut des voies": "Strip above the channels", "Sur toute la hauteur": "Full height",
     "Affichage": "Display", "sans voie": "no channel", "bande": "band",
     "Voies absentes de l'enregistrement": "Channels missing from the recording",
-    "Le .mat est lu sur place (aucune copie)": "The .mat is read in place (no copy)",
+    "Converti en piste SnooPy (.events.tsv) ; le .mat n'est pas modifié": "Converted into a SnooPy track (.events.tsv); the .mat is not modified",
     "Affichage des événements": "Event display",
     "événement(s) autour de la vue affichée": "event(s) around the displayed view",
     # fenêtre de conversion
     "Convertir en v2": "Convert to v2", "Nouveau fichier .exp": "New .exp file",
     "Acquisition (toujours reprise)": "Acquisition (always kept)",
-    "Hypnogramme et états": "Hypnogram and states", "Aucun hypnogramme dans ce fichier.": "No hypnogram in this file.",
-    "Importer l’hypnogramme": "Import hypnogram", "époque": "epoch",
+    "Piste d'états et liste d'états": "State track and list of states", "Aucune piste d'états dans ce fichier.": "No state track in this file.",
+    "Importer la piste d'états": "Import state track", "époque": "epoch",
     "fichier(s) trouvé(s)": "file(s) found", "Nom de la piste": "Track name",
     "Importer la liste d’états": "Import state list",
     "Enregistrer aussi la liste d’états comme préréglage :": "Also save the state list as a preset:",
@@ -646,7 +665,7 @@ EN = {
     "Nombre de fréquences (max)": "Number of frequencies (max)", "z-score / fréquence": "z-score / frequency",
     "% puissance totale": "% total power", "STFT (FFT, fenêtre de Hann)": "STFT (FFT, Hann window)",
     "Welch (moyenne de sous-fenêtres)": "Welch (sub-window average)",
-    "Hypnogramme (bandeau couleur)": "Hypnogram (colour band)", "Hypnogramme chiffré (escalier)": "Hypnogram (steps)",
+    "États (bandeau couleur)": "States (colour band)", "États (escalier)": "States (steps)",
     "Événements et marqueurs": "Events and markers", "Fichiers de données (.bin)": "Data files (.bin)",
     "Fichiers vidéo": "Video files", "Afficher dans le navigateur": "Show in navigator", "Données": "Data",
     "Gestionnaire de pistes": "Track manager", "Gestionnaire de pistes…": "Track manager…",
@@ -678,8 +697,8 @@ EN = {
     "lissage": "smoothing", "Lissage des bandes : moyenne glissante sur N pas de temps":
         "Band smoothing: moving average over N time steps",
     "Toutes les bandes (empilées, 100 %)": "All bands (stacked, 100 %)", "% par bande": "% per band",
-    "Hypnogramme dans le navigateur": "Hypnogram in the navigator", "Couleur + hypnogramme chiffré": "Colour + steps",
-    "Couleur seule": "Colour only", "Hypnogramme chiffré seul": "Steps only", "Masqué": "Hidden",
+    "États dans le navigateur": "States in the navigator", "Couleur + escalier": "Colour + steps",
+    "Couleur seule": "Colour only", "Escalier seul": "Steps only", "Masqué": "Hidden",
     "Afficher / masquer les réglages d'affichage": "Show / hide display settings",
     "Gauche": "Left", "Droite": "Right", "Haut": "Top", "Bas": "Bottom", "Fenêtre séparée": "Separate window",
     "Déplacer vers": "Move to", "Position des panneaux": "Panels position",
@@ -795,7 +814,7 @@ EN = {
     'Tranches (dynamique)': 'Time bins (dynamics)',
     'Transitions': 'Transitions',
     'Transitions par heure': 'Transitions per hour',
-    'aucune piste d époques (hypnogramme)': 'no epoch track (hypnogram)',
+    "aucune piste d'états": 'no state track',
     'catégories': 'categories',
     'de →': 'from →',
     '→ vers': '→ to',
@@ -996,15 +1015,15 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "d'après « Date de création » du fichier d'événements": "from the “creation date” of the events file",
     "pas de date dans le fichier : jour le plus proche du début de l'enregistrement": "no date in the file: day closest to the recording start",
     "Date inconnue : l'enregistrement n'a pas d'heure de début.": "Unknown date: the recording has no start time.",
-    "Pistes SnooPy (hypnogrammes, événements, marqueurs)…": "SnooPy tracks (hypnograms, events, markers)…",
+    "Pistes SnooPy (états, événements, marqueurs)…": "SnooPy tracks (states, events, markers)…",
     "Pistes SnooPy (*.epochs.tsv *.events.tsv *.markers.tsv *.tsv);;Tous (*.*)":
         "SnooPy tracks (*.epochs.tsv *.events.tsv *.markers.tsv *.tsv);;All (*.*)",
     "aucune époque scorée ne recouvre cet enregistrement": "no scored epoch overlaps this recording",
-    "Pistes SnooPy (un fichier par piste, hypnogrammes compris)": "SnooPy tracks (one file per track, hypnograms included)",
+    "Pistes SnooPy (un fichier par piste, pistes d'états comprises)": "SnooPy tracks (one file per track, state tracks included)",
     "CSV BORIS (toutes les pistes dans un tableau)": "BORIS CSV (all tracks in one table)",
     "piste(s) exportée(s)": "track(s) exported",
-    "Copie de chaque piste au format SnooPy, avec ses états et ses heures absolues : hypnogrammes (.epochs.tsv + .H, hypnodensité comprise), événements (.events.tsv), marqueurs (.markers.tsv). Se relit par Scorage ▸ Importer ▸ Pistes SnooPy, sur cet enregistrement ou un autre (placée aux mêmes date et heure). Rien n'est écrasé.":
-        "Copy of each track in SnooPy format, with its states and absolute times: hypnograms (.epochs.tsv + .H, hypnodensity included), events (.events.tsv), markers (.markers.tsv). Read back with Scoring ▸ Import ▸ SnooPy tracks, on this recording or another (placed at the same date and time). Nothing is overwritten.",
+    "Copie de chaque piste au format SnooPy, avec ses états et ses heures absolues : états (.epochs.tsv, hypnodensité .density.tsv comprise), événements (.events.tsv), marqueurs (.markers.tsv). Se relit par Scorage ▸ Importer ▸ Pistes SnooPy, sur cet enregistrement ou un autre (placée aux mêmes date et heure). Rien n'est écrasé.":
+        "Copy of each track in SnooPy format, with its states and absolute times: states (.epochs.tsv, hypnodensity .density.tsv included), events (.events.tsv), markers (.markers.tsv). Read back with Scoring ▸ Import ▸ SnooPy tracks, on this recording or another (placed at the same date and time). Nothing is overwritten.",
     "Pistes SnooPy (*.events.tsv *.markers.tsv *.tsv);;Tous (*.*)":
         "SnooPy tracks (*.events.tsv *.markers.tsv *.tsv);;All (*.*)",
     "élément(s) importé(s)": "item(s) imported",
@@ -1221,8 +1240,8 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Aucune piste : ouvrez un enregistrement.': 'No track: open a recording.',
     "Ombrage : couleur sur les signaux (événements : sur leur voie s'ils en ont une ; marqueurs : trait vertical). Bandeau : ligne colorée au-dessus des voies.": 'Shading: colour over the signals (events: on their channel if they have one; markers: vertical line). Band: coloured row above the channels.',
     'Apparence (toutes les pistes)': 'Appearance (all tracks)',
-    'Nouveaux hypnogrammes': 'New hypnograms',
-    "Affichage par défaut d'un hypnogramme qui n'a pas encore de réglage": 'Default display of a hypnogram that has no setting yet',
+    "Nouvelles pistes d'états": 'New state tracks',
+    "Affichage par défaut d'une piste d'états qui n'a pas encore de réglage": 'Default display of a state track that has no setting yet',
     'Fréquence instantanée': 'Instantaneous frequency',
     'Fréquence instantanée…': 'Instantaneous frequency…',
     'Moyenne glissante de la fréquence instantanée (0 = brute, très bruitée)': 'Moving average of the instantaneous frequency (0 = raw, very noisy)',
@@ -1238,7 +1257,7 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Fusionner des pistes': 'Merge tracks',
     'incompatible': 'incompatible',
     '(automatique : A + B)': '(automatic: A + B)',
-    "Une NOUVELLE piste reçoit le scorage des pistes cochées (les pistes d'origine ne changent pas). Hypnogrammes : une époque scorée remplit une époque non scorée ; si deux pistes diffèrent, la première de la liste est gardée. Événements / marqueurs : réunion, doublons gardés une fois. Il faut le même type et la même définition (codes et noms des états).": 'A NEW track receives the scoring of the checked tracks (the original tracks do not change). Hypnograms: a scored epoch fills an unscored epoch; if two tracks differ, the first in the list is kept. Events / markers: union, duplicates kept once. Same type and same definition required (state codes and names).',
+    "Une NOUVELLE piste reçoit le scorage des pistes cochées (les pistes d'origine ne changent pas). Pistes d'états : une époque scorée remplit une époque non scorée ; si deux pistes diffèrent, la première de la liste est gardée. Événements / marqueurs : réunion, doublons gardés une fois. Il faut le même type et la même définition (codes et noms des états).": 'A NEW track receives the scoring of the checked tracks (the original tracks do not change). State tracks: a scored epoch fills an unscored epoch; if two tracks differ, the first in the list is kept. Events / markers: union, duplicates kept once. Same type and same definition required (state codes and names).',
     'Pistes de même type que': 'Tracks of the same type as',
     'Cochez au moins deux pistes compatibles.': 'Check at least two compatible tracks.',
     'Même type et même définition': 'Same type and same definition',
@@ -1260,7 +1279,7 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Développement': 'Development',
     'Outil de programmation : Claude Opus 5.5 (Anthropic).': 'Programming tool: Claude Opus 5.5 (Anthropic).',
     'Pistes': 'Tracks',
-    "États de l'hypnogramme": 'Hypnogram states',
+    "États de la piste": 'States of the track',
     "Types d'événements de la piste": 'Event types of track',
     'Types de marqueurs de la piste': 'Marker types of track',
     'Définition de la piste': 'Definition of track',
@@ -1272,10 +1291,10 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Exporter les pistes…': 'Export tracks…',
     'Exporter les pistes': 'Export tracks',
     'Lignes': 'Rows',
-    'Hypnogrammes : exporter aussi les époques non scorées': 'Hypnograms: also export unscored epochs',
+    "Pistes d'états : exporter aussi les époques non scorées": 'State tracks: also export unscored epochs',
     'lignes': 'rows',
     'Choisissez au moins une piste et un fichier.': 'Choose at least one track and a file.',
-    "Une ligne par épisode d'hypnogramme (époques consécutives de même état regroupées), par événement (STATE) et par marqueur (POINT). Colonnes des exports BORIS (Start abs / Stop abs à l'heure de l'enregistrement) : le fichier se relit par Scorage ▸ Importer ▸ Événements BORIS (.csv) (plugin boris). Subject = nom de la piste.": 'One row per hypnogram episode (consecutive epochs with the same state merged), per event (STATE) and per marker (POINT). BORIS export columns (Start abs / Stop abs in recording time): the file can be read back with Scoring ▸ Import ▸ BORIS events (.csv) (boris plugin). Subject = track name.',
+    "Une ligne par épisode des pistes d'états (époques consécutives de même état regroupées), par événement (STATE) et par marqueur (POINT). Colonnes des exports BORIS (Start abs / Stop abs à l'heure de l'enregistrement) : le fichier se relit par Scorage ▸ Importer ▸ Événements BORIS (.csv) (plugin boris). Subject = nom de la piste.": 'One row per episode of the state tracks (consecutive epochs with the same state merged), per event (STATE) and per marker (POINT). BORIS export columns (Start abs / Stop abs in recording time): the file can be read back with Scoring ▸ Import ▸ BORIS events (.csv) (boris plugin). Subject = track name.',
     'Hauteur des lignes…': 'Row heights…',
     'Hauteur des lignes du navigateur': 'Navigator row heights',
     'bandeau': 'band',
@@ -1328,10 +1347,10 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'copie': 'copy',
     "Le .exp ne le référencera plus ; le fichier .bin reste sur le disque, intact (Fichier > Importer des signaux > Ajouter des fichiers .bin à un .exp pour le remettre). Une copie de l'ancien .exp est gardée (.bak).":
         'The .exp will no longer reference it; the .bin file stays on disk, untouched (File > Import signals > Add .bin files to an .exp to put it back). A copy of the old .exp is kept (.bak).',
-    'Hypnogramme actif': 'Active hypnogram',
-    'un seul à la fois (cadre orange)': 'only one at a time (orange frame)',
-    'Piste active : ses touches scorent au clavier. Hypnogrammes : un seul actif (cadre orange). Événements, marqueurs : plusieurs possibles, sans touche en double.': 'Active track: its keys score from the keyboard. Hypnograms: only one active (orange frame). Events, markers: several allowed, without duplicate keys.',
-    'Piste active : scorée au clavier. Hypnogrammes : un seul actif (cadre orange)': 'Active track: scored from the keyboard. Hypnograms: only one active (orange frame)',
+    "Piste d'états active": 'Active state track',
+    'une seule à la fois (cadre orange)': 'only one at a time (orange frame)',
+    "Piste active : ses touches scorent au clavier. Pistes d'états : une seule active (cadre orange). Événements, marqueurs : plusieurs possibles, sans touche en double.": 'Active track: its keys score from the keyboard. State tracks: only one active (orange frame). Events, markers: several allowed, without duplicate keys.',
+    "Piste active : scorée au clavier. Pistes d'états : une seule active (cadre orange)": 'Active track: scored from the keyboard. State tracks: only one active (orange frame)',
     'Événements BORIS (.csv)…': 'BORIS events (.csv)…',
     'Importer des événements BORIS (.csv)': 'Import BORIS events (.csv)',
     'du': 'from',
@@ -1379,7 +1398,7 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Exporté': 'Exported',
     'Spectres par état': 'State spectra',
     'Spectres par état…': 'State spectra…',
-    "Il faut un hypnogramme (piste d'époques).": 'A hypnogram (epoch track) is needed.',
+    "Il faut une piste d'états.": 'A state track is needed.',
     'États par voie': 'States by channel',
     'Voies par état': 'Channels by state',
     'Puissance par bande (barres)': 'Band power (bars)',
@@ -1412,7 +1431,7 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     'Trou': 'Gap',
     'Retenues': 'Kept',
     'Durée retenue': 'Kept duration',
-    'Choisissez un hypnogramme, au moins un état et au moins une voie.': 'Choose a hypnogram, at least one state and at least one channel.',
+    "Choisissez une piste d'états, au moins un état et au moins une voie.": 'Choose a state track, at least one state and at least one channel.',
     'Calcul en cours…': 'Computing…',
     'Calcul arrêté.': 'Computation stopped.',
     'fenêtres analysées': 'windows analysed',
@@ -1612,10 +1631,10 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Fichiers .bin à ajouter": ".bin files to add",
     "Ajouter au .exp": "Add to .exp",
     "Les .bin restent où ils sont et ne sont pas modifiés : le .exp mémorise leur chemin. "
-    "Une copie du .exp est gardée (.before_append_….bak) ; les hypnogrammes sont "
+    "Une copie du .exp est gardée (.before_append_….bak) ; les pistes d'états sont "
     "prolongés sur les nouveaux fichiers.":
         "The .bin files stay where they are and are not modified: the .exp stores their path. "
-        "A copy of the .exp is kept (.before_append_….bak); hypnograms are extended over the new files.",
+        "A copy of the .exp is kept (.before_append_….bak); state tracks are extended over the new files.",
     "Enregistrement illisible": "Unreadable recording",
     "Fichier .exp introuvable": ".exp file not found",
     "Continuer ?": "Continue?",
@@ -1624,7 +1643,7 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
     "Fichier introuvable": "File not found",
     "mesures": "measurements",
     "fichier(s) .bin ajouté(s)": ".bin file(s) added",
-    "fichier(s) d’hypnogramme ajouté(s)": "hypnogram file(s) added",
+    "plage(s) ajoutée(s) aux pistes d'états": "range(s) added to the state tracks",
     "Ouvrir cet enregistrement ?": "Open this recording?",
     "copie de l’ancien .exp": "copy of the previous .exp",
     "Ranger les fichiers": "Where to put the files",
@@ -1754,8 +1773,8 @@ Scoring: state key = score the epoch and advance · Alt+E: window = 1 epoch
         'Quantifies the vigilance states (durations, episodes, transitions, latencies, cosinor) of several subjects and groups; CSV / Excel export.',
     "Importe des scorages SleepWorks / NeuroWorks (hypnogramme .csv, événements .txt) ; plusieurs jours réunis dans une piste d'hypnogramme et une piste d'événements.":
         'Imports SleepWorks / NeuroWorks scorings (hypnogram .csv, events .txt); several days gathered in one hypnogram track and one event track.',
-    "Spectres de puissance moyens par état de vigilance, d'après un hypnogramme.":
-        'Mean power spectra per vigilance state, from a hypnogram.',
+    "Spectres de puissance moyens par état, d'après une piste d'états.":
+        'Mean power spectra per state, from a state track.',
     "Génère une vidéo d'épisodes choisis : vidéo de l'animal, tracés et pistes de scorage.":
         'Generates a video of chosen episodes: video of the animal, traces and scoring tracks.',
     "Importe un hypnogramme YouSleep (.json, U-Sleep) comme nouvelle piste d'hypnogramme.":
@@ -1925,21 +1944,36 @@ EN.update({
 
 # synchronisation : aperçu de la correction, repères utilisés, groupes liés
 EN.update({
-    "Lier des sources": "Link sources",
-    "Liens":
-        "Links",
+    "Liens entre sources…": "Links between sources…",
+    "Liens entre sources": "Links between sources",
+    "Choisir des pistes": "Choose tracks",
+    "Choisir d'un coup plusieurs pistes de scorage (par type, non liées…)":
+        "Choose several scoring tracks at once (by type, not linked…)",
+    "Lier les pistes choisies": "Link the chosen tracks",
+    "Lier tout le scorage": "Link all the scoring",
+    "Toutes": "All",
+    "Non liées": "Not linked",
+    "Suivent": "Following",
+    "à": "to",
+    "à aucune source (ne bouge plus)": "to no source (no longer moves)",
+    "Ces pistes suivent déjà une autre source :": "These tracks already follow another source:",
+    "Garder leurs liens": "Keep their links",
+    "Les lier aussi": "Link them too",
+    "Les délier": "Unlink them",
+    "point(s)": "point(s)",
+    "pistes": "tracks",
+    "cliquez sur la source à suivre (signal, vidéo ou GPS), ou sur d’autres pistes pour les ajouter (Échap : annuler)":
+        "click the source to follow (signal, video or GPS), or other tracks to add them (Esc: cancel)",
     "vidéo(s)":
         "video(s)",
     "non lié":
         "not linked",
-    "Cliquez sur un bloc, puis sur un autre, pour les lier ou les délier. Les blocs reliés sont recalés ensemble ; un scorage non lié ne bouge pas.":
-        "Click a block, then another one, to link or unlink them. Joined blocks are resynchronised together; scoring that is not linked does not move.",
+    "Cliquez sur un bloc, puis sur un autre, pour les lier ou les délier. Les blocs reliés sont recalés ensemble ; un scorage non lié ne bouge pas. Plusieurs pistes de scorage : cliquez sur chacune, puis sur la source.":
+        "Click a block, then another one, to link or unlink them. Joined blocks are resynchronised together; scoring that is not linked does not move. Several scoring tracks: click each of them, then the source.",
     "cliquez sur le bloc à lier ou à délier (Échap : annuler)":
         "click the block to link or unlink (Esc: cancel)",
-    "Deux pistes ne se lient pas entre elles : choisissez un signal ou une vidéo.":
-        "Two tracks cannot be linked to each other: choose a signal or a video.",
-    "Groupes d'un même enregistreur (ex. IMU, EPHY, AUX) : même horloge, recalés ensemble ; leurs repères servent à un seul calcul.\nCaméra liée à un groupe ou à une autre caméra : leur position relative actuelle est gardée, elles reçoivent la même correction":
-        "Groups of the same logger (e.g. IMU, EPHY, AUX): same clock, resynced together; their marks feed one single fit.\nCamera linked to a group or to another camera: their present relative position is kept, they receive the same correction",
+    "Groupes d'un même enregistreur (ex. IMU, EPHY, AUX) : même horloge, recalés ensemble ; leurs repères servent à un seul calcul.\nCaméra ou trace GPS liée à une autre source : leur position relative actuelle est gardée, elles reçoivent la même correction":
+        "Groups of the same logger (e.g. IMU, EPHY, AUX): same clock, resynced together; their marks feed one single fit.\nCamera or GPS trace linked to another source: their present relative position is kept, they receive the same correction",
     "Correction": "Correction",
     "Écart restant": "Remaining gap",
     "Aperçu de la correction": "Correction preview",

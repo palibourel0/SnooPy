@@ -254,7 +254,7 @@ class GpsPanel(Panel):
         self.b_follow.setChecked(self.s.value("gps/follow", True, type=bool))
         self.b_follow.toggled.connect(lambda on: (self.s.setValue("gps/follow", on), self.update_pos()))
         self.b_state = QToolButton(text=tr("États"), checkable=True)
-        self.b_state.setToolTip(tr("Colorer la trace selon l'état de l'hypnogramme"))
+        self.b_state.setToolTip(tr("Colorer la trace selon la piste d'états"))
         self.b_state.setChecked(self.s.value("gps/color_state", True, type=bool))
         self.b_state.toggled.connect(lambda on: (self.s.setValue("gps/color_state", on), self.rebuild()))
         self.b_tiles = QComboBox()
@@ -343,7 +343,7 @@ class GpsPanel(Panel):
             self.gx = self.gy = None
             self.win_curve.setData([], [])
             self.point.setData([], [])
-            self.info.setText(tr("Aucune trace GPS : menu GPS > Importer une trace GPS (CSV)…"))
+            self.info.setText(tr("Aucune trace GPS : menu GPS > Importer une trace GPS…"))
             return
         self.gx, self.gy = mercator(g.lon, g.lat)
         step = max(1, len(g.t) // MAX_POINTS)

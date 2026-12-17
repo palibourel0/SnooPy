@@ -84,6 +84,7 @@ class MainWindow(QMainWindow):
         self.nav.videoRemoveRequested.connect(self.remove_video)
         self.nav.binRemoveRequested.connect(self.remove_bin)
         self.ctx.sync.dialogRequested.connect(self.open_sync)
+        self.ctx.sync.linksRequested.connect(self.open_links)
         self.setCorner(Qt.BottomLeftCorner, Qt.BottomDockWidgetArea)
         self.setCorner(Qt.BottomRightCorner, Qt.BottomDockWidgetArea)
         self._add_dock("navigator", tr("Navigateur"), self.nav, "bottom")
@@ -404,14 +405,14 @@ class MainWindow(QMainWindow):
         a.setEnabled(bool(sc.tracks))
         from ..scoring.tracks import EpochTrack
         from .hypnoedit import HypnoEditDialog       # toutes les opérations dans ses onglets
-        a = m.addAction(tr("Édition des hypnogrammes…"), lambda: HypnoEditDialog(sc, self).exec())
+        a = m.addAction(tr("Édition des pistes d'états…"), lambda: HypnoEditDialog(sc, self).exec())
         a.setEnabled(any(isinstance(t, EpochTrack) for t in sc.tracks))
         m.addSeparator()
         im = m.addMenu(tr("Importer"))
         im.setEnabled(self.ctx.rec is not None)
-        im.addAction(tr("Hypnogramme (.exp)…"), lambda: sc.import_hypnogram(self))
+        im.addAction(tr("Piste d'états (.exp)…"), lambda: sc.import_hypnogram(self))
         im.addAction(tr("Événements (.mat)…"), lambda: sc.import_events(self))
-        im.addAction(tr("Pistes SnooPy (hypnogrammes, événements, marqueurs)…"),
+        im.addAction(tr("Pistes SnooPy (états, événements, marqueurs)…"),
                      lambda: sc.import_track_files(self))
         self.plugins.fill_menu(im, self.Menu.TRACK_IMPORT, separator=False)
         em = m.addMenu(tr("Exporter"))
@@ -450,8 +451,8 @@ class MainWindow(QMainWindow):
                 continue
             self._menu_title(m, title)
             if cat == "video":
-                a = m.addAction(tr("Synchronisation…"), self.open_sync)
-                a.setEnabled(self.ctx.rec is not None)
+                for lab, fn in (("Synchronisation…", self.open_sync), ("Liens entre sources…", self.open_links)):
+                    m.addAction(tr(lab), fn).setEnabled(self.ctx.rec is not None)
             self.plugins.fill_menu(m, self.Menu.TOOLS, separator=False, actions=parts.get(cat, []))
         self._menu_title(m, "Plugins")                                 # plugins ajoutés, puis gestion
         self.plugins.fill_menu(m, self.Menu.TOOLS, separator=False, actions=added)
@@ -813,6 +814,15 @@ class MainWindow(QMainWindow):
             info += f" · {tr('début')} {rec.start:%d/%m/%Y %H:%M:%S}"
         self.lbl_file.setText(info)
         self._update_progress()
+        for title, text, pb in (
+                (tr("Pistes de scorage"), tr("Pistes de Events/ illisibles ou incomplètes (leurs fichiers ne sont pas modifiés) :"),
+                 getattr(rec, "track_problems", None)),
+                ("GPS", tr("Traces GPS illisibles ou introuvables :"), getattr(rec, "gps_problems", None))):
+            if not pb:
+                continue
+            box = QMessageBox(QMessageBox.Warning, title, text + "\n\n" + "\n".join(pb), QMessageBox.Ok, self)   # non bloquante
+            box.setAttribute(Qt.WA_DeleteOnClose)
+            box.open()
 
     def close_file(self):
         """Fichier ▸ Fermer l'enregistrement : propose d'enregistrer le scorage, mémorise la vue,
@@ -1342,26 +1352,41 @@ class MainWindow(QMainWindow):
                                    tr("déverrouillé — glisser sa ligne dans le navigateur pour le recaler "
                                       "(Maj : un seul fichier)")), 6000)
 
-    def link_groups(self, a, b, on):
-        """Lie / délie deux sources (groupes d'acquisition, caméras), recalées ensemble ; mémorisé dans le .exp."""
+    def link_tracks(self, src, tracks, on=True):
+        """Pistes de scorage liées à la source `src` (elles la suivent quand on la recale) ; on faux ou
+        src None : déliées. Le lien est écrit dans l'en-tête de chaque piste."""
         if not self._sync_writable():
             return
         from ..core import timesync as TS
-        from ..io.exp import events_dir, make_self_describing, save_exp
+        from ..io.exp import events_dir, make_self_describing, save_header
+        rec, key = self.ctx.rec, ""
+        if on and src is not None:
+            key = TS.source_key(rec, src)
+        todo = [t for t in tracks if t.link != key]
+        for t in todo:
+            t.link = key
+            make_self_describing(rec, t, events_dir(rec))
+            if not t.dirty and not (getattr(t, "path", "") and os.path.isfile(t.path)):
+                t.dirty = True                           # sinon écrit avec le scorage (Ctrl+S, auto)
+            if not t.dirty:
+                save_header(rec, t)
+        self.nav._draw()
+        self.ctx.sync.changed.emit()
+        names = ", ".join(t.name for t in tracks) if len(tracks) < 5 else f"{len(tracks)} {tr('pistes')}"
+        self.statusBar().showMessage(f"{names} : " + (f"{tr('suit')} {src.name}" if key else tr("n’est plus lié")), 8000)
+
+    def link_groups(self, a, b, on):
+        """Lie / délie deux sources (groupes d'acquisition, caméras, GPS), recalées ensemble ; mémorisé dans
+        le .exp. b : aussi une piste de scorage."""
+        if any(b is t for t in self.ctx.rec.tracks):
+            self.link_tracks(a, [b], on)
+            return
+        if not self._sync_writable():
+            return
+        from ..core import timesync as TS
+        from ..io.exp import save_exp
         rec = self.ctx.rec
         TS.set_link(rec, a, b, on)
-        if any(b is t for t in rec.tracks):              # piste de scorage : lien écrit dans son en-tête
-            make_self_describing(rec, b, events_dir(rec))
-            if not b.dirty and not (getattr(b, "path", "") and os.path.isfile(b.path)):
-                b.dirty = True                           # sinon écrit avec le scorage (Ctrl+S, auto)
-            if not b.dirty:
-                from ..io.exp import save_header
-                save_header(rec, b)
-            self.nav._draw()
-            self.ctx.sync.changed.emit()
-            src = TS.source_key(rec, a).partition(":")[2]
-            self.statusBar().showMessage(f"{b.name} : " + (f"{tr('suit')} {src}" if on else tr("n’est plus lié")), 8000)
-            return
         save_exp(rec, save_tracks=False)
         self.nav._draw()
         self.ctx.sync.changed.emit()
@@ -1583,10 +1608,19 @@ class MainWindow(QMainWindow):
         from .sync import SyncDialog
         if getattr(self, "_sync_dlg", None) is None:
             self._sync_dlg = SyncDialog(self.ctx, self.apply_sync, self, reset_fn=self.reset_sync,
-                                        undo_fn=self.undo_sync, link_fn=self.link_groups,
-                                        rate_fn=self.change_rates)
+                                        undo_fn=self.undo_sync, rate_fn=self.change_rates)
         self._sync_dlg.show()
         self._sync_dlg.raise_()
+
+    def open_links(self):
+        """Outils ▸ Liens entre sources : ce qui est recalé ensemble, et le scorage qui suit (non modale)."""
+        if self.ctx.rec is None:
+            return
+        from .linkmap import LinkDialog
+        if getattr(self, "_link_dlg", None) is None:
+            self._link_dlg = LinkDialog(self.ctx, self.link_groups, self.link_tracks, self)
+        self._link_dlg.show()
+        self._link_dlg.raise_()
 
     def _timing_failed(self, e):
         """Copie du scorage impossible (disque plein...) : rien n'est enregistré, on relit le .exp."""

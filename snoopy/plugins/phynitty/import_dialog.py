@@ -84,7 +84,7 @@ class ImportDialog(QDialog):
                          "Il est proposé dans le dossier parent du dossier des .bin."))
         note.setWordWrap(True)
         note.setStyleSheet(css("color:#808080;"))
-        self.hyp = QCheckBox(tr("Créer un hypnogramme vide, époques de"))
+        self.hyp = QCheckBox(tr("Créer une piste d'états vide, époques de"))
         self.epoch = QDoubleSpinBox(decimals=1, minimum=1, maximum=3600, value=30, suffix=" s")
         h = QHBoxLayout()
         h.addWidget(self.hyp)

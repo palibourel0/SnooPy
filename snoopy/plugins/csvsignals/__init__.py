@@ -5,7 +5,7 @@ Levels: Menu.FILE_IMPORT (create) and Menu.FILE_ADD (add) of File ▸ Import sig
   reader.py : inspection (header, delimiter, time column, rate) and block conversion to .bin
               (no GUI, tested alone)
   dialog.py : import window
-The CSV is never modified; it is converted once to float32 .bin in Bin/ of the .exp.
+The CSV is never modified; it is converted once to float32 .bin in Signals/ of the .exp.
 """
 from ...plugin import Menu, Plugin
 
@@ -85,9 +85,9 @@ class CsvSignalsPlugin(Plugin):
         "Fréquence du groupe": "Group sampling rate",
         "Nouveau fichier après un trou de": "New file after a gap of",
         "Nom du groupe": "Group name",
-        "Converti une fois en .bin (float32) dans Bin/ du .exp ; le fichier CSV n'est pas modifié ni lié à "
+        "Converti une fois en .bin (float32) dans Signals/, à côté du .exp ; le fichier CSV n'est pas modifié ni lié à "
         "l'enregistrement.":
-            "Converted once to .bin (float32) in Bin/ of the .exp; the CSV file is neither modified nor linked to "
+            "Converted once to .bin (float32) in Signals/, next to the .exp; the CSV file is neither modified nor linked to "
             "the recording.",
         "Rééchantillonner sur une grille régulière (les heures d'origine ne sont pas gardées)":
             "Resample on a regular grid (the original times are not kept)",

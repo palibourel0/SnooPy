@@ -154,9 +154,9 @@ class StateSpectrumDialog(QDialog):
 
         left = QWidget()
         lf = QVBoxLayout(left)
-        g1 = QGroupBox(tr("Hypnogramme et états"))
+        g1 = QGroupBox(tr("Piste d'états et liste d'états"))
         f1 = QFormLayout(g1)
-        f1.addRow(tr("Hypnogramme"), self.hyp)
+        f1.addRow(tr("Piste d'états"), self.hyp)
         f1.addRow(tr("États"), self.states)
         g2 = QGroupBox(tr("Voies"))
         QVBoxLayout(g2).addWidget(self.chans)
@@ -425,7 +425,7 @@ class StateSpectrumDialog(QDialog):
         lanes = _checked(self.chans)
         if hyp is None or not states or not lanes:
             QMessageBox.information(self, self.windowTitle(),
-                                    tr("Choisissez un hypnogramme, au moins un état et au moins une voie."))
+                                    tr("Choisissez une piste d'états, au moins un état et au moins une voie."))
             return
         from snoopy.gui.scoring import base_channel_names
         chans = [(l.name, l.traces[0].channel, sorted(base_channel_names(l.traces[0].channel)) or [l.name],

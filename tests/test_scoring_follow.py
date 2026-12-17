@@ -96,7 +96,7 @@ def test_drift_and_exact_undo(tmp_path, scale, gaps):
     _follows(rec)
     assert abs(_cuts(rec)[-1] - CUTS[-1]) > 5
     folder = tmp_path / "Events" / F.FOLDER / kept["folder"]
-    assert len([f for f in os.listdir(folder) if f.endswith(".tsv")]) == 3 and len(rec.tracks) == 3
+    assert len([f for f in os.listdir(folder) if f.endswith("s.tsv")]) == 3 and len(rec.tracks) == 3
     T.restore(rec, snap, kept)
     rec = _reload(rec)
     for a, b in zip(old, _state(rec)):

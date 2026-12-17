@@ -161,6 +161,7 @@ class Recording:
         self.tracks = []           # pistes de scorage (EpochTrack / EventTrack)
         self.videos = []           # liste de VideoInfo
         self.gps = []              # traces GPS (io.gps.GpsTrack)
+        self.gps_problems = []     # traces illisibles ou introuvables (signalées à l'ouverture)
         self.annotations = []      # liste de (onset_s, duration_s, texte)
         self.meta: dict = {}
 
@@ -185,7 +186,7 @@ class Recording:
                          f"{len(g.segments)} fichier(s), {g.duration/3600:.2f} h")
             lines.append("     " + ", ".join(c.name for c in g.channels))
         for t in self.tracks:
-            extra = {"Epoch": lambda: f"époque {t.epoch:g} s, {t.rate:g} Hz, {len(t.files)} fichier(s)",
+            extra = {"Epoch": lambda: f"époque {t.epoch:g} s, {t.rate:g} Hz, {len(t.spans)} plage(s)",
                      "Event": lambda: f"{len(t.events)} intervalle(s)",
                      "Marker": lambda: f"{len(t.markers)} marqueur(s)"}[t.kind]()
             lines.append(f"  <piste {t.kind}> {t.name} : {extra}, états "

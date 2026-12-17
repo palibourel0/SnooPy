@@ -368,8 +368,8 @@ if ($LASTEXITCODE -ne 0) { Write-Host "at least one file failed: see the log" }
 | File | Content |
 |---|---|
 | `model.psmodel` | trained model: random forest, HMM, states, rules, feature names, training information (files, hours, kappa). Python pickle: only open models coming from SnooPy. See [FORMAT.md](FORMAT.md#automatic-scoring-model-psmodel). |
-| `Events\<name>_Automatic_hypnogram.epochs.tsv` + `Events\Automatic_hypnogram_<time of the first epoch>.H` | per-second hypnogram (1 s epoch), same states, codes and colours as the learnt reference track |
-| `Events\<name>_Automatic_hypnodensity.epochs.tsv` + `_density.bin` | the same decision, plus the probability of each state at each second (float32, see [FORMAT.md](FORMAT.md#scoring-tracks-events)) |
+| `Events\<name>_Automatic_hypnogram.epochs.tsv` | per-second hypnogram (1 s epoch), same states, codes and colours as the learnt reference track |
+| `Events\<name>_Automatic_hypnodensity.epochs.tsv` + `.density.tsv` | the same decision, plus the probability of each state at each second (TSV, 3 decimals, see [FORMAT.md](FORMAT.md#scoring-tracks-events)) |
 | `<name>_autoscored.exp` | new recording reading the original `.bin`; it only contains the result tracks (+ the manual copy with `--copy-track`) |
 | `<…>_<track>.csv` (`--csv`) | one row per second (columns below) |
 

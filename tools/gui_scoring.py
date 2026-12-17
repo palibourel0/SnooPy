@@ -132,8 +132,8 @@ ctx.set_selected([])
 hyp = sc.new_track("Epoch", "Hypno", [State(*s) for s in
                                       [(0, "ND", "0", "#808080"), (1, "Wake", "1", "#f7768e"),
                                        (2, "N2", "2", "#7aa2f7"), (3, "REM", "3", "#9ece6a")]], 30, 1)
-ok(hyp.files[0].tstart.second % 30 == 0 and hyp.files[0].tstart.microsecond == 0,
-   f"hypno aligné : début {hyp.files[0].tstart:%H:%M:%S.%f}")
+ok(hyp.origin_dt.second % 30 == 0 and hyp.origin_dt.microsecond == 0,
+   f"hypno aligné : début {hyp.origin_dt:%H:%M:%S.%f}")
 w.trace.set_window(30)
 ctx.set_view(hyp.origin + 300, hyp.origin + 330)
 ctx.set_cursor(hyp.origin + 301)
@@ -194,6 +194,7 @@ w3.open_file(exp)
 pump(20)
 sc3 = w3.ctx.scoring
 T = {t.name: t for t in w3.ctx.rec.tracks}
+o3 = T["Hypno"].origin
 QInputDialog.getText = staticmethod(lambda *a, **k: ("Hypnogramme expert", True))
 sc3.rename_track(T["Hypno"])
 QInputDialog.getDouble = staticmethod(lambda *a, **k: (10.0, True))
@@ -208,7 +209,7 @@ rec4 = load_exp(exp)
 t4 = {t.name: t for t in rec4.tracks}
 ok(set(t4) == {"Hypnogramme expert", "Arousals"} and t4["Hypnogramme expert"].epoch == 10,
    f"après renommage / époque 10 s / retrait : {sorted(t4)} (époque {t4['Hypnogramme expert'].epoch:g} s)")
-ok(t4["Hypnogramme expert"].value_at(t4["Hypnogramme expert"].origin + 301) == 1, "scorage conservé")
+ok(t4["Hypnogramme expert"].value_at(o3 + 301) == 1, "scorage conservé")
 ok(any(f.startswith("synth_Stims") for _r, _d, fs in os.walk(os.path.join(work, "Events")) for f in fs),
    "fichier de la piste retirée conservé sur le disque (Events/Deleted)")
 w3.close()

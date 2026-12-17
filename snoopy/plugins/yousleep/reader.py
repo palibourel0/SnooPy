@@ -86,7 +86,9 @@ def read_json(path) -> YouSleepHypno:
         raise ValueError("pas d'événements « events » dans ce fichier JSON")
     ev = sorted(ev, key=lambda e: float(e["start_time_ms"]))
     h = YouSleepHypno(os.path.abspath(path))
-    durs = Counter(round((float(e["end_time_ms"]) - float(e["start_time_ms"])) / 1000.0, 3) for e in ev)
+    nxt = [e["start_time_ms"] for e in ev[1:]] + [None]             # sans fin : jusqu'au suivant
+    ends = [e.get("end_time_ms") if e.get("end_time_ms") is not None else n for e, n in zip(ev, nxt)]
+    durs = Counter(round((float(b) - float(e["start_time_ms"])) / 1000.0, 3) for e, b in zip(ev, ends) if b is not None)
     h.epoch = float(durs.most_common(1)[0][0]) if durs else 30.0
     if h.epoch <= 0:
         raise ValueError("durée d'époque nulle")

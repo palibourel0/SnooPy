@@ -2,7 +2,7 @@
 or (new=True) as the first group of a NEW .exp, created next to the CSV by default.
 Header lines, delimiter, decimal mark, time column, columns to import, names, units, rate,
 time zone and group name are chosen here; the file is converted once (background thread) to
-float32 .bin in Bin/ of the .exp, then the recording is reopened. The CSV is never modified."""
+float32 .bin in Signals/ of the .exp, then the recording is reopened. The CSV is never modified."""
 from __future__ import annotations
 
 import os
@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QSpinBox,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
-from ...plugin import add_signal_group, create_recording, css, exp_problems, free_group_name, tr
+from ...plugin import add_signal_group, create_recording, css, exp_problems, free_group_name, signals_dir, tr
 from . import reader as R
 
 DELIM_LABELS = [(",", "Virgule ( , )"), (";", "Point-virgule ( ; )"), ("\t", "Tabulation"), (" ", "Espace")]
@@ -168,7 +168,7 @@ class CsvImportDialog(QDialog):
         form.addRow(tr("Nouveau fichier après un trou de"), self.gap)
         form.addRow(tr("Valeur des cases vides"), self.fill)
         form.addRow(tr("Nom du groupe"), self.name)
-        note = QLabel(tr("Converti une fois en .bin (float32) dans Bin/ du .exp ; le fichier CSV n'est pas "
+        note = QLabel(tr("Converti une fois en .bin (float32) dans Signals/, à côté du .exp ; le fichier CSV n'est pas "
                          "modifié ni lié à l'enregistrement."))
         note.setWordWrap(True)
         note.setStyleSheet(css("color:#565f89;"))
@@ -474,7 +474,7 @@ class CsvImportDialog(QDialog):
                 return
             if not self.app.save_current():
                 return
-        out_dir = os.path.join(os.path.dirname(exp), "Bin")
+        out_dir = signals_dir(exp)
         state = {"p": 0.0, "res": None, "err": None, "stop": False}
 
         def work():

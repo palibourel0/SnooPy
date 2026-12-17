@@ -197,7 +197,7 @@ class LayoutPreview(QWidget):
         s, ox, oy = self._frame()
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
         p.drawImage(QRectF(ox, oy, self.ren.W * s, self.ren.H * s), self.img)
-        names = {"hypno": tr("Hypnogramme"), "signals": tr("Voies"), "clock": tr("Horloge")}
+        names = {"hypno": tr("États"), "signals": tr("Voies"), "clock": tr("Horloge")}
         f = QFont(self.font())
         f.setPointSizeF(max(7.0, f.pointSizeF() - 1))
         p.setFont(f)

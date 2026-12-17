@@ -102,7 +102,7 @@ try:
         ok(abs(g.fs - d.fs.value()) < 1e-6 and seg.tstart is not None,
            f"{g.fs:.3f} Hz, start {seg.tstart}, {sum(s.n_samples for s in g.segments)} samples, "
            f"{len(g.segments)} file(s)")
-        ok(os.path.normcase(os.path.abspath(os.path.dirname(seg.path))) == os.path.normcase(os.path.abspath(os.path.join(work, "Bin"))), "written in Bin/ of the .exp")
+        ok(os.path.normcase(os.path.abspath(os.path.dirname(seg.path))) == os.path.normcase(os.path.abspath(os.path.join(work, "Bin"))), "written in the existing Bin/ of the .exp")
 
     # second import of the same file, keeping the original instants (time file)
     d2 = CsvImportDialog(api, csv, w)

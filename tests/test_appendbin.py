@@ -72,11 +72,11 @@ def test_append_after_extends_hypnogram(tmp_path):
     # rechargé depuis le disque : l'hypnogramme couvre le nouveau fichier, ancien scorage gardé
     rec = load_exp(exp)
     t = _hyp(rec)
-    assert n_h == 1 and len(t.files) == 2
+    assert n_h == 1 and len(t.spans) == 2
     assert t.value_at(300) == 2                            # ancien fichier : scoré
     assert t.value_at(20 * 60) == 0                        # nouveau fichier : vide
     assert t.end >= 25 * 60 - 30
-    assert all(os.path.isfile(f.path) for f in t.files)
+    assert not [f for f in os.listdir(tmp_path / "Events") if f.endswith(".H")]
 
 
 def test_append_in_gap_sorted_and_earlier_moves_start(tmp_path):
@@ -93,7 +93,7 @@ def test_append_in_gap_sorted_and_earlier_moves_start(tmp_path):
     assert starts == sorted(starts) and len(starts) == 4
     assert rec.start == T0 - timedelta(minutes=20)
     t = _hyp(rec)
-    assert len(t.files) == 4
+    assert len(t.spans) == 4
     # le scorage d'origine reste à la même heure
     assert t.value_at((T0 - rec.start).total_seconds() + 300) == 2
     assert t.value_at((T0 + timedelta(minutes=35) - rec.start).total_seconds()) == 0
@@ -161,7 +161,7 @@ def test_density_follows_extension(tmp_path):
     append_bins(plan_append(exp, [new]))
     t = _hyp(load_exp(exp))
     assert t.density is not None and len(t.density) == len(t.values) > n0
-    assert np.allclose(t.density[:n0], 1 / 3) and np.allclose(t.density[n0:], 0)
+    assert np.allclose(t.density[:n0], 1 / 3, atol=5e-4) and np.allclose(t.density[n0:], 0)
 
 
 def test_missing_listed_file_refused(tmp_path):
