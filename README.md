@@ -195,10 +195,6 @@ The `tools/gui_*.py` scripts test the interface off-screen on real data:
 | `docs` | user manual, EXP v2 file format, plugin guide |
 | `tests`, `tools` | unit tests, off-screen interface tests, scripts |
 
-## Development tool
-
-Written with Claude Opus 5.5 (Anthropic), used as a programming tool: it is not an author or a contributor.
-
 ## License
 
 GNU General Public License v3.0, see [LICENSE](LICENSE).
