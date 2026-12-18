@@ -118,6 +118,7 @@ class NavViewBox(pg.ViewBox):
 
 OVERLAP_COLOR = "#f7768e"
 PX_UNIT = 16                       # px d'une rangée (ligne de piste) à la hauteur naturelle
+SCALE_MIN = 0.6                    # panneau réduit : lignes jusqu'à 60 % de leur hauteur naturelle
 
 
 def fmt_shift(s: float) -> str:
@@ -427,9 +428,8 @@ class Navigator(QWidget):
         self.drop_line.setZValue(50)
         self.drop_line.hide()
         self.plot.addItem(self.drop_line, ignoreBounds=True)
-        self._ov_scale = 1.0                # étirement des lignes d'aperçu quand le panneau est agrandi
-        self._fixed_units = 0.0
-        self._ov_units = 0.0
+        self._scale = 1.0                   # étirement de TOUTES les lignes quand le panneau est agrandi
+        self._units = 0.0                   # rangées à la hauteur naturelle (somme des lignes)
 
         prev_b, next_b = QToolButton(text="◀"), QToolButton(text="▶")
         prev_b.setToolTip(tr("Fichier précédent (PgUp)"))
@@ -518,7 +518,8 @@ class Navigator(QWidget):
         QSettings("SnooPy", "SnooPy").setValue(f"nav/{key}", bool(on))
         self._draw()
 
-    # --- hauteur des lignes (px à la hauteur naturelle ; le panneau étiré les agrandit toutes)
+    # --- hauteur des lignes (px à la hauteur naturelle ; le panneau étiré les agrandit toutes
+    # dans la même proportion : Hauteur des lignes… les règle en relatif, ×1 = hauteur par défaut)
     def units(self, key, default):
         px = (self.heights or {}).get(key) if key else None
         return max(0.25, float(px) / PX_UNIT) if px else default
@@ -568,10 +569,10 @@ class Navigator(QWidget):
                 self.grow()
                 self.rows_changed()
             return
-        if px is None or (default is not None and int(px) == int(default)):
+        if px is None or (default is not None and int(round(px)) == int(default)):
             self.heights.pop(key, None)
         else:
-            self.heights[key] = int(px)
+            self.heights[key] = int(round(px))
         self._draw()
         self.grow()
 
@@ -1076,14 +1077,14 @@ class Navigator(QWidget):
             self._redraw.start()
 
     def _rescale(self):
-        """Panneau agrandi : la hauteur supplémentaire va aux lignes d'aperçu
-        (hypnogramme, fichiers... gardent leur hauteur)."""
-        if not self.rows or self._ov_units <= 0:
+        """Panneau agrandi (ou réduit) : toutes les lignes (hypnogrammes, aperçus, pistes,
+        fichiers...) suivent la hauteur, dans la même proportion."""
+        if self._units <= 0:
             return
-        units = max(1.0, (self.vb.height() - 2) / 16.0)
-        sc = max(0.25, (units - self._fixed_units) / self._ov_units)
-        if abs(sc - self._ov_scale) > 0.03 * self._ov_scale:
-            self._ov_scale = sc
+        units = max(1.0, (self.vb.height() - 2) / PX_UNIT)
+        sc = max(SCALE_MIN, units / self._units)
+        if abs(sc - self._scale) > 0.02 * self._scale:
+            self._scale = sc
             self._draw(rescale=False)
 
     def _draw(self, rescale=True):
@@ -1096,7 +1097,7 @@ class Navigator(QWidget):
         def lane(label, key=None):
             """Une ligne de `units` rangées (1 rangée = PX_UNIT px à la hauteur naturelle)."""
             nonlocal row
-            u = self.units(key, 1.0)
+            u = self.units(key, 1.0) * self._scale
             y0 = -row - 0.88 * u
             ticks.append((-row - 0.5 * u, label))
             row += u
@@ -1118,7 +1119,6 @@ class Navigator(QWidget):
         a_x, b_x = self.vb.viewRange()[0]
         if b_x - a_x <= 0 or a_x >= rec.duration or b_x <= 0:
             a_x, b_x = 0.0, rec.duration
-        ov_units = 0.0
         self._sync_rows = []
         self._grp_rows = []
         min_w = px2                                     # une superposition brève reste visible (2 px)
@@ -1153,7 +1153,7 @@ class Navigator(QWidget):
             it = self.hyp_items[n_steps]
             n_steps += 1
             nlev = max(2, len(hypno_levels(ep)))
-            h = self.units(f"steps:{ep.name}", max(2.0, 0.8 * nlev))
+            h = self.units(f"steps:{ep.name}", max(2.0, 0.8 * nlev)) * self._scale
             top, bot = -row - 0.05, -row - h + 0.05
             it.set_track(ep, top, bot, span=hspan)
             it.show()
@@ -1162,8 +1162,8 @@ class Navigator(QWidget):
 
         def overview(rr):
             # lignes d'aperçu (temps-fréquence, courbes, codes couleur)
-            nonlocal row, ov_units
-            hh = rr.row.height * self._ov_scale
+            nonlocal row
+            hh = rr.row.height * self._scale
             y1_, y0_ = -row - 0.04, -row - hh + 0.04
             if rr.row.kind == "tf":
                 rr.ensure_tf()
@@ -1176,7 +1176,6 @@ class Navigator(QWidget):
             ticks.append((-row - hh / 2, rr.label()))
             ticks.extend(rr.y_ticks())                  # TF : fréquences à gauche
             row += hh
-            ov_units += rr.row.height
 
         def events(tr_):
             y0, y1 = lane(tr_.name[:12], f"track:{tr_.name}")
@@ -1207,7 +1206,7 @@ class Navigator(QWidget):
             col = acq_color(g, rec)
             y0, y1 = lane(self._sync_label(g, g.name, g.segments), "files")
             self._grp_rows.append((y0, y1, g))
-            m_ = 0.12 * self.units("files", 1.0)
+            m_ = 0.12 * (y1 - y0) / 0.76
             ya, yb = y0 + m_, y1 - m_
             rects.append((0.0, rec.duration, ya, yb, ink("#2a2e42")))          # fond : absence de données
             fl = []
@@ -1226,7 +1225,7 @@ class Navigator(QWidget):
                 rects.append((f.start, f.start + max(f.span, 1.0), y0, y1, ink("#565f89")))
                 fl.append((f.start, f.start + max(f.span, 1.0), f))
             for a, b in v.overlaps():
-                rects.append((a, max(b, a + min_w), y0 + 0.2, y1 - 0.2, OVERLAP_COLOR))
+                rects.append((a, max(b, a + min_w), y0 + 0.26 * (y1 - y0), y1 - 0.26 * (y1 - y0), OVERLAP_COLOR))
             self._sync_rows.append((y0, y1, v, fl, ink("#565f89")))
 
         def gps(g):
@@ -1279,12 +1278,11 @@ class Navigator(QWidget):
         for rr in self.rows:                # étiquettes de l'échelle selon la hauteur finale
             rr.draw_scale()
         self.plot.getPlotItem().getAxis("left").setTicks([ticks + hyp_ticks, []])
-        fixed_units = row - ov_units * self._ov_scale
-        self._fixed_units, self._ov_units = fixed_units, ov_units
-        self._h = int(30 + PX_UNIT * (fixed_units + ov_units))
-        self._h_min = int(30 + PX_UNIT * (fixed_units + 1.0 * len(self.rows)))
+        self._units = row / self._scale
+        self._h = int(30 + PX_UNIT * self._units)
+        self._h_min = int(30 + PX_UNIT * self._units * SCALE_MIN)
         self.apply_height()
-        if rescale and self.rows:
+        if rescale:
             self._resize.start()
 
     def _static_items(self):
@@ -1323,13 +1321,11 @@ class Navigator(QWidget):
         self._cache_static()                 # cache neuf, à la nouvelle échelle
 
     def apply_height(self):
-        """Panneau toujours redimensionnable (tirer le bord du dock) : au minimum sa hauteur
-        naturelle (_h, ou _h_min avec des lignes d'aperçu) ; plus haut, les lignes s'étirent."""
+        """Panneau toujours redimensionnable (tirer le bord du dock) : au minimum _h_min (lignes
+        à SCALE_MIN de leur hauteur naturelle) ; plus haut, toutes les lignes s'étirent."""
         from PySide6.QtWidgets import QSizePolicy
         h = getattr(self, "_h", 46)
-        hmin = getattr(self, "_h_min", h) if self.rows else h
-        if not self.rows:
-            self._ov_scale = 1.0
+        hmin = getattr(self, "_h_min", h)
         self.plot.setMinimumHeight(hmin)
         self.plot.setMaximumHeight(16777215)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
@@ -1378,30 +1374,52 @@ class Navigator(QWidget):
 
 
 class HeightsDialog:
-    """Navigateur ▸ Hauteur des lignes… : une hauteur en px pour CHAQUE ligne du navigateur
-    (hypnogrammes, lignes d'aperçu, pistes de scorage, fichiers, vidéos), appliquée en
-    direct ; Annuler rétablit."""
+    """Navigateur ▸ Hauteur des lignes… : une hauteur RELATIVE pour CHAQUE ligne du navigateur
+    (hypnogrammes, lignes d'aperçu, pistes de scorage, fichiers, vidéos) : ×1 = hauteur par
+    défaut ; agrandir le panneau agrandit toutes les lignes dans la même proportion (la hauteur
+    actuelle en px est affichée à côté). Appliquée en direct ; Annuler rétablit."""
 
     def __new__(cls, nav):
-        from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QPushButton, QSpinBox,
-                                       QVBoxLayout as VL)
+        from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel,
+                                       QPushButton, QVBoxLayout as VL)
         d = QDialog(nav)
         d.setWindowTitle(tr("Hauteur des lignes du navigateur"))
         orig = dict(nav.heights)
         orig_rows = [rr.row.height for rr in nav.rows]
         form = QFormLayout()
         spins = []
+
+        def show_px():
+            for sp, dflt, px in spins:
+                px.setText(f"≈ {sp.value() * dflt * nav._scale:.0f} px")
+
+        def changed(v, key, dflt):
+            nav.set_height(key, v * dflt, dflt)
+            show_px()
         for key, label, dflt in nav.row_keys():
-            sp = QSpinBox(minimum=4, maximum=600, singleStep=2, suffix=" px")
-            sp.setValue(nav.height_px(key, dflt))
-            sp.setToolTip(f"{tr('Par défaut')} : {dflt} px")
-            sp.valueChanged.connect(lambda v, key=key, dflt=dflt: nav.set_height(key, v, dflt))
-            form.addRow(label, sp)
-            spins.append((sp, dflt))
+            sp = QDoubleSpinBox(minimum=0.25, maximum=20.0, singleStep=0.25, decimals=2, suffix=" ×")
+            sp.setValue(nav.height_px(key, dflt) / dflt)
+            sp.setToolTip(tr("Hauteur relative : ×1 = hauteur par défaut"))
+            sp.valueChanged.connect(lambda v, key=key, dflt=dflt: changed(v, key, dflt))
+            px = QLabel()
+            px.setMinimumWidth(64)
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.addWidget(sp, 1)
+            h.addWidget(px)
+            form.addRow(label, row)
+            spins.append((sp, dflt, px))
+        show_px()
+        nav._resize.timeout.connect(show_px)                # panneau redimensionné : px mis à jour
+        d.finished.connect(lambda *_: nav._resize.timeout.disconnect(show_px))
+        hint = QLabel(tr("Hauteurs relatives : agrandir le navigateur agrandit toutes les lignes."))
+        hint.setWordWrap(True)
         lay = VL(d)
+        lay.addWidget(hint)
         lay.addLayout(form)
         reset = QPushButton(tr("Hauteurs par défaut"))
-        reset.clicked.connect(lambda: [sp.setValue(dflt) for sp, dflt in spins])
+        reset.clicked.connect(lambda: [sp.setValue(1.0) for sp, _dflt, _px in spins])
         lay.addWidget(reset)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(d.accept)

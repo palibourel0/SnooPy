@@ -69,7 +69,7 @@ w.resizeDocks([d], [520], Qt.Vertical)
 pump(30)
 time.sleep(0.1)
 pump(30)
-ok(nav._ov_scale > 1.2, f"agrandi : lignes d'aperçu étirées ×{nav._ov_scale:.2f} ({nav.height()} px)")
+ok(nav._scale > 1.2, f"agrandi : lignes étirées ×{nav._scale:.2f} ({nav.height()} px)")
 w.grab().save(os.path.join(out, "navrows.png"))
 
 # zoom du navigateur -> courbe relue plus finement

@@ -188,6 +188,9 @@ EN = {
     "Moyenne glissante": "Moving average", "Moyenne glissante…": "Moving average…",
     "Médiane glissante": "Moving median", "Retirer la moyenne du groupe": "Remove group average",
     "Retirer la médiane du groupe": "Remove group median",
+    "Hauteur relative : ×1 = hauteur par défaut": "Relative height: ×1 = default height",
+    "Hauteurs relatives : agrandir le navigateur agrandit toutes les lignes.":
+        "Relative heights: enlarging the navigator enlarges every row.",
     "Décocher les voies à exclure de la référence (voies bruitées, autre signal…)":
         "Uncheck the channels to exclude from the reference (noisy channels, other signal…)",
     "Cocher au moins deux voies.": "Check at least two channels.",
