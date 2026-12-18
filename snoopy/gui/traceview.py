@@ -1334,7 +1334,7 @@ class TraceView(pg.PlotWidget):
 
     def _check_problems(self):
         """⚠ devant le nom d'une voie dont un traitement ne peut pas être calculé (retrait de
-        groupe sans groupe d'affichage, erreur de calcul) ; la raison dans la barre d'état."""
+        groupe sans groupe utilisable, erreur de calcul) ; la raison dans la barre d'état."""
         probs = {}
         for l, *_r in self.geo:
             for t in l.traces:
@@ -1349,8 +1349,8 @@ class TraceView(pg.PlotWidget):
         self._ticks()
         if new:
             name, p = new[0]
-            why = (tr("la voie n'est dans aucun groupe d'affichage, ou y est seule : retrait de la moyenne "
-                      "/ médiane du groupe sans effet") if p == "group"
+            why = (tr("retrait de la moyenne / médiane du groupe impossible : la voie n'est dans aucun "
+                      "groupe d'affichage, ou y est seule") if p == "group"
                    else tr("erreur de calcul d'un traitement") + " : " + p[6:])
             self.ctx.status.emit(f"⚠ {name} : {why}")
 

@@ -188,8 +188,8 @@ EN = {
     "Moyenne glissante": "Moving average", "Moyenne glissante…": "Moving average…",
     "Médiane glissante": "Moving median", "Retirer la moyenne du groupe": "Remove group average",
     "Retirer la médiane du groupe": "Remove group median",
-    "la voie n'est dans aucun groupe d'affichage, ou y est seule : retrait de la moyenne / médiane du groupe sans effet":
-        "the channel is in no display group, or alone in it: remove group average / median has no effect",
+    "retrait de la moyenne / médiane du groupe impossible : la voie n'est dans aucun groupe d'affichage, ou y est seule":
+        "remove group average / median impossible: the channel is in no display group, or alone in it",
     "erreur de calcul d'un traitement": "processing error",
     "Hauteur relative : ×1 = hauteur par défaut": "Relative height: ×1 = default height",
     "Hauteurs relatives : agrandir le navigateur agrandit toutes les lignes.":

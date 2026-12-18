@@ -37,10 +37,10 @@ Une voie est décrite par une « spec » JSON récursive :
         ± width/2 autour de chaque pic sont remplacés par le plus proche échantillon sain.
     {"op": "grpmean" | "grpmedian", "args": [s], "p": {"keys": ["Ephy/D1", ...], "group": "Ephy"}}
         retire la moyenne (référence moyenne commune) ou la médiane, échantillon par
-        échantillon, des voies `keys` : celles du groupe d'affichage de la voie, renseignées
-        par l'interface (gui.groups.sync_group_refs) ; chaque voie de référence reçoit d'abord
+        échantillon, des voies `keys` : celles du groupe d'affichage de la voie (seulement
+        celui-là), renseignées par l'interface (gui.groups.sync_group_refs) ; chaque voie de référence reçoit d'abord
         les mêmes traitements que ceux qui précèdent celui-ci dans la chaîne de s (référence
-        filtrée comme la voie). Moins de 2 voies (pas de groupe, voie seule) : voie inchangée,
+        filtrée comme la voie). Moins de 2 voies (pas de groupe d'affichage, voie seule) : inchangée,
         problème signalé (DerivedGroup.problem = "group").
 
 Chaque voie dérivée se présente comme un Group à une voie (float32) : la

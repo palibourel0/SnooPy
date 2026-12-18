@@ -8,7 +8,7 @@
 * Chaque voie a sa chaîne de filtres : on y ajoute des filtres de la banque,
   on règle leur ordre d'application (↑ ↓) et on les retire au besoin.
 * Retrait de la moyenne / médiane du groupe : celle des voies du groupe d'affichage de la
-  voie (renseignées automatiquement, voir groups.sync_group_refs) ; sans groupe : ⚠ sur la voie.
+  voie, et seulement celui-là (voir groups.sync_group_refs) ; sans groupe d'affichage : ⚠.
 """
 from __future__ import annotations
 

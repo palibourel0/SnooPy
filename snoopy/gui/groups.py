@@ -62,8 +62,9 @@ def apply_group(ctx, g, lanes=None, emit=True):
 
 def group_ref_params(ctx, lane) -> dict:
     """Paramètres d'un retrait de moyenne / médiane de groupe pour une voie : les voies
-    d'acquisition (une seule trace, sans calcul entre voies) de son groupe d'affichage.
-    Pas de groupe : {} (la voie reste inchangée, ⚠ sur la voie)."""
+    d'acquisition (une seule trace, sans calcul entre voies) de son groupe d'affichage, et
+    seulement celui-là (le groupe d'acquisition rendrait la référence ambiguë). Pas de
+    groupe d'affichage : {} (voie inchangée, ⚠ sur la voie)."""
     if not lane.group:
         return {}
     keys = []
