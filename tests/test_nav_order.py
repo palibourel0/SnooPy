@@ -63,3 +63,36 @@ def test_hidden_lines_keep_their_place():
     old = ["hyp:H", "track:Hidden", "track:Ev", "files:G0"]
     order, _rows = moved_order(keys, 2, 0, old)
     assert order == ["files:G0", "hyp:H", "track:Hidden", "track:Ev"]
+
+
+def test_all_names_drawn_and_distinct():
+    """A name wider than the column was not drawn at all; names cut at 10 characters looked the same."""
+    from PySide6.QtGui import QFont, QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from snoopy.gui.context import AppContext
+    from snoopy.gui.navigator import LABEL_W_MAX, LABEL_W_MIN, Navigator
+    nav = Navigator(AppContext())
+    f = QFont()
+    f.setPixelSize(6)                        # off-screen without fonts: every character is a wide box
+    nav.laxis.setStyle(tickFont=f)
+    nav.resize(900, 300)
+    nav.show()
+
+    def drawn(names):
+        nav.vb.setYRange(-len(names), 0)
+        nav.laxis.setTicks([nav._fit_labels([(-i - 0.5, s) for i, s in enumerate(names)]), []])
+        for _ in range(5):
+            app.processEvents()
+        p = QPainter(im := QImage(10, 10, QImage.Format_ARGB32))
+        p.setFont(f)
+        out = [t[2] for t in nav.laxis.generateDrawSpecs(p)[2]]
+        p.end()
+        del im
+        return out
+    names = ["🔒 MotionSensor Δ", "🔒 MotionSensor 2 Hz Δ 🔗", "🔒 MotionSensor 1 Hz Δ 🔗", "🔒 " + "long name " * 9 + "end"]
+    got = drawn(names)
+    assert len(set(got)) == 4 and nav.laxis.width() == LABEL_W_MAX
+    assert got[3].endswith("end") and "…" in got[3]           # both ends kept
+    assert drawn(["EEG"]) == ["EEG"] and nav.laxis.width() == LABEL_W_MIN
+    nav.deleteLater()

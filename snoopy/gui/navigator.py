@@ -19,7 +19,7 @@ import os
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPicture
+from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QPainter, QPen, QPicture
 from PySide6.QtWidgets import QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 
 from .display import GROUP_COLORS
@@ -117,6 +117,7 @@ class NavViewBox(pg.ViewBox):
 
 
 OVERLAP_COLOR = "#f7768e"
+LABEL_W_MIN, LABEL_W_MAX = 92, 190  # px : colonne des noms (à gauche)
 PX_UNIT = 16                       # px d'une rangée (ligne de piste) à la hauteur naturelle
 SCALE_MIN = 0.6                    # panneau réduit : lignes jusqu'à 60 % de leur hauteur naturelle
 
@@ -376,7 +377,7 @@ class Navigator(QWidget):
         self.plot = pg.PlotWidget(viewBox=self.vb, axisItems={"bottom": self.taxis, "left": self.laxis})
         self.plot.hideButtons()
         self.plot.setMinimumHeight(70)
-        self.plot.getPlotItem().getAxis("left").setWidth(92)
+        self.plot.getPlotItem().getAxis("left").setWidth(LABEL_W_MIN)
         self.plot.getPlotItem().getAxis("left").setStyle(tickLength=0)
         # colonne d'échelle (à droite) : limites Y / couleur des lignes d'aperçu
         self.svb = ScaleBox()
@@ -658,7 +659,18 @@ class Navigator(QWidget):
     def _sync_label(self, target, name, files):
         lock = "🔒" if getattr(target, "locked", True) else "🔓"
         link = " 🔗" if getattr(target, "link", "") else ""
-        return f"{lock} {name[:10]}{' Δ' if self._shifted(target, files) else ''}{link}"
+        return f"{lock} {name}{' Δ' if self._shifted(target, files) else ''}{link}"
+
+    def _fit_labels(self, ticks):
+        """Colonne des noms à la largeur du plus long (bornée) ; au-delà, nom raccourci par le milieu.
+        pyqtgraph n'affiche pas du tout une étiquette plus large que la colonne."""
+        fm = QFontMetricsF(self.laxis.style.get("tickFont") or self.laxis.font())
+        margin = self.laxis.style["tickTextOffset"][0] + 4
+        need = max((fm.horizontalAdvance(s) for _y, s in ticks), default=0.0) + margin
+        w = int(np.ceil(min(LABEL_W_MAX, max(LABEL_W_MIN, need))))
+        if w != self.laxis.width():
+            self.laxis.setWidth(w)
+        return [(y, fm.elidedText(s, Qt.ElideMiddle, w - margin)) for y, s in ticks]
 
     def sync_row_at(self, y):
         return next((r for r in self._sync_rows if r[0] <= y <= r[1]), None)
@@ -1230,7 +1242,7 @@ class Navigator(QWidget):
 
         def gps(g):
             # traces GPS : où sont les positions (une barre par période sans trou de plus de 2 min)
-            y0, y1 = lane("⌖ " + g.name[:10], "gps")
+            y0, y1 = lane("⌖ " + g.name, "gps")
             t = np.asarray(g.t, float)
             if len(t):
                 cut = np.flatnonzero(np.diff(t) > GPS_GAP_S) + 1
@@ -1277,7 +1289,7 @@ class Navigator(QWidget):
         self._scale_width(bool(self.rows), 124 if wide else 78)
         for rr in self.rows:                # étiquettes de l'échelle selon la hauteur finale
             rr.draw_scale()
-        self.plot.getPlotItem().getAxis("left").setTicks([ticks + hyp_ticks, []])
+        self.plot.getPlotItem().getAxis("left").setTicks([self._fit_labels(ticks + hyp_ticks), []])
         self._units = row / self._scale
         self._h = int(30 + PX_UNIT * self._units)
         self._h_min = int(30 + PX_UNIT * self._units * SCALE_MIN)
