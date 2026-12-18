@@ -24,7 +24,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import QObject, QRectF, QRunnable, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics
 
-from ..core.derived import PROCESS
+from ..core.derived import PROCESS, channel_problem
 from ..core.pyramid import query
 from . import lanes as lane_actions
 from .display import STACK_MODES, fmt_amp, robust_scale, scale_from_pyramid, trace_color
@@ -347,6 +347,7 @@ class TraceView(pg.PlotWidget):
         self.drop_line.hide()
         self.addItem(self.drop_line, ignoreBounds=True)
 
+        self._problems = {}                 # uid de voie -> (nom, problème de calcul) : ⚠ devant le nom
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._refresh)
         self.vb.sigXRangeChanged.connect(self._on_xrange)
@@ -623,7 +624,7 @@ class TraceView(pg.PlotWidget):
         # noms seuls (la sélection est surlignée ; filtre / type sont dans la liste des voies)
         # voies : coupées à la fin ; lignes du bandeau : au milieu (plusieurs hypnogrammes aux noms
         # proches restent distincts : « Hypno…AUTO », « Hypn…ance »)
-        ticks = [(g[3], g[0].name, Qt.ElideRight) for g in geo]
+        ticks = [(g[3], ("⚠ " if g[0].uid in self._problems else "") + g[0].name, Qt.ElideRight) for g in geo]
         ticks += [(y, t, Qt.ElideMiddle) for y, t in self._band_ticks(fm)]
         from .dialogs import settings
         cap = int(settings().value("lane_label_px", 80, type=int))
@@ -1331,6 +1332,28 @@ class TraceView(pg.PlotWidget):
         im.setRect(QRectF(x[0] - dx / 2, bot, dx * len(x), h))
         self.drawn[-l.uid - 1] = state
 
+    def _check_problems(self):
+        """⚠ devant le nom d'une voie dont un traitement ne peut pas être calculé (retrait de
+        groupe sans groupe d'affichage, erreur de calcul) ; la raison dans la barre d'état."""
+        probs = {}
+        for l, *_r in self.geo:
+            for t in l.traces:
+                p = channel_problem(t.channel)
+                if p:
+                    probs[l.uid] = (l.name, p)
+                    break
+        if probs.keys() == self._problems.keys():
+            return
+        new = [v for k, v in probs.items() if k not in self._problems]
+        self._problems = probs
+        self._ticks()
+        if new:
+            name, p = new[0]
+            why = (tr("la voie n'est dans aucun groupe d'affichage, ou y est seule : retrait de la moyenne "
+                      "/ médiane du groupe sans effet") if p == "group"
+                   else tr("erreur de calcul d'un traitement") + " : " + p[6:])
+            self.ctx.status.emit(f"⚠ {name} : {why}")
+
     def _refresh(self, force_fetch=False, draw=True):
         rec = self.ctx.rec
         if rec is None:
@@ -1373,6 +1396,7 @@ class TraceView(pg.PlotWidget):
                     continue
                 cur.set_fast(b.x, y, "finite" if b.has_nan else "all")
                 self.drawn[t.uid] = state
+        self._check_problems()
         if draw:
             self.renderTime.emit((time.perf_counter() - tic) * 1000)
             self._maybe_prefetch(t0, t1, npx)

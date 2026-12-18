@@ -7,8 +7,8 @@ import numpy as np
 from scipy import signal as ss
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from snoopy.core.derived import (DerivedFactory, apply_chain, base_spec, process_chain,  # noqa: E402
-                                  spec_label, wrap)
+from snoopy.core.derived import (DerivedFactory, apply_chain, base_spec, channel_problem,  # noqa: E402
+                                  process_chain, spec_label, wrap)
 from snoopy.core.spectral import band_power, morlet_cwt, psd_segments, spectrogram_mt  # noqa: E402
 from snoopy.io.exp import format_tstart, load_exp, write_exp_v2  # noqa: E402
 
@@ -141,3 +141,23 @@ def test_group_mean_median(tmp_path):
     # voie de référence absente (autre montage) : ignorée
     ch = f.channel(wrap({"op": "ch", "key": "E/D1"}, "grpmean", keys=keys[:2] + ["X/absent"]))
     assert np.allclose(ch.read(0, 1000), raw[0][:1000] - np.mean(raw[:2], 0)[:1000], atol=1e-2)
+
+
+def test_group_ref_problems(tmp_path):
+    rec = _rec_multi(tmp_path)
+    f = DerivedFactory(rec)
+    raw = rec.channels[0].read(0, 1000)
+    # pas de groupe d'affichage (keys vides) : voie inchangée, problème signalé jusqu'aux voies dérivées
+    ch = f.channel(wrap({"op": "ch", "key": "E/D1"}, "grpmean"))
+    assert spec_label(ch.spec) == "D1 [−mean(?)]"
+    assert channel_problem(ch) == "group" and np.allclose(ch.read(0, 1000), raw)
+    assert channel_problem(f.channel(wrap(ch.spec, "abs"))) == "group"
+    # voie seule dans son groupe : idem
+    assert channel_problem(f.channel(wrap({"op": "ch", "key": "E/D1"}, "grpmedian", keys=["E/D1"]))) == "group"
+    ok = f.channel(wrap({"op": "ch", "key": "E/D1"}, "grpmedian", keys=["E/D1", "E/D2"]))
+    ok.read(0, 1000)
+    assert channel_problem(ok) is None
+    # erreur de calcul (passe-bande f1 > f2) : voie vide, problème « error:… »
+    bad = f.channel(wrap({"op": "ch", "key": "E/D1"}, "filter", type="bp", f1=50, f2=10, order=4))
+    y = bad.read(0, 1000)
+    assert np.isnan(y).all() and channel_problem(bad).startswith("error:")

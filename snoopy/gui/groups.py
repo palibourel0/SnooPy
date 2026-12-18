@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QDialog, QDialogButtonBo
                                QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPushButton, QVBoxLayout, QWidget)
 
-from ..core.derived import apply_chain, base_spec, process_chain
+from ..core.derived import GROUP_REF, apply_chain, base_spec, process_chain
 from .display import unit_prefix
 from .i18n import tr
 from .theme import css
@@ -58,6 +58,40 @@ def apply_group(ctx, g, lanes=None, emit=True):
         l.visible = g.visible
     if emit:
         ctx.channelsChanged.emit()
+
+
+def group_ref_params(ctx, lane) -> dict:
+    """Paramètres d'un retrait de moyenne / médiane de groupe pour une voie : les voies
+    d'acquisition (une seule trace, sans calcul entre voies) de son groupe d'affichage.
+    Pas de groupe : {} (la voie reste inchangée, ⚠ sur la voie)."""
+    if not lane.group:
+        return {}
+    keys = []
+    for l in ctx.lanes:
+        if l.group == lane.group and len(l.traces) == 1:
+            b = base_spec(l.traces[0].spec)
+            if b["op"] == "ch" and b["key"] not in keys:
+                keys.append(b["key"])
+    return {"keys": keys, "group": lane.group}
+
+
+def sync_group_refs(ctx) -> bool:
+    """Met à jour les voies de référence des retraits de groupe (groupe d'affichage ajouté,
+    renommé, quitté, voie ajoutée / retirée...). True si une voie a changé."""
+    from .process import _retarget
+    changed = False
+    for l in ctx.lanes:
+        if len(l.traces) != 1:
+            continue
+        chain = process_chain(l.traces[0].spec)
+        if not any(c["op"] in GROUP_REF for c in chain):
+            continue
+        p = group_ref_params(ctx, l)
+        new = [({"op": c["op"], "p": p} if p else {"op": c["op"]}) if c["op"] in GROUP_REF else c for c in chain]
+        if new != chain:
+            _retarget(ctx, l, lambda s, new=new: apply_chain(base_spec(s), new), keep_scale=True)
+            changed = True
+    return changed
 
 
 def get_group(ctx, name):

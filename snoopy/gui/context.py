@@ -60,9 +60,17 @@ class AppContext(QObject):
         self.pool = QThreadPool.globalInstance()
         from .scoring import Scoring
         self.scoring = Scoring(self)
+        # retrait de moyenne / médiane de groupe : voies de référence = groupe d'affichage de la voie,
+        # tenues à jour AVANT les autres abonnés (connecté en premier : l'affichage voit la bonne spec)
+        self.channelsChanged.connect(self._sync_group_refs)
         from .sync import SyncMarkers
         self.sync = SyncMarkers(self)            # repères de synchronisation (groupes, vidéos, GPS)
         self.plugin_state: dict = {}             # réglages des plugins pour l'enregistrement ouvert (.pysleep)
+
+    def _sync_group_refs(self):
+        if self.factory is not None and self.lanes:
+            from .groups import sync_group_refs
+            sync_group_refs(self)
 
     # ------------------------------------------------------------------
     def open(self, rec, lanes=None, factory=None):

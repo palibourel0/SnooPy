@@ -37,9 +37,11 @@ Une voie est décrite par une « spec » JSON récursive :
         ± width/2 autour de chaque pic sont remplacés par le plus proche échantillon sain.
     {"op": "grpmean" | "grpmedian", "args": [s], "p": {"keys": ["Ephy/D1", ...], "group": "Ephy"}}
         retire la moyenne (référence moyenne commune) ou la médiane, échantillon par
-        échantillon, des voies `keys` (le groupe choisi à l'ajout du traitement) ; chaque voie
-        de référence reçoit d'abord les mêmes traitements que ceux qui précèdent celui-ci dans
-        la chaîne de s (référence filtrée comme la voie). `group` sert à l'étiquette.
+        échantillon, des voies `keys` : celles du groupe d'affichage de la voie, renseignées
+        par l'interface (gui.groups.sync_group_refs) ; chaque voie de référence reçoit d'abord
+        les mêmes traitements que ceux qui précèdent celui-ci dans la chaîne de s (référence
+        filtrée comme la voie). Moins de 2 voies (pas de groupe, voie seule) : voie inchangée,
+        problème signalé (DerivedGroup.problem = "group").
 
 Chaque voie dérivée se présente comme un Group à une voie (float32) : la
 pyramide min/max et l'affichage fonctionnent comme pour une voie brute (index
@@ -161,7 +163,7 @@ def process_label(op, p) -> str:
         sg = {1: "+", -1: "−"}.get(int(p.get("sign", 0)), "±")
         return f"Peaks {sg}{_si(float(p.get('amp', 1e-4)))} ≤{float(p.get('width', 10)):g}ms"
     if op in GROUP_REF:
-        return f"−{'mean' if op == 'grpmean' else 'median'}({p.get('group') or len(p.get('keys', []))})"
+        return f"−{'mean' if op == 'grpmean' else 'median'}({p.get('group') or '?'})"
     if op == "filter":
         t = p.get("type")
         if t == "hp":
@@ -416,6 +418,7 @@ class DerivedGroup(Group):
                 if path not in src:
                     src.append(path)
         self.sources = src
+        self.problem = None         # calcul impossible : "group" (retrait de groupe sans groupe) ou "error:…"
 
     def _operand(self, c: Channel, s0: int, s1: int, step: int) -> np.ndarray:
         if c.fs == self.fs:
@@ -432,7 +435,8 @@ class DerivedGroup(Group):
         (operands[1:]) ; les trous d'une référence sont ignorés (nanmean / nanmedian)."""
         x = self._operand(self.operands[0], a, b, step)
         refs = [self._operand(c, a, b, step) for c in self.operands[1:]]
-        if not refs:
+        if len(refs) < 2:                       # pas de groupe, ou voie seule : rien à retirer
+            self.problem = "group"
             return x
         m = min([len(x)] + [len(y) for y in refs])
         R = np.stack([y[:m] for y in refs]).astype(np.float64)
@@ -466,40 +470,62 @@ class DerivedGroup(Group):
         out = np.full(n, np.nan, np.float32)
         if a < b:
             a = s0 + -(-(a - s0) // step) * step
-            if self.op in GROUP_REF:
-                r = self._group_ref(a, b, step)
-            elif self.op in PROCESS:
-                r = self._process(a, b, step)
-            else:
-                ys = [self._operand(c, a, b, step) for c in self.operands]
-                m = min(len(y) for y in ys)
-                ys = [y[:m] for y in ys]
-                if self.op == "diff":
-                    r = ys[0] - ys[1]
-                elif self.op == "sum":
-                    r = np.sum(ys, axis=0)
-                elif self.op == "mean":
-                    r = np.mean(ys, axis=0)
-                elif self.op == "norm":
-                    r = np.sqrt(np.sum(np.square(ys), axis=0))
-                elif self.op == "roll":          # bank : rotation autour de x
-                    r = np.degrees(np.arctan2(ys[1], ys[2]))
-                elif self.op == "pitch":         # élévation : angle de x avec l'horizontale
-                    r = np.degrees(np.arctan2(-ys[0], np.sqrt(ys[1] ** 2 + ys[2] ** 2)))
-                elif self.op in PLUGIN_COMBINE:  # voie à plusieurs entrées d'un plugin
-                    d = PLUGIN_COMBINE[self.op]
-                    kw = {"s0": a, "step": step} if getattr(d, "index", False) else {}
-                    r = np.asarray(d.func([y.astype(np.float64) for y in ys], self.fs / step, **kw, **self.p),
-                                   np.float32)
-                elif self.op == "imucal":        # axe calibré : row · (v − offset)
-                    row = np.asarray(self.p.get("row", [1, 0, 0]), np.float64)
-                    off = np.asarray(self.p.get("offset", [0, 0, 0]), np.float64)
-                    r = sum(row[i] * (ys[i].astype(np.float64) - off[i]) for i in range(len(ys))).astype(np.float32)
-                else:
-                    raise ValueError(self.op)
+            try:
+                r = self._compute(a, b, step)
+            except Exception as e:      # noqa: BLE001  (voie vide + avertissement sur la voie)
+                self.problem = f"error:{e}"
+                r = np.full(len(range(a, b, step)), np.nan, np.float32)
             pos = (a - s0) // step
             out[pos:pos + len(r)] = r
         return out[:, None] if not np.isscalar(ch) else out
+
+    def _compute(self, a, b, step):
+        """Valeurs de la voie sur [a, b) (pas step)."""
+        if self.op in GROUP_REF:
+            r = self._group_ref(a, b, step)
+        elif self.op in PROCESS:
+            r = self._process(a, b, step)
+        else:
+            ys = [self._operand(c, a, b, step) for c in self.operands]
+            m = min(len(y) for y in ys)
+            ys = [y[:m] for y in ys]
+            if self.op == "diff":
+                r = ys[0] - ys[1]
+            elif self.op == "sum":
+                r = np.sum(ys, axis=0)
+            elif self.op == "mean":
+                r = np.mean(ys, axis=0)
+            elif self.op == "norm":
+                r = np.sqrt(np.sum(np.square(ys), axis=0))
+            elif self.op == "roll":          # bank : rotation autour de x
+                r = np.degrees(np.arctan2(ys[1], ys[2]))
+            elif self.op == "pitch":         # élévation : angle de x avec l'horizontale
+                r = np.degrees(np.arctan2(-ys[0], np.sqrt(ys[1] ** 2 + ys[2] ** 2)))
+            elif self.op in PLUGIN_COMBINE:  # voie à plusieurs entrées d'un plugin
+                d = PLUGIN_COMBINE[self.op]
+                kw = {"s0": a, "step": step} if getattr(d, "index", False) else {}
+                r = np.asarray(d.func([y.astype(np.float64) for y in ys], self.fs / step, **kw, **self.p),
+                               np.float32)
+            elif self.op == "imucal":        # axe calibré : row · (v − offset)
+                row = np.asarray(self.p.get("row", [1, 0, 0]), np.float64)
+                off = np.asarray(self.p.get("offset", [0, 0, 0]), np.float64)
+                r = sum(row[i] * (ys[i].astype(np.float64) - off[i]) for i in range(len(ys))).astype(np.float32)
+            else:
+                raise ValueError(self.op)
+        return r
+
+
+def channel_problem(ch) -> str | None:
+    """Problème de calcul d'une voie ou d'une des voies dont elle dépend (None = aucun)."""
+    g = getattr(ch, "group", None)
+    p = getattr(g, "problem", None)
+    if p:
+        return p
+    for o in getattr(g, "operands", [])[:1] if getattr(g, "op", None) in GROUP_REF else getattr(g, "operands", []):
+        p = channel_problem(o)
+        if p:
+            return p
+    return None
 
 
 def derived_unit(spec, ops) -> str:
@@ -579,7 +605,10 @@ class DerivedFactory:
         ops = [self.channel(a) for a in spec["args"]]
         if any(o is None for o in ops):
             return None
-        g = DerivedGroup(spec, ops + self.group_refs(spec))
+        refs = self.group_refs(spec)
+        g = DerivedGroup(spec, ops + refs)
+        if spec["op"] in GROUP_REF and len(refs) < 2:      # pas de groupe d'affichage, ou voie seule
+            g.problem = "group"
         unit = derived_unit(spec, ops)
         ch = Channel(spec_label(spec), g, 0, unit, 1.0, 0.0)
         ch.spec = spec
