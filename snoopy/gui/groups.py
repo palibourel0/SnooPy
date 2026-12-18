@@ -63,17 +63,23 @@ def apply_group(ctx, g, lanes=None, emit=True):
 def group_ref_params(ctx, lane) -> dict:
     """Paramètres d'un retrait de moyenne / médiane de groupe pour une voie : les voies
     d'acquisition (une seule trace, sans calcul entre voies) de son groupe d'affichage, et
-    seulement celui-là (le groupe d'acquisition rendrait la référence ambiguë). Pas de
-    groupe d'affichage : {} (voie inchangée, ⚠ sur la voie)."""
-    if not lane.group:
+    seulement celui-là (le groupe d'acquisition rendrait la référence ambiguë). Une voie sans
+    groupe d'affichage tirée d'un canal qui en a un (spectrogramme, voie dupliquée) prend le
+    groupe de ce canal. Aucun groupe d'affichage : {} (voie vide, ⚠ sur la voie)."""
+    group = lane.group
+    if not group:
+        base = base_spec(lane.traces[0].spec)
+        group = next((l.group for l in ctx.lanes if l is not lane and l.group and len(l.traces) == 1
+                      and base_spec(l.traces[0].spec) == base), None)
+    if not group:
         return {}
     keys = []
     for l in ctx.lanes:
-        if l.group == lane.group and len(l.traces) == 1:
+        if l.group == group and len(l.traces) == 1:
             b = base_spec(l.traces[0].spec)
             if b["op"] == "ch" and b["key"] not in keys:
                 keys.append(b["key"])
-    return {"keys": keys, "group": lane.group}
+    return {"keys": keys, "group": group}
 
 
 def sync_group_refs(ctx) -> bool:
@@ -90,7 +96,9 @@ def sync_group_refs(ctx) -> bool:
         p = group_ref_params(ctx, l)
         new = [({"op": c["op"], "p": p} if p else {"op": c["op"]}) if c["op"] in GROUP_REF else c for c in chain]
         if new != chain:
+            name = l.name                            # « TF EEG1 »... : le nom ne change pas
             _retarget(ctx, l, lambda s, new=new: apply_chain(base_spec(s), new), keep_scale=True)
+            l.name = name
             changed = True
     return changed
 

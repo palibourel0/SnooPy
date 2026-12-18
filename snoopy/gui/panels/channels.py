@@ -217,12 +217,14 @@ class ChannelsPanel(Panel):
         ctx.scoring.activeChanged.connect(self._show_active)
         ctx.scoring.lockChanged.connect(self._build_tracks)      # cadenas rétablis depuis la vue
         ctx.channelsChanged.connect(self._build)
+        ctx.problemsChanged.connect(self._build)      # ⚠ : traitement impossible sur une voie
         ctx.selectionChanged.connect(self._sel_from_ctx)
         ctx.settingsChanged.connect(self._build)
 
     # ------------------------------------------------------------------
     def _text(self, l):
-        pre = {"derived": "ƒ ", "overlay": "≡ "}.get(l.kind, "")
+        from ..display import lane_problem
+        pre = ("⚠ " if lane_problem(l) else "") + {"derived": "ƒ ", "overlay": "≡ "}.get(l.kind, "")
         if not self._details:
             return f"{pre}{l.name}"
         lo, hi = l.range
@@ -255,7 +257,10 @@ class ChannelsPanel(Panel):
             tr_ = "<br>".join(f"&nbsp;&nbsp;<span style='color:{spec_color(t.spec, fac, rec)}'>■</span> "
                               f"{t.channel.name} — {origin(t)}, {t.channel.fs:g} Hz" for t in l.traces)
             grp = (f"<span style='color:{g.color}'>■</span> {tr('Groupe d affichage')} : {g.name}<br>") if g else ""
-            it.setToolTip(f"<b>{l.name}</b><br>{grp}{tr_}<br><span style='color:#7f88b5'>"
+            from ..display import lane_problem
+            why = lane_problem(l)
+            warn = f"<span style='color:#f7768e'>⚠ {why}</span><br>" if why else ""
+            it.setToolTip(f"<b>{l.name}</b><br>{warn}{grp}{tr_}<br><span style='color:#7f88b5'>"
                           f"{tr('Double-clic : plage · clic droit : menu')}</span>")
             self.list.addItem(it)
             it.setSelected(id(l) in sel)

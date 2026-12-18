@@ -24,10 +24,10 @@ import pyqtgraph as pg
 from PySide6.QtCore import QObject, QRectF, QRunnable, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics
 
-from ..core.derived import PROCESS, channel_problem
+from ..core.derived import PROCESS
 from ..core.pyramid import query
 from . import lanes as lane_actions
-from .display import STACK_MODES, fmt_amp, robust_scale, scale_from_pyramid, trace_color
+from .display import STACK_MODES, fmt_amp, lane_problem, robust_scale, scale_from_pyramid, trace_color
 from .i18n import tr
 from .timeaxis import TimeAxis
 from .theme import ink
@@ -347,7 +347,7 @@ class TraceView(pg.PlotWidget):
         self.drop_line.hide()
         self.addItem(self.drop_line, ignoreBounds=True)
 
-        self._problems = {}                 # uid de voie -> (nom, problème de calcul) : ⚠ devant le nom
+        self._problems = {}                 # uid de voie -> (nom, raison) : ⚠ devant le nom
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._refresh)
         self.vb.sigXRangeChanged.connect(self._on_xrange)
@@ -1334,25 +1334,22 @@ class TraceView(pg.PlotWidget):
 
     def _check_problems(self):
         """⚠ devant le nom d'une voie dont un traitement ne peut pas être calculé (retrait de
-        groupe sans groupe utilisable, erreur de calcul) ; la raison dans la barre d'état."""
+        groupe sans groupe utilisable, erreur de calcul ; la voie est vide). La raison : barre
+        d'état à l'apparition, puis info-bulle de la colonne des noms et fenêtre Channels."""
         probs = {}
         for l, *_r in self.geo:
-            for t in l.traces:
-                p = channel_problem(t.channel)
-                if p:
-                    probs[l.uid] = (l.name, p)
-                    break
-        if probs.keys() == self._problems.keys():
+            why = lane_problem(l)
+            if why:
+                probs[l.uid] = (l.name, why)
+        if probs == self._problems:
             return
         new = [v for k, v in probs.items() if k not in self._problems]
         self._problems = probs
         self._ticks()
+        self.laxis.setToolTip("<br>".join(f"⚠ <b>{n}</b> : {w}" for n, w in probs.values()))
         if new:
-            name, p = new[0]
-            why = (tr("retrait de la moyenne / médiane du groupe impossible : la voie n'est dans aucun "
-                      "groupe d'affichage, ou y est seule") if p == "group"
-                   else tr("erreur de calcul d'un traitement") + " : " + p[6:])
-            self.ctx.status.emit(f"⚠ {name} : {why}")
+            self.ctx.status.emit(f"⚠ {new[0][0]} : {new[0][1]}")
+        self.ctx.problemsChanged.emit()
 
     def _refresh(self, force_fetch=False, draw=True):
         rec = self.ctx.rec

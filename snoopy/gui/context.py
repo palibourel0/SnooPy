@@ -43,6 +43,7 @@ class AppContext(QObject):
     pyramidProgress = Signal(str, float)
     pyramidReady = Signal(str)
     status = Signal(str)
+    problemsChanged = Signal()              # voies marquées ⚠ (traitement impossible) : liste changée
 
     def __init__(self):
         super().__init__()

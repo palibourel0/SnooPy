@@ -13,7 +13,7 @@ from itertools import count
 
 import numpy as np
 
-from ..core.derived import channel_key
+from ..core.derived import channel_key, channel_problem
 
 GROUP_COLORS = ["#7aa2f7", "#9ece6a", "#e0af68", "#f7768e", "#bb9af7", "#2ac3de", "#73daca", "#c0caf5"]
 DERIVED_COLOR = "#ff9e64"     # voie combinant PLUSIEURS groupes d'acquisition
@@ -457,3 +457,17 @@ def ygrid_pen(where: str, tf: bool = False):
     rgba = {"black": (0, 0, 0, 170), "white": (255, 255, 255, 170)}.get(
         ygrid_color(where), (255, 255, 255, 120) if tf else (200, 205, 230, 60) if where == "nav" else (122, 130, 170, 45))
     return pg.mkPen(rgba, width=1, style=Qt.DashLine)
+
+
+def lane_problem(lane) -> str | None:
+    """Raison (traduite) pour laquelle un traitement d'une voie ne peut pas être calculé (la voie
+    est alors vide et marquée ⚠), None s'il n'y en a pas."""
+    from .i18n import tr
+    for t in lane.traces:
+        p = channel_problem(t.channel)
+        if p == "group":
+            return tr("retrait de la moyenne / médiane du groupe impossible : la voie n'est dans aucun "
+                      "groupe d'affichage, ou y est seule")
+        if p:
+            return tr("erreur de calcul d'un traitement") + " : " + p[6:]
+    return None

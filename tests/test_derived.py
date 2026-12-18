@@ -147,10 +147,10 @@ def test_group_ref_problems(tmp_path):
     rec = _rec_multi(tmp_path)
     f = DerivedFactory(rec)
     raw = rec.channels[0].read(0, 1000)
-    # pas de groupe d'affichage (keys vides) : voie inchangée, problème signalé jusqu'aux voies dérivées
+    # pas de groupe d'affichage (keys vides) : voie vide, problème signalé jusqu'aux voies dérivées
     ch = f.channel(wrap({"op": "ch", "key": "E/D1"}, "grpmean"))
     assert spec_label(ch.spec) == "D1 [−mean(?)]"
-    assert channel_problem(ch) == "group" and np.allclose(ch.read(0, 1000), raw)
+    assert channel_problem(ch) == "group" and np.isnan(ch.read(0, 1000)).all() and raw.size
     assert channel_problem(f.channel(wrap(ch.spec, "abs"))) == "group"
     # voie seule dans son groupe : idem
     assert channel_problem(f.channel(wrap({"op": "ch", "key": "E/D1"}, "grpmedian", keys=["E/D1"]))) == "group"

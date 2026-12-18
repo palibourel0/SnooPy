@@ -40,8 +40,8 @@ Une voie est décrite par une « spec » JSON récursive :
         échantillon, des voies `keys` : celles du groupe d'affichage de la voie (seulement
         celui-là), renseignées par l'interface (gui.groups.sync_group_refs) ; chaque voie de référence reçoit d'abord
         les mêmes traitements que ceux qui précèdent celui-ci dans la chaîne de s (référence
-        filtrée comme la voie). Moins de 2 voies (pas de groupe d'affichage, voie seule) : inchangée,
-        problème signalé (DerivedGroup.problem = "group").
+        filtrée comme la voie). Moins de 2 voies (pas de groupe d'affichage, voie seule) : voie
+        vide, problème signalé (DerivedGroup.problem = "group").
 
 Chaque voie dérivée se présente comme un Group à une voie (float32) : la
 pyramide min/max et l'affichage fonctionnent comme pour une voie brute (index
@@ -435,9 +435,9 @@ class DerivedGroup(Group):
         (operands[1:]) ; les trous d'une référence sont ignorés (nanmean / nanmedian)."""
         x = self._operand(self.operands[0], a, b, step)
         refs = [self._operand(c, a, b, step) for c in self.operands[1:]]
-        if len(refs) < 2:                       # pas de groupe, ou voie seule : rien à retirer
+        if len(refs) < 2:                       # pas de groupe, ou voie seule : calcul impossible, voie vide
             self.problem = "group"
-            return x
+            return np.full(len(x), np.nan, np.float32)
         m = min([len(x)] + [len(y) for y in refs])
         R = np.stack([y[:m] for y in refs]).astype(np.float64)
         with warnings.catch_warnings():
