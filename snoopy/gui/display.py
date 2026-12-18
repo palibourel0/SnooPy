@@ -238,7 +238,7 @@ def acquisition_range(channel) -> tuple[float, float] | None:
         r = acquisition_range(ops[0])
         if r is None:
             return None
-        if op in ("filter", "dcremove", "diff"):
+        if op in ("filter", "dcremove", "diff", "grpmean", "grpmedian"):
             h = (r[1] - r[0]) / 2
             return -h, h
         if op in ("hilbert", "rms", "abs", "norm"):

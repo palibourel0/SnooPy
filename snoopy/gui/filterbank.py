@@ -2,10 +2,13 @@
 
 * La banque est une bibliothèque de filtres nommés et personnalisables
   (passe-haut, passe-bas, passe-bande, coupe-bande, notch, DC remove,
-  moyenne glissante, RMS glissante, redressement, amplitude de Hilbert).
+  moyenne / médiane glissante, RMS glissante, redressement, amplitude de Hilbert,
+  retrait de la moyenne / médiane d'un groupe de voies).
   Elle est mémorisée dans les réglages de l'application.
 * Chaque voie a sa chaîne de filtres : on y ajoute des filtres de la banque,
   on règle leur ordre d'application (↑ ↓) et on les retire au besoin.
+* Retrait de la moyenne / médiane du groupe : le groupe (d'affichage ou d'acquisition) et
+  ses voies sont choisis au moment de l'ajout à la chaîne (GroupRefDialog).
 """
 from __future__ import annotations
 
@@ -14,9 +17,9 @@ import json
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QPushButton, QSpinBox, QVBoxLayout)
+                               QListWidgetItem, QMessageBox, QPushButton, QSpinBox, QVBoxLayout)
 
-from ..core.derived import apply_chain, base_spec, process_chain, process_label
+from ..core.derived import GROUP_REF, apply_chain, base_spec, channel_key, process_chain, process_label
 from .i18n import tr
 from .theme import css
 
@@ -28,11 +31,15 @@ KINDS = [  # (clé, libellé, op, type de filtre)
     ("notch", "Notch", "filter", "notch"),
     ("dcremove", "DC remove", "dcremove", None),
     ("movavg", "Moyenne glissante", "movavg", None),
+    ("movmedian", "Médiane glissante", "movmedian", None),
     ("rms", "RMS glissante", "rms", None),
     ("abs", "Redresser |x|", "abs", None),
     ("hilbert", "Amplitude de Hilbert", "hilbert", None),
     ("despike", "Retrait des pics brefs", "despike", None),
+    ("grpmean", "Retirer la moyenne du groupe", "grpmean", None),
+    ("grpmedian", "Retirer la médiane du groupe", "grpmedian", None),
 ]
+GROUP_REF_NAMES = {"grpmean": "Remove group average", "grpmedian": "Remove group median"}
 DESPIKE_DEFAULT = {"name": "Peak removal 100 µV 10 ms", "op": "despike",
                    "p": {"amp": 1e-4, "width": 10.0, "sign": 0}}
 PREFIXES = (("µ", 1e-6), ("m", 1e-3), ("", 1.0))
@@ -48,9 +55,13 @@ DEFAULT_BANK = [
     {"name": "Notch 50 Hz", "op": "filter", "p": {"type": "notch", "f1": 50.0, "q": 30.0}},
     {"name": "DC remove 10 s", "op": "dcremove", "p": {"win": 10.0}},
     {"name": "Moving average 0.5 s", "op": "movavg", "p": {"win": 0.5}},
+    {"name": "Moving median 0.5 s", "op": "movmedian", "p": {"win": 0.5}},
     {"name": "Moving RMS 1 s", "op": "rms", "p": {"win": 1.0}},
     DESPIKE_DEFAULT,
+    {"name": GROUP_REF_NAMES["grpmean"], "op": "grpmean"},
+    {"name": GROUP_REF_NAMES["grpmedian"], "op": "grpmedian"},
 ]
+ADDED_LATER = [x for x in DEFAULT_BANK if x["op"] in ("movmedian", "grpmean", "grpmedian")]
 
 
 def get_bank() -> list[dict]:
@@ -63,6 +74,13 @@ def get_bank() -> list[dict]:
                 st.setValue("filter_bank_despike_added", True)
                 if not any(x.get("op") == "despike" for x in b):
                     b.append(dict(DESPIKE_DEFAULT))
+                    set_bank(b)
+            if not st.value("filter_bank_median_group_added", False, type=bool):   # banque d'avant 2026-12
+                st.setValue("filter_bank_median_group_added", True)
+                ops = {x.get("op") for x in b}
+                new = [dict(x) for x in ADDED_LATER if x["op"] not in ops]
+                if new:
+                    b += new
                     set_bank(b)
             return b
     except (ValueError, TypeError):
@@ -160,7 +178,7 @@ class PresetDialog(QDialog):
         k = self.kind.currentData()
         return {"hp": ["f1", "order"], "lp": ["f1", "order"], "bp": ["f1", "f2", "order"],
                 "bs": ["f1", "f2", "order"], "notch": ["f1", "q"], "dcremove": ["win"],
-                "movavg": ["win"], "rms": ["win"], "hilbert": ["win"],
+                "movavg": ["win"], "movmedian": ["win"], "rms": ["win"], "hilbert": ["win"],
                 "despike": ["amp", "width", "sign"]}.get(k, [])
 
     def _update(self):
@@ -183,8 +201,107 @@ class PresetDialog(QDialog):
         if ftype:
             p["type"] = ftype
         it = {"op": op, "p": p} if p else {"op": op}
-        it["name"] = self.name.text().strip() or process_label(op, p)
+        it["name"] = self.name.text().strip() or GROUP_REF_NAMES.get(op) or process_label(op, p)
         return it
+
+
+# ---------------------------------------------------------------------------
+def ref_groups(ctx) -> list[tuple[str, str, list[tuple[str, str]]]]:
+    """Groupes proposés pour un retrait de moyenne / médiane : groupes d'affichage (créés par
+    l'utilisateur ; leurs voies simples issues d'une voie d'acquisition) puis groupes
+    d'acquisition. [(nom, libellé, [(clé, nom de voie)])]"""
+    out = []
+    seen = []
+    for l in ctx.lanes:
+        if l.group and l.group not in seen:
+            seen.append(l.group)
+    for g in seen:
+        chs = []
+        for l in ctx.lanes:
+            if l.group == g and len(l.traces) == 1:
+                b = base_spec(l.traces[0].spec)
+                if b["op"] == "ch" and all(k != b["key"] for k, _n in chs):
+                    chs.append((b["key"], l.name))
+        if chs:
+            out.append((g, f"{tr('Groupe d affichage')} « {g} »", chs))
+    for g in ctx.rec.groups:
+        chs = [(channel_key(c), c.name) for c in g.channels]
+        if chs:
+            out.append((g.name, f"{tr('Groupe d acquisition')} {g.name}", chs))
+    return out
+
+
+class GroupRefDialog(QDialog):
+    """Choix du groupe (et de ses voies) dont la moyenne / médiane est retirée."""
+
+    def __init__(self, ctx, op, lane=None, parent=None):
+        super().__init__(parent)
+        self.op = op
+        self.setWindowTitle(tr(dict((k, lbl) for k, lbl, _o, _t in KINDS)[op]))
+        self.groups = ref_groups(ctx)
+        self.combo = QComboBox()
+        for _n, lbl, chs in self.groups:
+            self.combo.addItem(f"{lbl} ({len(chs)})")
+        self.list = QListWidget()
+        self.combo.currentIndexChanged.connect(self._fill)
+        if lane is not None and self.groups:      # par défaut : le groupe de la voie
+            from .dialogs import acq_group
+            want = [lane.group] if lane.group else []
+            try:
+                want.append(acq_group(ctx, lane).name)
+            except Exception:
+                pass
+            for w in want:
+                i = next((i for i, g in enumerate(self.groups) if g[0] == w), -1)
+                if i >= 0:
+                    self.combo.setCurrentIndex(i)
+                    break
+        self._fill()
+        hint = QLabel(tr("Décocher les voies à exclure de la référence (voies bruitées, autre signal…)"))
+        hint.setWordWrap(True)
+        hint.setStyleSheet(css("color:#565f89;"))
+        form = QFormLayout()
+        form.addRow(tr("Groupe"), self.combo)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(self.list, 1)
+        lay.addWidget(hint)
+        lay.addWidget(bb)
+        self.resize(380, 420)
+
+    def _fill(self, *_):
+        self.list.clear()
+        i = self.combo.currentIndex()
+        if not (0 <= i < len(self.groups)):
+            return
+        for key, name in self.groups[i][2]:
+            li = QListWidgetItem(name)
+            li.setData(Qt.UserRole, key)
+            li.setFlags(li.flags() | Qt.ItemIsUserCheckable)
+            li.setCheckState(Qt.Checked)
+            self.list.addItem(li)
+
+    def keys(self) -> list[str]:
+        return [self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())
+                if self.list.item(i).checkState() == Qt.Checked]
+
+    def _ok(self):
+        if len(self.keys()) < 2:
+            QMessageBox.warning(self, self.windowTitle(), tr("Cocher au moins deux voies."))
+            return
+        self.accept()
+
+    def params(self) -> dict:
+        return {"keys": self.keys(), "group": self.groups[self.combo.currentIndex()][0]}
+
+
+def ask_group_ref(ctx, op, lane=None, parent=None) -> dict | None:
+    """Paramètres d'un retrait de moyenne / médiane de groupe, None = annulé."""
+    d = GroupRefDialog(ctx, op, lane, parent)
+    return d.params() if d.exec() else None
 
 
 # ---------------------------------------------------------------------------
@@ -427,7 +544,13 @@ class FilterChainDialog(QDialog):
     def _add(self):
         self._sync_from_widget()
         for i in sorted({x.row() for x in self.bank_list.selectedIndexes()}):
-            self.chain.append(dict(self.bank[i]))
+            it = dict(self.bank[i])
+            if it["op"] in GROUP_REF:                # groupe de référence choisi à l'ajout
+                p = ask_group_ref(self.ctx, it["op"], self.lanes[0] if self.lanes else None, self)
+                if p is None:
+                    continue
+                it = {"op": it["op"], "p": p, "name": process_label(it["op"], p)}
+            self.chain.append(it)
         self._fill_chain()
 
     def _move(self, d):

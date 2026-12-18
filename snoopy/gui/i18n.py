@@ -186,6 +186,11 @@ EN = {
     "Coupure (Hz)": "Cut-off (Hz)", "Ordre": "Order", "Fenêtre (s)": "Window (s)",
     "DC remove": "DC remove", "DC remove…": "DC remove…",
     "Moyenne glissante": "Moving average", "Moyenne glissante…": "Moving average…",
+    "Médiane glissante": "Moving median", "Retirer la moyenne du groupe": "Remove group average",
+    "Retirer la médiane du groupe": "Remove group median",
+    "Décocher les voies à exclure de la référence (voies bruitées, autre signal…)":
+        "Uncheck the channels to exclude from the reference (noisy channels, other signal…)",
+    "Cocher au moins deux voies.": "Check at least two channels.",
     "RMS glissante": "Moving RMS", "RMS glissante…": "Moving RMS…", "Redresser |x|": "Rectify |x|",
     "Amplitude de Hilbert": "Hilbert amplitude",
     "Amplitude dans une bande (nouvelle voie)": "Band amplitude (new channel)",

@@ -137,7 +137,7 @@ def ask(parent, title, fields, choices=None):
 # application des traitements
 # traitements qui gardent la nature du signal (même unité, même ordre de grandeur) :
 # la plage choisie par l'utilisateur est conservée
-SHAPE_OPS = {"filter", "movavg", "dcremove", "despike"}
+SHAPE_OPS = {"filter", "movavg", "movmedian", "dcremove", "despike", "grpmean", "grpmedian"}
 
 
 def _removes_dc(spec) -> bool:

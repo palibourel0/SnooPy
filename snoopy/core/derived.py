@@ -11,6 +11,7 @@ Une voie est décrite par une « spec » JSON récursive :
   traitements (1 argument + paramètres "p") :
     {"op": "filter", "args": [s], "p": {"type": "hp|lp|bp|bs|notch", "f1":.., "f2":.., "order": 4}}
     {"op": "movavg", "args": [s], "p": {"win": 0.5}}         moyenne glissante (s)
+    {"op": "movmedian", "args": [s], "p": {"win": 0.5}}      médiane glissante (s)
     {"op": "dcremove", "args": [s], "p": {"win": 10}}        retire la moyenne glissante (s)
     {"op": "rms", "args": [s], "p": {"win": 1}}              RMS glissante (s)
     {"op": "hilbert", "args": [s], "p": {"win": 0.5}}        enveloppe de Hilbert, moyennée sur win s (0 = brute)
@@ -34,6 +35,11 @@ Une voie est décrite par une « spec » JSON récursive :
         proéminence >= amp (unités du signal) et de largeur à mi-hauteur <= width (ms),
         sign = +1 (positifs), -1 (négatifs) ou 0 (les deux) ; les échantillons à
         ± width/2 autour de chaque pic sont remplacés par le plus proche échantillon sain.
+    {"op": "grpmean" | "grpmedian", "args": [s], "p": {"keys": ["Ephy/D1", ...], "group": "Ephy"}}
+        retire la moyenne (référence moyenne commune) ou la médiane, échantillon par
+        échantillon, des voies `keys` (le groupe choisi à l'ajout du traitement) ; chaque voie
+        de référence reçoit d'abord les mêmes traitements que ceux qui précèdent celui-ci dans
+        la chaîne de s (référence filtrée comme la voie). `group` sert à l'étiquette.
 
 Chaque voie dérivée se présente comme un Group à une voie (float32) : la
 pyramide min/max et l'affichage fonctionnent comme pour une voie brute (index
@@ -44,15 +50,18 @@ retour) et calculés avec une marge de part et d'autre de la fenêtre lue, pour
 from __future__ import annotations
 
 import json
+import warnings
 
 import numpy as np
 from scipy import signal as ss
-from scipy.ndimage import uniform_filter1d
+from scipy.ndimage import median_filter, uniform_filter1d
 
 from ..io.base import Channel, Group, Segment
 
 COMBINE = {"diff", "sum", "mean", "norm", "roll", "pitch", "imucal"}
-PROCESS = {"filter", "movavg", "dcremove", "rms", "hilbert", "abs", "sq", "despike", "instfreq", "xrate", "ipi"}
+PROCESS = {"filter", "movavg", "movmedian", "dcremove", "rms", "hilbert", "abs", "sq", "despike", "instfreq",
+           "xrate", "ipi", "grpmean", "grpmedian"}
+GROUP_REF = {"grpmean", "grpmedian"}   # retrait de la moyenne / médiane d'un groupe de voies
 PLUGIN_PROCESS: dict = {}       # op -> ProcessDef (traitements ajoutés par des plugins)
 PLUGIN_COMBINE: dict = {}       # op -> CombineDef (voies calculées à partir de PLUSIEURS voies, plugins)
 
@@ -151,6 +160,8 @@ def process_label(op, p) -> str:
     if op == "despike":
         sg = {1: "+", -1: "−"}.get(int(p.get("sign", 0)), "±")
         return f"Peaks {sg}{_si(float(p.get('amp', 1e-4)))} ≤{float(p.get('width', 10)):g}ms"
+    if op in GROUP_REF:
+        return f"−{'mean' if op == 'grpmean' else 'median'}({p.get('group') or len(p.get('keys', []))})"
     if op == "filter":
         t = p.get("type")
         if t == "hp":
@@ -163,7 +174,7 @@ def process_label(op, p) -> str:
             return f"BS {_hz(p['f1'])}-{_hz(p['f2'])}"
         if t == "notch":
             return f"Notch {_hz(p['f1'])}"
-    return {"movavg": f"MA {p.get('win', 0):g}s", "dcremove": "DC", "rms": f"RMS {p.get('win', 0):g}s",
+    return {"movavg": f"MA {p.get('win', 0):g}s", "movmedian": f"MM {p.get('win', 0):g}s", "dcremove": "DC", "rms": f"RMS {p.get('win', 0):g}s",
             "hilbert": f"Hilbert {p.get('win', 0):g}s" if p.get("win") else "Hilbert",
             "instfreq": f"f inst {p.get('win', 0):g}s" if p.get("win") else "f inst",
             "abs": "|x|", "sq": "x²",
@@ -211,7 +222,7 @@ def _pad_samples(op, p, fs) -> int:
         fc = min(v for v in (p.get("f1"), p.get("f2")) if v) if p.get("type") != "lp" else p.get("f1", 1)
         order = p.get("order", 4)
         return int(min(fs * 120, max(fs, 3 * order * fs / max(fc, 0.02))))
-    if op in ("movavg", "dcremove", "rms"):
+    if op in ("movavg", "movmedian", "dcremove", "rms"):
         return int(p.get("win", 1) * fs / 2) + 1
     if op == "despike":
         return _despike_wlen(p, fs)
@@ -376,6 +387,8 @@ def _apply_process(op, p, x, fs):
     w = max(1, int(round(p.get("win", 1) * fs)))
     if op == "movavg":
         return uniform_filter1d(x, w, mode="nearest")
+    if op == "movmedian":
+        return median_filter(x, w, mode="nearest")
     if op == "dcremove":
         return x - uniform_filter1d(x, w, mode="nearest")
     if op == "rms":
@@ -414,6 +427,20 @@ class DerivedGroup(Group):
         y = c.read(i0, i1)
         return y[idx - i0].astype(np.float32)
 
+    def _group_ref(self, a, b, step):
+        """Voie − moyenne / médiane (échantillon par échantillon) des voies de référence
+        (operands[1:]) ; les trous d'une référence sont ignorés (nanmean / nanmedian)."""
+        x = self._operand(self.operands[0], a, b, step)
+        refs = [self._operand(c, a, b, step) for c in self.operands[1:]]
+        if not refs:
+            return x
+        m = min([len(x)] + [len(y) for y in refs])
+        R = np.stack([y[:m] for y in refs]).astype(np.float64)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)    # instant sans aucune référence
+            ref = np.nanmean(R, axis=0) if self.op == "grpmean" else np.nanmedian(R, axis=0)
+        return (x[:m] - ref).astype(np.float32)
+
     def _process(self, a, b, step):
         """Traitement unaire sur [a, b) avec marge ; step>1 = aperçu approché."""
         c = self.operands[0]
@@ -439,7 +466,9 @@ class DerivedGroup(Group):
         out = np.full(n, np.nan, np.float32)
         if a < b:
             a = s0 + -(-(a - s0) // step) * step
-            if self.op in PROCESS:
+            if self.op in GROUP_REF:
+                r = self._group_ref(a, b, step)
+            elif self.op in PROCESS:
                 r = self._process(a, b, step)
             else:
                 ys = [self._operand(c, a, b, step) for c in self.operands]
@@ -516,6 +545,22 @@ class DerivedFactory:
             c = self.by_name.get(key.split("/", 1)[-1].lower())
         return c
 
+    def group_refs(self, spec) -> list[Channel]:
+        """Voies de référence d'un retrait de moyenne / médiane de groupe : chaque voie de
+        p["keys"] avec les traitements qui précèdent celui-ci dans la chaîne. Une voie
+        introuvable (autre montage) est ignorée."""
+        if spec["op"] not in GROUP_REF:
+            return []
+        chain = process_chain(spec["args"][0])
+        refs = []
+        for k in spec.get("p", {}).get("keys", []):
+            if self.raw_channel(k) is None:
+                continue
+            c = self.channel(apply_chain({"op": "ch", "key": k}, chain))
+            if c is not None:
+                refs.append(c)
+        return refs
+
     def refresh_units(self):
         """Unités des voies calculées recalculées (l'unité d'une voie source a changé) :
         des plus simples aux plus composées."""
@@ -534,7 +579,7 @@ class DerivedFactory:
         ops = [self.channel(a) for a in spec["args"]]
         if any(o is None for o in ops):
             return None
-        g = DerivedGroup(spec, ops)
+        g = DerivedGroup(spec, ops + self.group_refs(spec))
         unit = derived_unit(spec, ops)
         ch = Channel(spec_label(spec), g, 0, unit, 1.0, 0.0)
         ch.spec = spec

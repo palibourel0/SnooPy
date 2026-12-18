@@ -82,3 +82,62 @@ def test_spectral(tmp_path):
     assert s.shape[0] == len(fr) and abs(fr[np.argmax(s.mean(1))] - 10) < 0.6
     t, fr, s = morlet_cwt(x, FS, 0, np.arange(2, 30, 1.0), n_time=200)
     assert abs(fr[np.nanargmax(s.mean(1))] - 10) <= 1
+
+
+def _rec_multi(tmp_path):
+    """4 voies EEG : signal propre + bruit commun ; la voie 4 porte en plus un artefact."""
+    rng = np.random.default_rng(0)
+    n = FS * 120
+    t = np.arange(n) / FS
+    common = 2000 * np.sin(2 * np.pi * 50 * t)
+    own = [300 * np.sin(2 * np.pi * f * t) for f in (6, 8, 10, 12)]
+    own[3] = own[3] + np.where((t > 30) & (t < 31), 8000, 0)
+    data = np.stack([common + o + rng.normal(0, 5, n) for o in own], 1).astype("<i2")
+    data.tofile(tmp_path / "m.bin")
+    p = str(tmp_path / "m.exp")
+    write_exp_v2(p, [{"Name": "E", "SamplingRate": FS, "AcquisitionType": "int16", "NbChan": 4,
+                      "Files": [{"FileName": "m.bin", "TStart": format_tstart(datetime(2026, 1, 1, tzinfo=timezone.utc))}],
+                      "Channels": [{"Name": f"D{i}", "AcquisitionRangeMax": 65536} for i in range(1, 5)]}])
+    return load_exp(p)
+
+
+def test_moving_median(tmp_path):
+    rec = _rec(tmp_path)
+    f = DerivedFactory(rec)
+    raw = {"op": "ch", "key": "G/EEG"}
+    ch = f.channel(wrap(raw, "movmedian", win=0.5))
+    assert spec_label(ch.spec) == "EEG [MM 0.5s]"
+    y = ch.read(FS * 100, FS * 200)
+    x = rec.channels[0].read(FS * 100, FS * 200)
+    assert np.std(y - np.mean(y)) < np.std(x - np.mean(x))           # alpha 10 Hz lissé
+    a = np.concatenate([ch.read(FS * 100, FS * 150), ch.read(FS * 150, FS * 200)])
+    assert np.allclose(a, y, atol=1.0)                               # marges correctes
+
+
+def test_group_mean_median(tmp_path):
+    rec = _rec_multi(tmp_path)
+    f = DerivedFactory(rec)
+    keys = [f"E/D{i}" for i in range(1, 5)]
+    raw = [rec.channels[i].read(0, FS * 120).astype(np.float64) for i in range(4)]
+    for op, ref in (("grpmean", np.mean(raw, 0)), ("grpmedian", np.median(raw, 0))):
+        ch = f.channel(wrap({"op": "ch", "key": "E/D1"}, op, keys=keys, group="E"))
+        y = ch.read(0, FS * 120)
+        assert np.allclose(y, raw[0] - ref, atol=1e-2)
+        assert ch.read(FS * 10, FS * 11, 4).shape == (FS // 4,)      # aperçu décimé
+    lab = spec_label(wrap({"op": "ch", "key": "E/D1"}, "grpmedian", keys=keys, group="E"))
+    assert lab == "D1 [−median(E)]"
+    # la médiane ignore l'artefact de D4, la moyenne le reporte sur D1
+    seg = slice(FS * 30 + 20, FS * 31 - 20)
+    mean_d1 = f.channel(wrap({"op": "ch", "key": "E/D1"}, "grpmean", keys=keys)).read(0, FS * 120)
+    med_d1 = f.channel(wrap({"op": "ch", "key": "E/D1"}, "grpmedian", keys=keys)).read(0, FS * 120)
+    assert abs(np.mean(mean_d1[seg])) > 1500 and abs(np.mean(med_d1[seg])) < 600
+    # la référence reçoit les traitements qui précèdent : HP puis retrait == retrait du HP de chaque voie
+    hp = {"type": "hp", "f1": 1.0, "order": 4}
+    spec = wrap(wrap({"op": "ch", "key": "E/D1"}, "filter", **hp), "grpmean", keys=keys, group="E")
+    y = f.channel(spec).read(FS * 40, FS * 80)
+    hps = [f.channel(wrap({"op": "ch", "key": k}, "filter", **hp)).read(FS * 40, FS * 80) for k in keys]
+    assert np.allclose(y, hps[0] - np.mean(hps, 0), atol=1e-2)
+    assert process_chain(spec)[-1] == {"op": "grpmean", "p": {"keys": keys, "group": "E"}}
+    # voie de référence absente (autre montage) : ignorée
+    ch = f.channel(wrap({"op": "ch", "key": "E/D1"}, "grpmean", keys=keys[:2] + ["X/absent"]))
+    assert np.allclose(ch.read(0, 1000), raw[0][:1000] - np.mean(raw[:2], 0)[:1000], atol=1e-2)
